@@ -90,3 +90,10 @@ Add tracing only. It cannot have a regression test that fails before it, since t
 - Record the time each earlier stage took in the same message, so the 18 seconds before the last wait is named.
 
 When the next sighting names the cause, fix the cause. The fix follows `spec/flaky-tests.md`.
+
+## Tracing added
+
+The test now fails with one message that carries the notices, the pause count against the count before re-enable, the
+watch ends, `isDebugging`, the breakpoint count, the page's `count` before the last wait and after it, and the time each
+stage took. A `breakpointFailed` or `commandFailed` notice names a refused breakpoint or command. A count that did not
+move names a stopped timer. The entry in `spec/flaky-tests.md` says how to read each case.
