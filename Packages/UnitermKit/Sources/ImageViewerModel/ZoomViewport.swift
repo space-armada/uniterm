@@ -101,6 +101,17 @@ public struct ZoomViewport: Equatable, Sendable {
     clampCenter()
   }
 
+  /// Brings a scale past the ceiling down to it, around the pane's center. A display with a higher
+  /// scale lowers the ceiling under an image that was zoomed in on the old one. Nothing changes at
+  /// or under the ceiling.
+  public mutating func clampScale(backing: Double) {
+    let ceiling = maxScale(backing: backing)
+
+    guard scale > ceiling else { return }
+
+    setScale(ceiling, backing: backing)
+  }
+
   public mutating func showFit() {
     isFit = true
     scale = fitScale

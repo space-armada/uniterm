@@ -1,11 +1,14 @@
 # An image zoomed to its ceiling passes it on a sharper display, and Zoom In then zooms out
 
-**Status:** open
+**Status:** fixed 2026-12-10
+**Fixed:** 2026-12-10. `ZoomViewport.clampScale(backing:)` brings a scale past the ceiling down to it, around the
+pane's center. `ImageViewerView` calls it from `viewDidChangeBackingProperties`, `viewDidMoveToWindow` (only with a
+window), and `restore`, before the layers are placed. `ViewportChange.resized` is removed. The image now shrinks to
+the new ceiling on a move to a sharper display, and Zoom In at the ceiling changes nothing.
 **Found:** 2026-12-10, while writing hand-check guides
 **Estimate:** small; no open design decisions. Clamp on the move. The other option only rewrites the Decision Log to
-match the code, so it drops the 32 device-pixel guarantee. The fix lands in `ImageViewerView.swift` and calls
-`viewport.setScale(viewport.scale, backing:)` from `viewDidChangeBackingProperties`, before `placeLayers`. Drop or send
-`ViewportChange.resized` in the same change. A package test can fail first, per the Repro.
+match the code, so it drops the 32 device-pixel guarantee. A package test can fail first, per the Repro. The critic
+widened the fix to `restore` and to a tab that returns to the window. See "Sweep critique".
 
 ## Observed
 
@@ -68,3 +71,19 @@ The limit is a work-queue best guess of 2026-11-07, not a value the user set.
 `ViewportChange.resized` in `ImageViewerView.swift:71-72` is documented for this event and is never sent. The owner
 ignores the case it is handed (`ImageViewerApplet.swift:333`), and `onGeometryChange` carries the event. The fix
 either sends the case or removes it.
+
+## Sweep critique, 2026-12-10
+
+A critic checked the estimate and found no decision that is not trivial. It added these points.
+
+- Clamping is also the plain behavior. Keeping the scale would need a rule in every zoom path for a scale already past
+  the ceiling: Zoom In and Out, pinch, actual size, a program's `scale`, and `restore`.
+- `restore` in `ImageViewerView.swift` can put a viewport from before the move back past the ceiling. `zoomRefused`
+  calls it with `lastGood`, which still holds the old viewport until a tile at the new zoom arrives. The fix clamps
+  there too.
+- A tab hidden during the move is out of the view hierarchy. Whether AppKit calls `viewDidChangeBackingProperties` when
+  it returns is not confirmed. The fix also clamps in `viewDidMoveToWindow`.
+- The clamp runs only when the scale is past the ceiling, so a harmless move does not recompute the center.
+- Remove `ViewportChange.resized`. Sending it would run `viewportChanged` twice for one event.
+- A program's `zoom` still waiting when the window moves settles at the clamped scale. That matches "holds at the
+  ceiling" in UTERM-006.
