@@ -41,3 +41,18 @@ Not settled. Two options.
   moment after the window.
 
 Either option changes when a saved scrollback file is deleted.
+
+## Triage note, 2026-12-10
+
+Still a bug, by inspection. `TerminalApplet.init(engine:restored:...)` still calls `scrollbackStore?.take` per shell tab
+(line 445) and `remove` per program tab (line 466). The restore pair at line 478 still decodes only the description.
+
+The earlier estimate called the read's location non-trivial. Judged again, the first option is the complete fix.
+
+- It keeps the text in the tab when the window shows. The second option shows it late and adds an async path in the pane.
+- It keeps the step free of effects. The step only reads. `ScrollbackStore` needs a read that does not delete.
+- A discarded launch leaves every file in place. The next launch reads them. Today a quit mid-build would lose them.
+- Deleting after the build is a cheap `removeItem` per tab. The build keeps `remove` for program tabs.
+
+The fix would touch `ScrollbackStore.swift` (a `peek` read), `TerminalRestoreValue` and `TerminalApplet.swift` (the step
+reads, the build assigns the text and deletes). The convenience `restoring:` init keeps `take`. Traced, not run.
