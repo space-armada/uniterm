@@ -1,7 +1,7 @@
 # Reopen Closed Pane is refused in a window that has room for the pane
 
 **Status:** open
-**Estimate:** small to medium; one non-trivial decision: keep the stored weights and accept the clamped layout, or rewrite every split's weights from the clamped frames (see "Sweep critique"). Triage judged the weights call trivial, and the 2026-12-07 sweep's critic disputed it.
+**Estimate:** small to medium; one non-trivial decision: keep the stored weights and accept the clamped layout, or rewrite every split's weights from the clamped frames (see "Sweep critique" and "Sweep triage 2026-12-10"). Triage judged the weights call trivial, and the 2026-12-07 sweep's critic disputed it. The 2026-12-10 sweep agrees with the critic. Needs design.
 **Observed:** 2026-12-05, in `PlaceholderPaneReviewUITests`, while adding a reopen step to it
 
 ## Observed
@@ -90,3 +90,20 @@ A design critic checked the triage estimate on 2026-12-07 and disputed it.
   `PanePlacementTests.swift`, which pins the equal-share fallback.
 - A regression test at exactly 610 points cannot tell the candidates apart. A test above the minimum should pin the
   choice.
+
+## Sweep triage 2026-12-10
+
+Re-checked by code trace. No test was run and no source changed.
+
+- Still a bug. `insert(at:in:)` in `PaneTree.swift` (line 325) tries the recorded weight, then an equal share. Each goes
+  through the private `fits` (line 357), which lays out with `clamped: false`. It has no third attempt.
+- `layOut` calls the same `fits` at line 607. It throws `noRoom` for the same reason. A fix limited to `insert` leaves
+  that path refused.
+- The critic's reasons hold. A third candidate that rewrites only the affected split can still fail on another uneven
+  split. Rewriting every split changes the user's proportions beyond the bug.
+- The critic's alternative needs `fits` to judge the clamped layout. That makes `testAWeightThatDoesNotFitFallsBackToAnEqualShare`
+  fail, since a 0.05 weight would then be kept in a window where its minimum fits.
+- So the choice is not trivial. The options differ in what the user sees: kept weights, every split rewritten, or
+  an equal share. The first needs a change to the shared `fits` and to the test that pins the equal-share fallback.
+- A regression test is possible. A package test in `PanePlacementTests.swift` can close the middle of a 0.4, 0.3, 0.3
+  row and insert at 610 by 400. It fails today with `belowMinimumSize`.
