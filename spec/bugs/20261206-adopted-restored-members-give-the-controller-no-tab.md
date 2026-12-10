@@ -1,7 +1,7 @@
 # A restored terminal or browser pane that a controller adopts gives it no tab to command
 
 **Status:** open
-**Estimate:** small to medium; one non-trivial design decision: which restored tabs a hand-over gives the controller.
+**Estimate:** small to medium; needs design. Non-trivial decisions: which restored tabs a hand-over gives the controller, and how terminal and browser owners survive the control change that follows adoption. The user's recorded decisions in UTERM-062 and UTERM-054 leave this area undone on purpose.
 **Observed:** 2026-12-06, traced in code while building the adopt call for restored groups
 
 ## Observed
@@ -61,5 +61,24 @@ not trivial, for these reasons.
 - Every option changes what the request's row and Give Group's menu must say, which is consent text the user reads.
 - The options are not equal on correctness and robustness, but no option is clearly the complete one. "Every tab" and
   "none" trade usefulness against the user's data. The user decides that trade.
+
+### Re-check on 2026-12-10
+
+Done by code trace. Nothing was run. The bug still stands for the terminal and the browser.
+
+- Viewers are no longer part of the gap. `handOverTabs(ofMembers:to:)` in `MainWindowController.swift` is called from
+  `completeAdoption` in `MainWindowController+Adoption.swift` and from `adoptGroup` in
+  `MainWindowController+Layout.swift`. It reaches only applets that conform to `ViewerTabOwning`. The text, image, data,
+  and map viewers conform. `TerminalApplet` and `BrowserApplet` are `CallerOwning` and do not.
+- The earlier note above that "panes whose applets are not tab-owning are not affected" is now only half right. Viewers
+  are tab-owning, and adoption hands over every tab they hold.
+- UTERM-062 lines 175-176 give viewers "every tab the pane holds at that moment" on Give Group. Lines 190-192 say
+  UTERM-054 gives a terminal or browser pane's existing tabs to no one. They call aligning the two "a separate
+  addition". So the open question is settled for viewers and deliberately left open for the terminal and the browser.
+- A second decision is new. `CallerOwning` clears every owner on any change of control, per `TabOpening.swift` lines
+  71-81. A hand-over to a terminal or browser must either survive the change of control that Enable causes, or happen
+  after it. That is the owner-clearing rule UTERM-062 declined to extend to these two applets.
+- A regression test could be written, for example in `AdoptGroupTests.swift`. It would fail today, since neither applet
+  receives a hand-over. The fix still needs the user's choice on the two decisions above.
 
 No other bug found.
