@@ -4,6 +4,10 @@
 **Estimate:** medium; two non-trivial decisions: whether the debugger pause view is covered too, and whether the page
 leaves the tree while a card shows or while its process is blocked. Both wait on a UI test that confirms the cause.
 Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see "Sweep critique").
+**Estimate (2026-12-10 sweep):** medium; needs-design. Three decisions stay non-trivial: which accessibility API
+actually removes the page, whether the pause view is covered too, and whether the rule is "card showing" or "process
+blocked". The regression test is a new UI test that fails today, so a fix can have one. No existing test queries the
+card while the page waits, so the cause is still unconfirmed.
 **Observed:** 2026-12-06, in two UI test runs that read a page dialog's card
 **Validation:** not confirmed. Two UI tests hung at the same point, and the run's logs fit this cause. No other cause
 was ruled out, and VoiceOver was not tried.
@@ -69,6 +73,21 @@ is not enough.
 
 The error page and the pause view also cover the web view. A page stopped at a debugger pause may stall a snapshot the
 same way. Not confirmed.
+
+## Second triage, 2026-12-10
+
+Done by code trace. No test was run.
+
+- No existing test reproduces the stall. The two UI tests avoid the query on purpose
+  (`UITests/BrowserRemoteUITests.swift` near line 509). A repro needs a new UI test, which a triage run does not write.
+- The code is as described. `BrowserView.show(page:)` in `BrowserView.swift` lines 202 to 249 stacks the error page, the
+  dialog card, and the pause view above the web view. No file in `Sources/BrowserApplet` hides the web view from
+  accessibility. `BrowserView` is itself an accessibility group (`BrowserView.swift` lines 183 to 185).
+- The critique's reasons still hold. The cause rests on one observation. The right API is unproven. The pop-up case
+  splits "card showing" from "process blocked". Nothing in the code or the specs settles them.
+- The pause view covers the page the same way as the card. Whether to cover it is a decision for the user.
+- The first step of any fix is the UI test that queries `browser-dialog-controller` while the page waits. It confirms
+  the cause and then pins the fix.
 
 ## Sweep critique
 
