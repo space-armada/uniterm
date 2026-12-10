@@ -139,3 +139,4 @@
 | [20261210-tab-element-has-no-scroll-to-visible](20261210-tab-element-has-no-scroll-to-visible.md) | A tab's accessibility element cannot scroll the tab bar, against UTERM-053's settled decision | open |
 | [20261210-quit-guard-comment-claims-every-quit-route](20261210-quit-guard-comment-claims-every-quit-route.md) | The quit guard's comment says every route to quit passes through it, which is not known for a logout | open |
 | [20261210-proposal-text-stale-after-later-changes](20261210-proposal-text-stale-after-later-changes.md) | Four proposals still state hand checks and behavior that later work changed | open |
+| [20261210-debugger-deadline-test-fails-in-a-full-package-run](20261210-debugger-deadline-test-fails-in-a-full-package-run.md) | The debugger's deadline test fails in a full package run, and passes alone | open, not confirmed |
