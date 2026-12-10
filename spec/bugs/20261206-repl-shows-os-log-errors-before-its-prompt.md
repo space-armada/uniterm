@@ -74,3 +74,13 @@ A design critic checked the triage estimate on 2026-12-07 and disputed it.
 - Not verified: that XCTest sets the variable. The scheme sets no environment, and nothing in the repo sets it.
 - Checks to run first: whether the package test process holds the variable, whether an in-process `unsetenv` stops
   the mirroring, and whether the scrub changes the app's own console logging under Xcode.
+
+## Triage 2026-12-10
+
+Second triage. The estimate holds. The bug is real and needs a design decision.
+
+- A search of `Packages/`, `App/`, `Helpers/`, `UITests/`, `spec/adr/`, and `spec/proposals/` finds no use of `OS_ACTIVITY_DT_MODE`.
+- No proposal Decision Log or ADR settles the scrub question since the 2026-12-07 critique.
+- UTERM-074 is accepted. It says the terminal engine leaves the app's own environment alone. That bears on option A.
+- The decision stays open: scrub for every pane, scrub in the REPL helper alone, or accept the lines in test screenshots.
+- A regression test needs the helper's spawn environment as its seam. Only option A or B has one.
