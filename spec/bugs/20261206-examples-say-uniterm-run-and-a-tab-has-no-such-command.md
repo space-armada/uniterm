@@ -1,9 +1,9 @@
 # The examples say to run `uniterm run` from a tab, and a tab's `PATH` does not hold the command
 
 **Status:** open
-**Estimate:** small to medium; one non-trivial decision: how a user who installs the command into the default
-`~/.local/bin` learns it is not on `PATH` (see "Sweep critique"). Triage judged it a docs gap with no decision, and the
-2026-12-07 sweep's critic disputed it.
+**Estimate:** small to medium; needs-design. Two non-trivial decisions: how a user who installs the command into the
+default `~/.local/bin` gets it on `PATH`, and whether a pane gets `UNITERM_SOCKET` (see "Sweep critique" and "Triage
+notes (2026-12-10)"). The docs text test pins the fix, not a runtime behavior.
 **Observed:** 2026-12-06, traced in code while writing hand checks for the menu bar example
 
 ## Observed
@@ -53,6 +53,24 @@ Regression test: a package test beside `ProgramBudgetDocsTests` that reads the t
 ## Repro
 
 Not run. Open a tab in a fresh uniterm and run `command -v uniterm`.
+
+## Triage notes (2026-12-10)
+
+The second triage kept the estimate. The bug is real, and one decision is not trivial.
+
+- Checked. `ScriptCommandInstaller.swift:118` lists `~/.local/bin` among the usual `PATH` folders. The installer's
+  default is that folder (line 108). So a user who accepts the default sees no `PATH` note. A stock `PATH` does not hold
+  that folder.
+- Checked. A search of `docs/`, `README.md`, `examples/`, and `App/` finds "Install Command Line Tool" only as the
+  panel title at `App/AppDelegate.swift:1096`. No doc names the step.
+- Checked. No Swift source in the app sets `UNITERM_SOCKET` for a pane. Only the helper commands read it. A tab in a
+  second uniterm reaches the first one. This is hidden state flowing between applets, so it is a decision for the user.
+- The docs-only fix still ends in "command not found" for the default folder. The docs must also say how to put
+  `~/.local/bin` on `PATH`, or the installer or the default folder must change.
+- A regression test that fails today exists for the docs text. It pins the fix, not the runtime behavior. The
+  installer option has a real test in `ScriptCommandInstallerTests`.
+- Decisions for the user: how the default folder reaches `PATH`, and whether a pane gets `UNITERM_SOCKET`.
+- No run, test, or UI run was made. This triage was a code trace.
 
 ## Sweep critique
 
