@@ -2,6 +2,8 @@
 
 **Status:** open
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small, but needs the user: the UTERM-062 wording, the UTERM-005 marker, and the two UTERM-026 M5 bullets
+are the user's calls. See "Triage notes".
 
 ## Observed
 
@@ -120,3 +122,42 @@ are allowed. UTERM-026 and UTERM-062 are accepted and can be edited.
 - UTERM-062: one design call. The user says which third part stands, or that both do. Then both places say the same.
 
 The hand-check bundle should be regenerated after these land, so it drops the checks that are now tests.
+
+## Triage notes
+
+An unattended triage on 2026-12-10 re-read every passage against the current proposals, code, and tests. All still
+stand. The cited lines are unchanged, give or take one line. No test was run, and none could fail before a fix. Every
+edit is to proposal prose. A sweep lands a fix only with a failing test, so none can land here.
+
+Which edits are plain fact fixes:
+
+- UTERM-054 minimize and capture (lines 706-707, 876, 900-901, 1004-1005). Fact fix. The test
+  `ScriptRunUITests/testAScriptCapturesItsTerminalInAMinimizedWindowAndAViewerIsRefused` exists at
+  `UITests/ScriptRunUITests.swift:286`. The freeze rule allows a correction of fact in As built. Its Decision Log
+  entry must say "Correction of fact" and quote the replaced text word for word. Line 1217-1218 stays as written.
+- UTERM-054 fonts (line 900). Fact fix. `TerminalConfig.make(palette:)` takes only the Light or Dark palette. The
+  same entry rule applies.
+- UTERM-026 M1 and M4 As built. Adding the names and limits of the two UI tests is a fact fix. The tests exist at
+  `UITests/PaneTreeUITests.swift:124` and `UITests/WindowsUITests.swift:100`. The proposal is accepted, so it is
+  open to edits.
+
+Which edits are the user's call:
+
+- UTERM-005. The marker "Changed by the user on 2026-11-27; see Decision Log." and its Decision Log entry record the
+  user's own decision. Section "Changes the User Decides" in the proposal rules bars an agent from writing one for the
+  user. UTERM-005 holds no marker and no entry dated 2026-11-27 today. Its Decision Log has 2026-11-29 and 2026-12-06
+  entries only. The user must also say whether line 1103's detach check is retired.
+- UTERM-026 M5 bullets (lines 638-639 and 652-653, and the M4 bullet at 592-593). Whether the tests retire them is
+  the user's call, as it was for the three-displays check.
+- UTERM-062. The user says which third part of the memory-pressure hand check stands. The wording appears three times,
+  not two. Lines 225-226 say "whether the warning arrives before swapping slows the terminals", which matches As built
+  at lines 616-617. Lines 573-575 say "whether resumed loads bring the warning straight back". The Decision Log at
+  lines 1026-1027 quotes the older form. The fix must align lines 225-226 too.
+
+Non-trivial decisions for the design pass:
+
+1. UTERM-062: the third part is the warning that returns straight back, the warning that arrives before swapping, or
+   both.
+2. UTERM-005: the user confirms the 2026-11-27 change, so the marker and entry may be written, and says whether the
+   line 1103 check is retired.
+3. UTERM-026: the user says whether the two M5 bullets and the M4 bullet are retired once the tests are named.
