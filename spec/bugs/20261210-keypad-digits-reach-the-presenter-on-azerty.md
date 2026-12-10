@@ -4,6 +4,13 @@
 **Validation:** not confirmed; traced through the code. No real keypad on an AZERTY layout was driven, and what a
 keypad key event carries is AppKit's.
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small; no open design decisions. The docs-versus-code choice is settled by UTERM-024's rule (implemented,
+line 863), which the code follows. The fix narrows the docs to the digit row and adds a keypad test. It touches
+`docs/scripting.md:942-943`, `spec/proposals/UTERM-029-presentation-extras.md:214-215`, and the same sentence at
+`examples/presenter/presenter.janet:29-30`, which the list above missed. The test goes in
+`Packages/UnitermKit/Tests/WindowKitTests/ControllerKeyRouteTests.swift`. A new test can only pass before the fix, since
+the code is right. So it pins the claim, not a defect. A sweep needs a test that fails first, so this one is a
+docs fix with a pinning test.
 
 ## Observed
 
