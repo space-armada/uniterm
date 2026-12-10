@@ -2,6 +2,10 @@
 
 **Status:** open
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small; no open design decisions. Clamp on the move. The other option only rewrites the Decision Log to
+match the code, so it drops the 32 device-pixel guarantee. The fix lands in `ImageViewerView.swift` and calls
+`viewport.setScale(viewport.scale, backing:)` from `viewDidChangeBackingProperties`, before `placeLayers`. Drop or send
+`ViewportChange.resized` in the same change. A package test can fail first, per the Repro.
 
 ## Observed
 
