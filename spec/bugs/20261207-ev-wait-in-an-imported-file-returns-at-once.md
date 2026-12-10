@@ -1,7 +1,7 @@
 # An `ev/` wait at the top of a file loaded by Janet's `import` still returns at once
 
 **Status:** open
-**Estimate:** medium; one non-trivial decision: whether a wait in a plain imported file fails or waits. The 2026-12-10 sweep's critic traced that a plain `import` probably already waits, so failing it would break a working wait (see "Sweep critique"). Triage judged the call trivial, and the critic disputed it. Run the repro first.
+**Estimate:** medium; one non-trivial decision: whether a wait in a plain imported file fails or waits. The 2026-12-10 sweep's critic traced that a plain `import` probably already waits, so failing it would break a working wait (see "Sweep critique"). Triage judged the call trivial, and the critic disputed it. A later emulation run on 2026-12-10 showed the plain import waits (see "Repro run"). It did not go through the host.
 **Observed:** 2026-12-07, while fixing `20261206-ev-sleep-returns-at-once-in-scripts.md`
 **Validation:** reported by the fix's implementer from the code. Not reproduced. The 2026-12-10 triage traced the code and ran nothing. No `janet` binary is installed, and a triage run adds no test.
 
@@ -65,3 +65,22 @@ A critic checked the 2026-12-10 estimate before any fix was written. It traced t
   on the event signal, so Janet keeps the file read, the sandbox check, and the circular-import check.
 
 The size stays medium either way.
+
+## Repro run (2026-12-10, later sweep)
+
+The critic's trace holds. A scratch C program ran against the vendored `janet.c`, outside the repo. It built the host's
+form driver from `install_form_driver`. The driver ran a thunk that does `(import ./mod)`. `mod.janet` held
+`(print "mod start") (ev/sleep 0.5) (print "mod after sleep")`.
+
+- `janet_continue` on the driver returned the event signal at once, with the import suspended.
+- The loop ran for 0.5 s. Then "mod after sleep" printed, and the thunk went on to the line after the import.
+
+So a wait in a file loaded by plain `import` waits. It does not return at once, and no form is dropped. The reported
+symptom does not reproduce through Janet's own loader under the host's driver.
+
+The run was an emulation of the driver. It did not go through `run_entry` or the sandbox. It also did not cover the
+REPL or `dofile`. A package test with `fs-read` granted would confirm the result through the host.
+
+What stays open is a design question. UTERM-003's Decision Log line says a module that waits while it loads fails its
+import. Only the package loader follows it. The user decides among the three options the critique lists: narrow the
+line to packages and close this bug, make plain imports fail, or make the package loader wait too.
