@@ -192,6 +192,54 @@ final class TerminalScrollbackTests: XCTestCase {
     XCTAssertEqual(store.take(saved), "carried\n")
   }
 
+  /// Catches a restore build that reads the scrollback file on the main thread. The registered step
+  /// reads the file and leaves it on disk. The file is then deleted by hand, so a build that read
+  /// it again would find nothing. The text still reaches the shell. This shows where the read
+  /// happens. It does not measure main-thread time.
+  func testTheRestoreStepReadsTheScrollbackAndTheBuildDoesNot() async throws {
+    let id = try store.write("text\n")
+    let description = try TerminalDescription(
+      mode: .shell, tabs: [.init(workingDirectory: "/tmp", scrollback: id)]
+    ).appletDescription()
+
+    let engine = FakeEngine()
+    let restorers = AppletRestorers([
+      TerminalApplet.restoration(
+        engine: engine, directories: .testing(), scrollbackStore: store)
+    ])
+
+    let prepared = restorers.prepare(description)
+    XCTAssertEqual(files(), ["\(id).txt"])
+
+    try FileManager.default.removeItem(at: directory.appending(path: "\(id).txt"))
+
+    let applet = started(try XCTUnwrap(try prepared.build() as? TerminalApplet))
+    await applet.settleStarts()
+
+    XCTAssertEqual(engine.sessions.count, 1)
+    XCTAssertEqual(engine.sessions[0].launch.replay, "text\n")
+  }
+
+  /// Catches a restore that leaves the file on disk after the tab has its text. The step keeps the
+  /// file, and the build deletes it.
+  func testTheRestoreBuildDeletesTheFileTheStepLeft() throws {
+    let id = try store.write("text\n")
+    let description = try TerminalDescription(
+      mode: .shell, tabs: [.init(workingDirectory: "/tmp", scrollback: id)]
+    ).appletDescription()
+
+    let restorers = AppletRestorers([
+      TerminalApplet.restoration(
+        engine: FakeEngine(), directories: .testing(), scrollbackStore: store)
+    ])
+
+    let prepared = restorers.prepare(description)
+    XCTAssertEqual(files(), ["\(id).txt"])
+
+    retained.append(try XCTUnwrap(try prepared.build() as? TerminalApplet))
+    XCTAssertEqual(files(), [])
+  }
+
   /// Catches a missing file that fails the restore. A tab whose file is gone starts with no text.
   func testAMissingFileRestoresATabWithNoText() async throws {
     let description = try TerminalDescription(
