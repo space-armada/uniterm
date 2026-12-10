@@ -1,6 +1,7 @@
 # The palette UI tests' wait for a new tab's prompt may pass on the first tab's prompt
 
 **Status:** open
+**Estimate:** small; no open design decisions. One file, `UITests/CommandPaletteUITests.swift`. See "Triage 2026-12-10". The 2026-12-10 sweep did not attempt the fix. No test can fail before it, and a sweep lands a fix only with one.
 **Observed:** 2026-12-07, while diagnosing a failure of `CommandPaletteUITests.testAProgramTitleShowsNeutralizedAsATab`
 **Validation:** not confirmed. Two runs show the helper returning in about 0.2 s. Which tab's text the query read was
 not checked.
@@ -23,6 +24,31 @@ the 2026-12-07 sighting in `spec/flaky-tests.md`.
 `UITests/CommandPaletteUITests.swift:327`. The helper queries `mainWindow(in: app).textViews["terminal"]`. Every
 terminal tab's view carries that identifier. Whether the query resolves to the new tab's view, or to the old one while
 the new one is still being built, is not known.
+
+## Triage 2026-12-10
+
+Traced in the code. Not run, because UI tests may not run in a sweep.
+
+- `GhosttySurfaceView.swift:78` sets the identifier `terminal` on every terminal view. A query by that identifier is
+  not tied to one tab.
+- `TerminalApplet.openTab` runs on the main thread after the Cmd-T event. Until it runs, the old tab's view is the only
+  `terminal` view, and it shows a prompt. A poll that lands in that window passes.
+- `refreshTabs` (`TerminalApplet.swift:1404`) hides the previous tab's view and selects the new tab in one step. A
+  tab with no directory yet has no view until its directory check ends. So once `tab-N` reads `selected`, the query
+  can match only the new tab's view, or nothing.
+- The helper never checks the tab bar. So the first poll can pass on the old tab. That is consistent with the 0.2 s
+  returns, but no run proved it.
+
+Design decisions, all trivial.
+
+- Which signal to wait on. Wait for `tab(index)` to read `selected`, as line 359 already does for a tab. Then keep the
+  prompt wait. One option is clearly better: it keys on the new tab, and it adds no retry, longer wait, or weaker
+  assertion.
+- How the helper learns the index. Add an `index` parameter. The callers at lines 345, 376, 396, 428 and 429 know it,
+  because each opens the next tab after the first.
+
+The regression test pins the fix, not the bug. The race cannot be forced from the UI. The first-poll window is too
+narrow to hit on demand.
 
 ## Repro
 
