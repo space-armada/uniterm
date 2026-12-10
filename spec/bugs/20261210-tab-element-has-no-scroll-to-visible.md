@@ -2,6 +2,8 @@
 
 **Status:** open
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small to medium; one non-trivial decision: which mechanism gives the element its scroll, or whether the
+settled decision changes
 
 ## Observed
 
@@ -57,3 +59,25 @@ options rest on it being narrower than it reads.
   come first.
 
 In every case the dead method either gains its caller or goes.
+
+## Triage notes (2026-12-10, traced, not run)
+
+The code matches the report. `AppletTabElement` overrides press and show-menu only. `scrollTabIntoView(at:)` has no
+caller. `scrollSelectedIntoView` scrolls for the selected tab only.
+
+UTERM-053 has status `implemented`. The accepted decision text is at lines 285-291. Its Decision Log entry of
+2026-11-22 reads "The bar owns one accessibility element per tab, keyed by ID, and never hands off to a view.
+(autonomous) Converged in 1 pass". So the decision is an autonomous run's, and the user accepted the proposal as a
+whole that day. The 2026-12-08 entry that dropped the action is a work-queue best guess.
+
+Why it needs design. The fix is a small code change, one override plus one caller. The choice among the three options is
+not settled by the code. Two options rest on whether VoiceOver sends the action or the focus change, and only a
+VoiceOver session shows that. The third changes a decision the user accepted. That changes behavior a user can observe,
+so the user picks it.
+
+A package test could pin the fix, not the VoiceOver delivery. It would sit in
+`Packages/UnitermKit/Tests/AppletKitTests/AppletTabBarAccessibilityTests.swift`, using its `makeBar(_:)` harness. Build
+a bar of many tabs in a narrow frame. Take the element of a tab past the trailing edge. Invoke the chosen entry point,
+either `accessibilityPerformAction(.scrollToVisible)` or `setAccessibilityFocused(true)`. Assert that `bar.scrollOffset`
+rises and that the tab's `stripFrame` falls inside the viewport. Before the fix the offset stays 0, so the test fails
+for the reason the bug gives. `AppletTabBarTests.swift` lines 157-165 already assert `scrollOffset` in the same style.
