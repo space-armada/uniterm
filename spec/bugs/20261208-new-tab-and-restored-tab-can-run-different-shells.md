@@ -1,6 +1,9 @@
 # A new tab and a restored tab can run different shells
 
 **Status:** open
+**Estimate:** small; one non-trivial decision, who picks the shell in the app. The three options differ in what a user
+sees, and none is clearly better. The fix would touch `ScrollbackReplay.swift` and `ScrollbackReplayTests.swift`.
+Only the second option or a login-shell-first rule also touches `GhosttyTerminalEngine.swift`.
 **Validation:** confirmed by reading the code; not reproduced in the running app
 
 ## Observed
@@ -38,3 +41,24 @@ One design call: who picks the shell in the app.
 
 On 2026-12-08 the user kept libghostty's pick for the app in UTERM-074, with this difference named. That decision was
 about the engine's environment, and it left this bug open.
+
+## Triage notes
+
+Read on 2026-12-10, not run. The code still matches the Cause section. `GhosttyTerminalEngine.swift` passes
+`shellCommand: replay?.command`, which is nil for a new shell. For a replay it passes the launcher that
+`ScrollbackReplay.loginShellPath()` names. That function reads the passwd entry first and `SHELL` second.
+
+Each option changes what a user can see, so the choice is not trivial.
+
+- Login shell first everywhere: the app must pass the login shell as the command for new tabs. A uniterm started from a
+  terminal stops following `SHELL`. This also overrides the user's 2026-12-08 pick in UTERM-074, so it needs the user.
+- A copy of libghostty's rule in the app: shells do not change, but the copy can drift when the pin moves.
+- Replay alone follows libghostty's rule: it needs the same copy, but only in `ScrollbackReplay`.
+
+The first option also touches the "Applet Attributes" rule in CLAUDE.md, since the shell choice is hidden state that
+libghostty derives from the process environment. Raise it with the user as an explicit decision.
+
+A package test can fail before the fix for the second and third options. Give `loginShellPath` its environment and
+passwd shell as parameters. Call it with `SHELL=/bin/bash`, `TERM_PROGRAM` set, and a passwd shell of `/bin/zsh`.
+Expect `/bin/bash`. The unfixed code returns `/bin/zsh`. The first option needs a test on the engine's command for a new
+shell, which may need a seam in `GhosttyTerminalEngine`.
