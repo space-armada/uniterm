@@ -2,6 +2,12 @@
 
 **Status:** open
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small; no open design decisions. The fix is one doc paragraph, `docs/scripting.md:910-912`. The contract
+names the answer: UTERM-029 (status implemented) says at lines 148-150 that a PDF in a document the user opened
+follows the volume rule, "so one above the document's folder on the same volume shows". Its As built (lines 395-396)
+and the passing test agree. Rewording the doc restores that contract. No package test can fail before a doc-only fix.
+The 2026-12-08 Decision Log entry calls the rule a run's best guess. Reversing it is a separate decision, and would
+change code, test, proposal, and doc.
 
 ## Observed
 
