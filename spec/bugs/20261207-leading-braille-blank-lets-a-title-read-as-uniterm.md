@@ -4,7 +4,8 @@
 **Estimate:** small for U+2800 and U+FFFC alone, medium with the same-class bypasses. Two non-trivial decisions:
 whether a leading right-to-left letter that reorders the bar line joins this fix and how, and whether Cyrillic
 look-alike letters join it and how. Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see
-"Sweep critique").
+"Sweep critique"). The 2026-12-10 triage agrees with the critic: needs-design for the two decisions. The U+2800 and
+U+FFFC part alone is small and trivial.
 **Observed:** 2026-11-29, as a "Left open" item of UTERM-047 M1
 
 ## Observed
@@ -57,6 +58,19 @@ The first option is the complete fix. The second changes behavior beyond the bug
 Fix: in `StatusSource.readsAsHost`, append a space for U+2800 and U+FFFC, beside the whitespace branch. Update the doc comment to name the two scalars.
 
 Regression test: add `"\u{2800}uniterm"`, `"\u{2800}\u{2800}uniterm: x"`, `"uniterm\u{2800}x"`, and `"\u{FFFC}uniterm"` to `testReadsAsHostThroughBlankAndInvisibleCharacters`. The leading cases fail on the current code. Add `"my\u{2800}uniterm"` to the false list in `testReadsAsHost`, which keeps the blank acting as a separator.
+
+## Second triage, 2026-12-10
+
+The bug still reproduces by trace. `readsAsHost` in `StatusMessage.swift` lines 76 to 111 is unchanged since the first triage. U+2800 and U+FFFC still fall through to the `default` branch and stay in the drawn text. No test or spec change since 2026-12-07 settles the critique's two open questions. No proposal Decision Log or ADR names them. A search of `spec/` finds no mention of the check outside this bug, UTERM-047's report, and UTERM-042, which is unrelated.
+
+The core fix is trivial and has a regression test. Drop U+FFFC, since it has no advance. Space U+2800, since it has one. The leading cases fail today.
+
+The fix is still `needs-design`. Two decisions stay open, and each has a concrete reason from the critique that holds in the code:
+
+- A leading right-to-left letter reorders the bar line. The check compares logical order. Options differ in observable behavior, so picking one is a judgment call.
+- Cyrillic look-alike letters pass. NFKD does not fold confusables. The options are a small map, a vendored table, or leaving it out.
+
+Neither fix has a regression test that fails today without first choosing the behavior. The caller should split the U+2800 and U+FFFC fix from these two if the user wants it landed alone.
 
 ## Sweep critique
 
