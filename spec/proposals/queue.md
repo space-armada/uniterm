@@ -3,7 +3,6 @@
 | Milestones | Depends on | Note |
 |------------|------------|------|
 | UTERM-062 M6 | UTERM-062 M5 | Split from M1-M5: the user's hands-on check of tabs in the four viewers in the running app. It advances when the user reports the check |
-| UTERM-073 M1-M2 | None | |
 | UTERM-074 M1-M2 | None | |
 | UTERM-006 M5 | UTERM-065 M2, UTERM-062 M4 | Split from M1-M4: a driver's `show` and stepping need UTERM-065's read grant, and name a tab, so M5 follows UTERM-062 M4's image viewer tabs |
 | UTERM-018 M3-M5 | UTERM-062 M5 | Split from M1-M2: a routed open adds a tab under UTERM-062, so these start once every viewer takes an open as a tab |

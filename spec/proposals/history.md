@@ -96,3 +96,4 @@
 | UTERM-062 M1-M5 | UTERM-063, UTERM-064 | UTERM-006 M5 must name a tab before it is built, which UTERM-065 carries. Split from M6, the user's own check |
 | UTERM-071 M1-M3 | None | |
 | UTERM-072 M1 | None | |
+| UTERM-073 M1-M2 | None | |

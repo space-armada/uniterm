@@ -1,6 +1,6 @@
 # UTERM-073: Open With Shows the Choices It Cannot Read
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
 **Updated:** 2026-12-11
 
@@ -287,6 +287,8 @@ None.
   choice for <type> files was not saved. This version of uniterm cannot read what is stored for saved Open With
   choices." The opener said nothing about saves before, so a late failure would otherwise go unseen. The file still
   opens, and the notice is not counted as a failure to open. (run best guess)
+- 2026-12-11: Implemented. M1 and M2 are built and reviewed. The file open UI class did not run, and stays a check
+  left to the user.
 
 ## References
 
