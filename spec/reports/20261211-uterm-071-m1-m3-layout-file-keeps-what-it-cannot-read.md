@@ -11,7 +11,7 @@ its fiber". Every row runs serially in the main checkout. No row branches or wor
 |---|---|---|
 | UTERM-071 M1-M3 | M1 | DONE |
 | UTERM-071 M1-M3 | M2 | DONE |
-| UTERM-071 M1-M3 | M3 | IN PROGRESS |
+| UTERM-071 M1-M3 | M3 | DONE, row review in progress |
 | UTERM-072 M1 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M2 | QUEUED |
@@ -170,5 +170,54 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
 - The four UI classes, and a look at the badge captures.
 
 ## M3: kept-aside copies stay
+
+Commit: "Never delete a kept-aside copy of the layout file or the policy file".
+
+Both stores lost their limit of five kept-aside copies. A new copy is named `layout.kept-N.json` or
+`policy.kept-N.json`, which an older build's prune does not count. Copies still under the old name are renamed without
+replacing any copy. The layout store renames at the start of the launch read, under the layout lock. The trust store
+renames on every locked load, since it has no launch step and an older build can run beside it. One shared type,
+`KeptCopies` in `AtomicFile`, does the numbering and the move for both stores.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`: pass.
+- `caffeinate -dimsu make test-package`, the full suite, after the last edit: pass, 1,006 s.
+- `xcodebuild build-for-testing`: pass. `UITests/LayoutUITests.swift` changed only its file-name filters.
+- No UI class was in scope. `LayoutUITests` now looks for `layout.kept-` and has not run since.
+
+Scope: the plan's list. The change added `AtomicFile`, which the full package suite covers.
+
+### Best guesses
+
+Each is in the proposal's Decision Log, dated 2026-12-11.
+
+- The trust store renames on every read and change, under its lock. The decision "Kept-aside copies take a name older
+  builds do not count" said "at launch", and is amended in place. If wrong: one folder listing per locked load is
+  spent for nothing.
+- Every new or renamed copy takes a number above every copy under either name.
+- A rename that fails is left and tried again later. It never stops a launch or a read.
+- The move is an exclusive rename, so a name that is taken is never replaced. On a file system without that call it
+  looks first and then renames, which is safe only under the store's lock. No test reaches that fallback.
+
+### Review
+
+- Fixed: a test's doc claimed it catches a rename outside the store's lock. It does not, and no test can without a
+  timed wait. The doc now says what the test proves, and the As built block names the gap.
+- Fixed: `KeptCopies.renameExclusive` was public only for a test. It is internal now.
+- Fixed: two comments that still said "at launch" and "it moved nothing".
+- Traced clean by the reviewer: the test stand-ins match the old prune exactly, against the code before this row. The
+  fallback's lock assumption holds for every caller. The launch marker rules are unchanged.
+- Also fixed by the milestone: the trust store's keep move was a plain rename, which could replace a name that
+  appeared after its listing.
+- ADR check: no conflict. It raised "kept copies are never deleted and take a new name" as a weak candidate. It does
+  not pass the bar: it applies ADR-18 P2 to two stores, and the proposal's review already ruled that no decision here
+  earns an ADR.
+
+### Left open
+
+- The `ENOTSUP` fallback has no test.
+
+## Row review
 
 In progress.

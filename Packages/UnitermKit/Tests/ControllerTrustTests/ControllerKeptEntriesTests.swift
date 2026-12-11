@@ -331,7 +331,7 @@ final class ControllerKeptEntriesTests: XCTestCase {
       let state = store.read()
 
       XCTAssertEqual(state.policies, [], broken)
-      XCTAssertTrue(state.notice?.contains("aside-1.json") == true, "\(broken): \(state)")
+      XCTAssertTrue(state.notice?.contains("kept-1.json") == true, "\(broken): \(state)")
       XCTAssertEqual(
         try Data(contentsOf: try XCTUnwrap(store.keptAsideFiles.first, broken)), bytes, broken)
     }

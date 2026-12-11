@@ -276,13 +276,184 @@ final class ControllerPolicyTests: XCTestCase {
 
     XCTAssertEqual(state.policies, [])
     XCTAssertTrue(state.writable)
-    XCTAssertTrue(state.notice?.contains("policy.aside-1.json") == true, "\(state)")
+    XCTAssertTrue(state.notice?.contains("policy.kept-1.json") == true, "\(state)")
     XCTAssertEqual(store.keptAsideFiles.count, 1)
 
     try store.update { _ in [Self.policy([.clipboardRead])] }
 
     XCTAssertEqual(try Data(contentsOf: store.keptAsideFiles[0]), corrupt)
     XCTAssertEqual(store.read().policies, [Self.policy([.clipboardRead])])
+  }
+
+  /// Catches a sixth or later kept-aside copy that deletes the oldest, or one that replaces another.
+  /// Seven damaged files are set aside, and all seven stay in order, each with its own bytes.
+  func testEveryKeptAsideCopyOfThePolicyFileStays() throws {
+    let store = ControllerTrustStore(directory: folder)
+
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    for number in 1...7 {
+      try Data("damaged \(number)".utf8).write(to: store.fileURL)
+      _ = store.read()
+    }
+
+    let kept = try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) }
+
+    XCTAssertEqual(kept, (1...7).map { "damaged \($0)" })
+    XCTAssertEqual(
+      store.keptAsideFiles.map(\.lastPathComponent), (1...7).map { "policy.kept-\($0).json" })
+  }
+
+  // MARK: Builds from before copies were kept
+
+  private var folderNames: [String] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+  }
+
+  private func plantCopy(_ name: String, _ text: String) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(text.utf8).write(to: folder.appendingPathComponent(name))
+  }
+
+  /// The texts of every kept-aside copy in the folder, under either name.
+  private func copyTexts() throws -> [String] {
+    try folderNames.filter { $0.contains(".aside-") || $0.contains(".kept-") }.map {
+      try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8)
+    }.sorted()
+  }
+
+  /// What a build from before kept copies did after each move aside: it kept the newest five names
+  /// of the form `policy.aside-N.json`, by an integer N, and deleted the rest. Returns the names it
+  /// deleted.
+  private func pruneAsAnOlderBuild() -> [String] {
+    let prefix = "policy.aside-"
+    let suffix = ".json"
+
+    let entries = folderNames.compactMap { name -> (Int, String)? in
+      guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return nil }
+
+      guard let index = Int(name.dropFirst(prefix.count).dropLast(suffix.count)) else {
+        return nil
+      }
+
+      return (index, name)
+    }.sorted { $0.0 < $1.0 }
+
+    let deleted = entries.prefix(max(0, entries.count - 5)).map(\.1)
+
+    for name in deleted {
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+    }
+
+    return deleted
+  }
+
+  /// Catches an older build's limit of five that reaches a copy this build made or renamed. Seven
+  /// copies this build made, and six it renamed from the older form, all survive that build's
+  /// prune. A control shows the prune does delete the older form it counts.
+  func testAnOlderBuildsLimitDeletesNoPolicyCopyThisBuildMadeOrRenamed() throws {
+    for index in 1...7 {
+      try plantCopy("policy.aside-\(index).json", "old \(index)")
+    }
+
+    XCTAssertEqual(
+      pruneAsAnOlderBuild(), ["policy.aside-1.json", "policy.aside-2.json"],
+      "the stand-in for an older build prunes the names it counts")
+
+    try FileManager.default.removeItem(at: folder)
+
+    for index in 1...6 {
+      try plantCopy("policy.aside-\(index).json", "old \(index)")
+    }
+
+    let store = ControllerTrustStore(directory: folder)
+
+    for number in 1...7 {
+      try Data("damaged \(number)".utf8).write(to: store.fileURL)
+      _ = store.read()
+    }
+
+    let before = try copyTexts()
+
+    XCTAssertEqual(before.count, 13)
+    XCTAssertEqual(pruneAsAnOlderBuild(), [])
+    XCTAssertEqual(try copyTexts(), before)
+  }
+
+  /// Catches a rename that replaces a copy, or leaves one in the older form. This build has kept
+  /// three copies, and an older build has made two more under the older name since. The next read
+  /// renames them after the kept ones, numbered above every index of either form, and every text
+  /// is there exactly once.
+  func testPolicyCopiesAnOlderBuildMadeAgainAreRenamedWithoutReplacingAny() throws {
+    for index in 1...3 {
+      try plantCopy("policy.kept-\(index).json", "kept \(index)")
+    }
+
+    try plantCopy("policy.aside-1.json", "older 1")
+    try plantCopy("policy.aside-4.json", "older 4")
+
+    let store = ControllerTrustStore(directory: folder)
+
+    _ = store.read()
+
+    XCTAssertFalse(folderNames.contains { $0.hasPrefix("policy.aside-") }, "\(folderNames)")
+    XCTAssertEqual(
+      try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) },
+      ["kept 1", "kept 2", "kept 3", "older 1", "older 4"])
+    XCTAssertEqual(
+      store.keptAsideFiles.map(\.lastPathComponent),
+      [
+        "policy.kept-1.json", "policy.kept-2.json", "policy.kept-3.json", "policy.kept-5.json",
+        "policy.kept-6.json",
+      ])
+  }
+
+  /// Catches a listing that renames or counts older copies, and a change that sees a copy still
+  /// under its older name. The store lists copies only under the new name, and a read renames the
+  /// older copy. Inside a change, while the store holds the lock, a copy planted before the change
+  /// is already renamed.
+  ///
+  /// It does not catch a rename moved to just before the lock is taken. Telling that apart needs a
+  /// read seen to block on the lock, and nothing signals that without a timed wait.
+  func testPolicyCopiesAreRenamedUnderTheLockAndListedUnderTheNewName() throws {
+    let store = ControllerTrustStore(directory: folder)
+
+    try store.update { $0 }
+    try plantCopy("policy.aside-1.json", "older 1")
+
+    let descriptor = open(folder.appendingPathComponent("policy.lock").path, O_RDWR | O_CLOEXEC)
+    XCTAssertGreaterThanOrEqual(descriptor, 0)
+    XCTAssertEqual(flock(descriptor, LOCK_EX), 0)
+
+    XCTAssertEqual(store.keptAsideFiles, [])
+    XCTAssertTrue(folderNames.contains("policy.aside-1.json"))
+
+    flock(descriptor, LOCK_UN)
+    close(descriptor)
+
+    _ = store.read()
+
+    XCTAssertEqual(store.keptAsideFiles.map(\.lastPathComponent), ["policy.kept-2.json"])
+    XCTAssertEqual(try String(contentsOf: store.keptAsideFiles[0], encoding: .utf8), "older 1")
+
+    try plantCopy("policy.aside-1.json", "older 2")
+
+    let lockPath = folder.appendingPathComponent("policy.lock").path
+    let folderPath = folder.path
+
+    try store.update { policies in
+      let probe = open(lockPath, O_RDWR | O_CLOEXEC)
+      defer { close(probe) }
+
+      XCTAssertNotEqual(flock(probe, LOCK_EX | LOCK_NB), 0, "the change runs without the lock")
+
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: folderPath)) ?? []
+
+      XCTAssertFalse(names.contains("policy.aside-1.json"), "\(names)")
+      XCTAssertTrue(names.contains("policy.kept-3.json"), "\(names)")
+
+      return policies
+    }
   }
 
   /// Catches a file from before approvals carried an edition that is read as one. Its scopes name

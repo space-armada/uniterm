@@ -8,7 +8,7 @@ public enum LayoutStoreError: Error, CustomStringConvertible {
 
   case directory(String, Int32)
   case write(String, Int32)
-  case keepAside(String, any Error)
+  case keepAside(String, Int32)
   case read(String, any Error)
 
   public var description: String {
@@ -22,8 +22,8 @@ public enum LayoutStoreError: Error, CustomStringConvertible {
     case .write(let path, let code):
       return "could not write \(path): \(String(cString: strerror(code)))"
 
-    case .keepAside(let path, let error):
-      return "could not keep \(path) aside: \(error.localizedDescription)"
+    case .keepAside(let path, let code):
+      return "could not keep \(path) aside: \(String(cString: strerror(code)))"
 
     case .read(let path, let error):
       return "could not read \(path): \(error.localizedDescription)"
@@ -37,19 +37,16 @@ public struct LayoutStorePolicy: Sendable, Equatable {
   /// moves the layout aside and starts a default one.
   public var crashedLaunchBound: Int
 
-  /// How many kept-aside files stay. The oldest go first.
-  public var keepAsideLimit: Int
-
-  public init(crashedLaunchBound: Int, keepAsideLimit: Int) {
+  public init(crashedLaunchBound: Int) {
     self.crashedLaunchBound = crashedLaunchBound
-    self.keepAsideLimit = keepAsideLimit
   }
 
-  public static let standard = LayoutStorePolicy(crashedLaunchBound: 3, keepAsideLimit: 5)
+  public static let standard = LayoutStorePolicy(crashedLaunchBound: 3)
 }
 
-/// What the off-main half of a launch found. It moved nothing. The main thread commits the launch
-/// after it has seen that no quit is pending.
+/// What the off-main half of a launch found. The layout file is still in place, so a quit before
+/// the commit leaves it there. The main thread commits the launch after it has seen that no quit
+/// is pending.
 ///
 /// `markerBefore` is the launch marker's count before this launch wrote it. A launch that ends
 /// without finishing puts it back, so a quit erases no count of real crashes.
@@ -88,8 +85,9 @@ public enum LaunchRead<Prepared: Sendable>: Sendable {
 ///
 /// A launch marker counts launches that did not finish. A file that cannot be read, or that comes
 /// from a newer build, is moved aside and never overwritten. So is the file of a launch that keeps
-/// crashing while it restores. Kept-aside files are numbered, so none replaces another, and only
-/// the newest few stay.
+/// crashing while it restores. Kept-aside files are numbered, so none replaces another, and none
+/// is ever deleted. Each launch renames the copies an older build made to the name older builds
+/// do not count, so an older build's limit on its copies never reaches them.
 ///
 /// Calls are meant for one thread at a time. The one exception is `save`, which the layout saver
 /// runs on a background queue. The lock only changes in `acquire` and `release`. The owner calls
@@ -177,8 +175,11 @@ public final class LayoutStore: @unchecked Sendable {
   // MARK: Launch
 
   /// The off-main half of a launch. It reads the marker and the layout, decodes the file, writes
-  /// the marker, calls `afterMarker`, and then calls `prepare` on the decoded layout. It moves
-  /// nothing aside, so a quit that arrives before the commit leaves the file where it is.
+  /// the marker, calls `afterMarker`, and then calls `prepare` on the decoded layout. It does not
+  /// move the layout file, so a quit that arrives before the commit leaves the file where it is.
+  ///
+  /// Right after the writer check, it renames the kept-aside copies an older build made. A copy
+  /// that cannot be renamed stays as it is until the next launch.
   ///
   /// The marker is written before `prepare` runs, so a payload whose decode crashes still counts
   /// toward the crash bound. A launch at the bound writes no marker. The commit writes it once the
@@ -190,6 +191,8 @@ public final class LayoutStore: @unchecked Sendable {
     afterMarker: () -> Void = {}, prepare: (SavedLayout) -> Prepared
   ) throws -> LaunchRead<Prepared> {
     guard isWriter else { throw LayoutStoreError.notWriter }
+
+    keptCopies.renameOlderCopies()
 
     let unfinished = readMarker()
 
@@ -295,57 +298,19 @@ public final class LayoutStore: @unchecked Sendable {
 
   // MARK: Kept-aside files
 
-  private static let asidePrefix = "layout.aside-"
-  private static let asideSuffix = ".json"
+  private var keptCopies: KeptCopies { KeptCopies(directory: directory, base: "layout") }
 
-  /// The kept-aside files, oldest first.
-  var keptAsideFiles: [URL] {
-    asideEntries().map(\.url)
-  }
-
-  private func asideEntries() -> [(index: Int, url: URL)] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-
-    return names.compactMap { name in
-      guard name.hasPrefix(Self.asidePrefix), name.hasSuffix(Self.asideSuffix) else { return nil }
-
-      let digits = name.dropFirst(Self.asidePrefix.count).dropLast(Self.asideSuffix.count)
-
-      guard let index = Int(digits) else { return nil }
-
-      return (index, directory.appendingPathComponent(name))
-    }.sorted { $0.index < $1.index }
-  }
-
-  /// A name no kept-aside file has had, so a new one never replaces an old one.
-  private func nextAsideURL() -> URL {
-    let next = (asideEntries().last?.index ?? 0) + 1
-    return directory.appendingPathComponent("\(Self.asidePrefix)\(next)\(Self.asideSuffix)")
-  }
+  /// The kept-aside files under this build's name, oldest first.
+  var keptAsideFiles: [URL] { keptCopies.files }
 
   /// Moves the layout file aside. Returns where it went, or nil when there was no file.
   private func moveLayoutAside() throws -> URL? {
     guard FileManager.default.fileExists(atPath: layoutURL.path) else { return nil }
 
-    let target = nextAsideURL()
-
     do {
-      try FileManager.default.moveItem(at: layoutURL, to: target)
+      return try keptCopies.keep(layoutURL)
     } catch {
-      throw LayoutStoreError.keepAside(layoutURL.path, error)
-    }
-
-    pruneKeptAside()
-    return target
-  }
-
-  private func pruneKeptAside() {
-    let entries = asideEntries()
-
-    guard entries.count > policy.keepAsideLimit else { return }
-
-    for entry in entries.prefix(entries.count - policy.keepAsideLimit) {
-      try? FileManager.default.removeItem(at: entry.url)
+      throw LayoutStoreError.keepAside(layoutURL.path, error.code)
     }
   }
 

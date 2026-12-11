@@ -80,7 +80,7 @@ final class LaunchReadTests: XCTestCase {
 
   private func keptAside() -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter {
-      $0.hasPrefix("layout.aside-")
+      $0.hasPrefix("layout.kept-")
     }
   }
 

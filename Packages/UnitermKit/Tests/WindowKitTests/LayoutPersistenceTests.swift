@@ -180,7 +180,7 @@ final class LayoutPersistenceTests: XCTestCase {
   private func keptAsideFiles() -> [URL] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
 
-    return names.filter { $0.hasPrefix("layout.aside-") }.sorted().map {
+    return names.filter { $0.hasPrefix("layout.kept-") }.sorted().map {
       directory.appendingPathComponent($0)
     }
   }

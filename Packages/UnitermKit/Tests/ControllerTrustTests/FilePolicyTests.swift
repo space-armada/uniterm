@@ -385,10 +385,10 @@ final class FilePolicyTests: XCTestCase {
     XCTAssertFalse(names.contains { $0.hasPrefix("files.") }, "\(names)")
   }
 
-  /// Catches a retired file that counts toward, or prunes, the five kept-aside copies of
-  /// `policy.json`, and a later retiring that prunes an earlier retired copy. Old builds that keep
-  /// writing their files make many copies. All stay, and the policy copies stay five.
-  func testRetiringNeverPrunesAndNeverCountsTowardPolicyAsideCopies() throws {
+  /// Catches a retiring that takes or prunes a kept-aside copy of `policy.json`, and a later
+  /// retiring that prunes an earlier retired copy. Old builds that keep writing their files make
+  /// many copies. All stay, and the five policy copies stay beside `policy.json`.
+  func testRetiringNeverPrunesAndNeverTouchesPolicyAsideCopies() throws {
     for index in 1...5 {
       try plant("policy.aside-\(index).json", "kept \(index)")
     }
@@ -401,11 +401,8 @@ final class FilePolicyTests: XCTestCase {
     }
 
     XCTAssertEqual(
-      names.filter { $0.hasPrefix("policy.aside-") }.count, 5, "policy copies were counted")
-    XCTAssertEqual(
-      try String(
-        contentsOf: folder.appendingPathComponent("policy.aside-1.json"), encoding: .utf8),
-      "kept 1")
+      try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) },
+      (1...5).map { "kept \($0)" }, "policy copies were retired or pruned")
     XCTAssertEqual(
       retiredNames.filter { $0.hasPrefix("files.json") },
       ["files.json", "files.json.2", "files.json.3", "files.json.4"])

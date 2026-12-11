@@ -272,7 +272,8 @@ Turned down:
 ### Kept-aside copies take a name older builds do not count
 
 Decision: a new kept-aside copy, in either store, takes a name that a build from before this proposal does not count.
-The copies already there are renamed to it at launch.
+The layout store renames the copies already there to it at launch. The trust store renames them on every read and
+change, under its lock. Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -443,13 +444,34 @@ None.
 
 ### M3: Kept-aside copies stay
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A sixth and a later kept-aside copy of the layout file delete no earlier one
 - A build from before this proposal, with its limit of five, deletes no copy this build made or renamed
 - After an older build makes old-form copies again, a later rename replaces no copy and leaves none in the old form
 - The same three checks hold for the whole-file copies of `policy.json`. Its rename runs under the store's lock, and
   the store lists copies under the new name
+
+**As built:**
+
+- A new copy is named `layout.kept-N.json` or `policy.kept-N.json`. The limit of five and its prune are gone from both
+  stores.
+- Both stores share one helper for their copies. It moves a copy in with a rename that refuses a name already taken,
+  so no copy replaces another. The trust store's move used a rename that would replace a name taken after its listing.
+  A file system without the refusing rename gets a look under the lock, then a plain rename. No test reaches that path.
+- A copy takes the index above every copy of either name, so the copies stay in the order they were made. An older
+  copy is renamed the same way, oldest first.
+- The layout store renames older copies at the start of each launch's read, in the instance that holds the lock. The
+  trust store renames them in each read and each change, under its lock, right after it retires earlier stores. The
+  decision on the new name is amended to say so.
+- A copy that cannot be renamed stays under its older name, and the next launch or read tries it again. A rename never
+  stops a launch or a read.
+- The tests stand in for an older build with a copy of its prune rule: names of the older form, an integer index, and
+  the newest five kept. A control shows that rule deletes the older names it counts.
+- The trust store's lock test shows that the lockless listing renames nothing, and that a copy is already renamed
+  inside a change while the store holds the lock. It cannot show that a read waits for the lock before it renames,
+  since that would need a timed wait.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
 
 ## Decision Log
 
@@ -596,6 +618,18 @@ None.
   selector refuses is held unread, whatever its shape, so nothing shows its strings as a controller. A move and a
   reopen carry the control a save would write, so a mode the user enabled shows as a saved mode in the new place. (run
   best guess)
+
+- 2026-12-11: M3 built on these guesses, where the design left the mechanism open. The new name is `kept-` in place of
+  `aside-`, since it reads as what the copy is. A copy is numbered above every index of either name, so a renamed copy
+  sorts after the copies this build already kept. The layout store renames at the start of the launch read, under the
+  layout lock, since only the lock's holder may touch the folder. The trust store renames in every locked load, not at
+  launch alone, since it has no launch step and an older build can run beside it. A failed rename leaves the copy and
+  retries later, since a rename is no reason to stop a launch. The two stores share one helper in the atomic-file
+  module, since both already depend on it. (run best guess)
+- 2026-12-11: Amended "Kept-aside copies take a name older builds do not count" to say where each store renames. It
+  said before: "The copies already there are renamed to it at launch." The trust store has no launch step, and an
+  older build can make a copy while this one runs, so it renames on every read and change under its lock. (run best
+  guess)
 
 ## References
 
