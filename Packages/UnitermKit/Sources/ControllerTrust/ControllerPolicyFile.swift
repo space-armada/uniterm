@@ -1,5 +1,6 @@
 import ControllerPackage
 import Foundation
+import KeptFile
 import SourceAccess
 
 /// Why a policy file was not read. Either way it authorizes nothing.
@@ -187,7 +188,8 @@ public enum ControllerPolicyFile {
     let ranges: [Range<Int>]
 
     do {
-      ranges = try PolicyFileScanner.elements(of: policiesMember.value, in: bytes)
+      ranges = try PolicyFileScanner.elements(
+        of: policiesMember.value, in: bytes, named: "the policies")
     } catch {
       throw .unreadable("\(error)")
     }

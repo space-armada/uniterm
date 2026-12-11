@@ -1,6 +1,6 @@
 # An HSTS file with no version is overwritten, and version 0 reads as newer
 
-**Status:** open
+**Status:** fixed 2026-12-11
 **Validation:** not confirmed by a run; traced through the code
 **Estimate:** large; covered by UTERM-072 M1, which is accepted and not started. A standalone fix has one non-trivial
 decision, the kept-aside mechanism. See "Triage notes".
@@ -51,3 +51,13 @@ file. It builds `HSTSStore(file:)` and records a host. It asserts that the origi
 file. A second test does the same for `{"version":0,...}` and asserts that the store saves, not "stays untouched". Both
 fail on today's code. The first fails because the file is overwritten with no copy. The second fails because nothing
 is saved.
+
+## Fixed, 2026-12-11
+
+UTERM-072 M1 fixed it. A file with no version, at version 0, or with a version that is not a whole number above zero
+is moved aside as `hsts.kept-N.json`, and a fresh list starts. The move runs on the store's queue, under the lock,
+after a second read. A clear removes the copy.
+
+`HSTSStoreKeptEntriesTests/testAFileAtVersion0OrWithNoVersionIsKeptAsideAndAFreshListStarts` failed before the fix for
+both files. Neither was kept aside. The file with no version was overwritten by the next host, and the version 0 file
+saved nothing. It passes now. `testAVersionThatIsNotAWholeNumberAboveZeroIsKeptAside` covers the other versions.

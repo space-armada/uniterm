@@ -80,6 +80,10 @@ let package = Package(
     // controller policy store write private files. The map's Save As and the screenshot save replace
     // a file a person chose. It has no dependencies.
     .target(name: "AtomicFile"),
+    // The scanner that finds where each entry of a JSON store file begins and ends, and the bounded
+    // read and the lock the stores share. The trust stores and the browser's HSTS file use it, so
+    // a fault inside one entry costs only that entry in each. It has no dependencies.
+    .target(name: "KeptFile"),
     // The palette's tokens, flavors, color values, and color math, with no AppKit. GeoData reads the
     // accent set from it. Theme adds the AppKit colors and re-exports it, so `import Theme` still
     // sees every name.
@@ -194,7 +198,7 @@ let package = Package(
     // The browser's pure rules: which URL schemes load from which source, where a scheme-less
     // address goes, and the description payload. It has no AppKit and no WebKit, so the policy
     // tests without a web view.
-    .target(name: "BrowserModel", dependencies: ["ListWire"]),
+    .target(name: "BrowserModel", dependencies: ["AtomicFile", "KeptFile", "ListWire"]),
     // The list converter's wire: the protocol version and bounds, the messages, and the report that
     // says what a conversion left out. The app and the helper share it, and the app converts
     // nothing, so it links this and never the converter. It has no AppKit and no WebKit.
@@ -319,7 +323,8 @@ let package = Package(
     // and the private policy file. It has no AppKit, so the app's admission and the fuzzers share
     // one reading of the file.
     .target(
-      name: "ControllerTrust", dependencies: ["AtomicFile", "ControllerPackage", "SourceAccess"]),
+      name: "ControllerTrust",
+      dependencies: ["AtomicFile", "ControllerPackage", "KeptFile", "SourceAccess"]),
     // The Questions applet's form: the spec a script sends, its strict reader and caps, the
     // validation of answers, the `pattern` dialect, and the result shapes. It has no AppKit and
     // no Janet, so the app, the helper, and the fuzzers read one meaning from the same bytes.
@@ -448,7 +453,7 @@ let package = Package(
     .testTarget(
       name: "ControllerTrustTests",
       dependencies: [
-        "AtomicFile", "ControllerPackage", "ControllerTrust", "ControllerTestSupport",
+        "AtomicFile", "ControllerPackage", "ControllerTrust", "ControllerTestSupport", "KeptFile",
         "SourceAccess", "TableTestSupport",
       ]),
     // JavaScriptCore is linked here only. It is the reference the pattern translator is
@@ -486,7 +491,7 @@ let package = Package(
         "Theme", "TableTestSupport", "AppletTestSupport", "ExecDriver", "ScriptWire",
         "BrowserTestSupport",
       ]),
-    .testTarget(name: "BrowserModelTests", dependencies: ["BrowserModel"]),
+    .testTarget(name: "BrowserModelTests", dependencies: ["BrowserModel", "LogTestSupport"]),
     .testTarget(
       name: "EasyListConversionTests",
       dependencies: ["EasyListConversion", "BrowserModel", "ListWire"]),
@@ -524,7 +529,8 @@ let package = Package(
         "BrowserTestSupport", "AppletTestSupport", "LogTestSupport",
       ]),
     .testTarget(
-      name: "BrowserInspectorTests", dependencies: ["BrowserInspector", "BrowserTestSupport"]),
+      name: "BrowserInspectorTests",
+      dependencies: ["BrowserInspector", "BrowserModel", "BrowserTestSupport"]),
     // The behavioral drivers that record a passing build in the compatibility record. They run real
     // web views against the private module, so `make test-package` skips them and
     // `make test-webkit-smoke` runs them. Only that run writes the record.

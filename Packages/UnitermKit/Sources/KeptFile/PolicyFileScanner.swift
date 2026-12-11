@@ -1,6 +1,7 @@
 import Foundation
 
-/// Finds the byte range of every value a policy file holds, without judging what any value means.
+/// Finds the byte range of every value a JSON store file holds, without judging what any value
+/// means. The controller policy files and the browser's HSTS file read their entries through it.
 ///
 /// The strict JSON reader builds a tree and keeps no offsets, and it refuses a whole document for a
 /// fault in one value. The scanner is the layer under it. It checks the grammar of the whole file,
@@ -13,20 +14,20 @@ import Foundation
 /// lone surrogate escape. Each of those is a fault the strict reader finds in the entry's bytes.
 /// Containers are walked with an explicit stack, so a deeply nested value cannot exhaust the call
 /// stack.
-struct PolicyFileScanner {
-  struct Member {
+public struct PolicyFileScanner {
+  public struct Member {
     /// The key token's bytes, quotes included.
-    let key: Range<Int>
+    public let key: Range<Int>
 
     /// The value's bytes, with no space around it.
-    let value: Range<Int>
+    public let value: Range<Int>
   }
 
-  struct Failure: Error, CustomStringConvertible {
-    let offset: Int
-    let reason: String
+  public struct Failure: Error, CustomStringConvertible {
+    public let offset: Int
+    public let reason: String
 
-    var description: String { "byte \(offset): \(reason)" }
+    public var description: String { "byte \(offset): \(reason)" }
   }
 
   private let bytes: [UInt8]
@@ -38,7 +39,7 @@ struct PolicyFileScanner {
 
   /// The members of the file's one top-level object, in the order the bytes hold them. A key may
   /// appear twice, once for each time it is written.
-  static func members(of bytes: [UInt8]) throws -> [Member] {
+  public static func members(of bytes: [UInt8]) throws -> [Member] {
     var scanner = PolicyFileScanner(bytes)
 
     scanner.skipSpace()
@@ -91,14 +92,54 @@ struct PolicyFileScanner {
     return members
   }
 
-  /// The range of each element of the array whose bytes are `range`.
-  static func elements(of range: Range<Int>, in bytes: [UInt8]) throws -> [Range<Int>] {
+  /// The members of the top-level object that scan in full before the bytes end or a fault stops
+  /// the scan, in order. A reader that met its bound reads a member near the start of a file it cut
+  /// short through it.
+  public static func leadingMembers(of bytes: [UInt8]) -> [Member] {
+    var scanner = PolicyFileScanner(bytes)
+
+    scanner.skipSpace()
+
+    guard scanner.index < bytes.count, bytes[scanner.index] == UInt8(ascii: "{") else { return [] }
+
+    scanner.index += 1
+    scanner.skipSpace()
+
+    var members: [Member] = []
+
+    while scanner.index < bytes.count, bytes[scanner.index] != UInt8(ascii: "}"),
+      let key = try? scanner.keyThenColon()
+    {
+      scanner.skipSpace()
+
+      let start = scanner.index
+
+      guard (try? scanner.skipValue()) != nil else { break }
+
+      members.append(Member(key: key, value: start..<scanner.index))
+      scanner.skipSpace()
+
+      guard scanner.index < bytes.count, bytes[scanner.index] == UInt8(ascii: ",") else { break }
+
+      scanner.index += 1
+      scanner.skipSpace()
+    }
+
+    return members
+  }
+
+  /// The range of each element of the array whose bytes are `range`. The range must come from a
+  /// scan of `bytes`, which already checked that the array ends. `name` names the value in the
+  /// failure when it is not an array, such as "the policies".
+  public static func elements(
+    of range: Range<Int>, in bytes: [UInt8], named name: String
+  ) throws -> [Range<Int>] {
     var scanner = PolicyFileScanner(bytes)
 
     scanner.index = range.lowerBound
 
     guard scanner.index < range.upperBound, bytes[scanner.index] == UInt8(ascii: "[") else {
-      throw scanner.failure("the policies must be an array")
+      throw scanner.failure("\(name) must be an array")
     }
 
     scanner.index += 1

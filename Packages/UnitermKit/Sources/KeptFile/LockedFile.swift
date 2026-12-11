@@ -1,16 +1,17 @@
 import Darwin
 import Foundation
 
-/// The file handling both trust stores share. Each store keeps its own format and its own errors.
-/// The helpers report a failure as the text a store wraps in its own error type.
-enum LockedFile {
+/// The file handling the stores share: the trust stores and the browser's HSTS file. Each store
+/// keeps its own format and its own errors. The helpers report a failure as the text a store wraps
+/// in its own error type.
+public enum LockedFile {
   /// Reads at most one byte past `maxBytes`, so a huge file is refused without reading it all. Only
   /// a regular file is read. The open never waits, so a FIFO or a device in the file's place
   /// cannot hold the lock that every other read needs.
   ///
   /// A missing file throws `CocoaError(.fileReadNoSuchFile)`, so a caller can tell it from a
   /// failure. Any other failure throws `fail` with a message.
-  static func readBounded(
+  public static func readBounded(
     _ url: URL, maxBytes: Int, fail: (String) -> any Error
   ) throws -> Data {
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
@@ -51,7 +52,7 @@ enum LockedFile {
 
   /// Runs `body` while holding an exclusive `flock` on the lock file at `lockURL`. The caller makes
   /// the folder first.
-  static func locked<T>(
+  public static func locked<T>(
     at lockURL: URL, fail: (String) -> any Error, _ body: () throws -> T
   ) throws -> T {
     let descriptor = open(lockURL.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)

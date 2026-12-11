@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -21,6 +21,12 @@
 ## ADR Deviations
 
 - ADR-18 P2 under C2: Clear Website Data erases the whole HSTS store, kept entries included.
+- ADR-18 P1: the whole file is set aside, and the hosts it could read go unused, in two cases. A repeated `version` or
+  `list`, or a missing or mistyped `list` or `entries`, leaves the envelope ambiguous. Which entries the file holds
+  depends on the part this build cannot read, so C1 covers it. A file past the 4 MiB read bound is set aside for the
+  proposal's own reason: ADR-08 asks for a bounded read, and this build cannot find each entry without reading the
+  whole file. A newer version found at the start of such a file is left untouched instead. Added 2026-12-11; see
+  Decision Log.
 
 ## Summary
 
@@ -243,6 +249,10 @@ Decision: the behavior is stated for each direction, and the loss in a build fro
   version above its own leaves the file untouched.
 
 **Decided by:** user, 2026-12-08
+**Pending override:** say that on macOS 26, the deployment target, a build from before this proposal reads only the
+version of a version 2 file with a short `\u` escape in a kept entry, sees a newer file, and leaves it untouched. It
+does not fail its decode, start empty, or overwrite the file. The risk of an older build overwriting a version 2 file
+drops that case. A test pins the older reader's behavior. Recommended by work-queue (run best guess).
 
 Rationale: every version 1 writer wrote the same two fields, so a version 1 entry this build cannot read comes only
 from damage. Keeping the file aside keeps that damage out of the shared file and leaves a copy for recovery by hand.
@@ -259,8 +269,10 @@ None.
 ## Risks
 
 - **A host's offer shows again after a bad read** — likelihood: low, impact: medium. A host under HSTS gets the offer
-  to load over plain HTTP until its next header. UTERM-005 records that WebKit upgrades the load the offer starts. The
-  impact stays medium until a test proves it. Mitigation: the entries a build can read stay in use.
+  to load over plain HTTP until its next header. A test proved that WebKit upgrades the load the offer starts, in the
+  same session as the header. A bad read at launch needs WebKit's own record to outlive a relaunch, and no test could
+  show that: a second store over the first one's folders sent the offer over plain HTTP. The impact stays medium.
+  Mitigation: the entries a build can read stay in use. Amended 2026-12-11; see Decision Log.
 - **Keeping bytes grows the file** — likelihood: low, impact: low. Kept entries sit outside the cap of 2,048 hosts.
   Accepted: each build prunes the entries it reads, so the file is bounded by the caps of the formats in use. A damaged
   entry is never pruned, and comes only from damage.
@@ -285,12 +297,13 @@ None.
 
 ### M1: The HSTS file keeps what it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
-- A test records an HSTS header for a host in a real web view, follows the plain HTTP offer, and the As built block
-  records whether WebKit upgraded the load. This runs first, since the first risk's rating rests on it. It needs a
-  trusted certificate on a host name, which the test server lacks today. When WebKit cannot be made to take the
-  header, the As built block says why, and the risk stays medium
+- A test records an HSTS header for a host in a real web view, loads the address the plain HTTP offer resolves to,
+  and the As built block records whether WebKit upgraded the load. This runs first, since the first risk's rating rests
+  on it. The test server has no trusted certificate, so WebKit takes the header from its untrusted root only through
+  WebKit's own test switch. When WebKit cannot be made to take the header, the As built block says why, and the risk
+  stays medium. Amended 2026-12-11; see Decision Log.
 - One entry this build cannot read leaves every other host in the list in use
 - An entry this build cannot read is written back byte for byte on the next change
 - A file that is not JSON is kept aside with a notice, and a fresh list starts
@@ -328,6 +341,30 @@ None.
 - A `max-age=0` header for a host with a kept entry removes only the entries this build reads
 - 2,048 kept entries leave this build its full cap of readable hosts
 - The trust store's tests still pass with the scanner in its shared target
+
+**As built:**
+
+- WebKit upgraded the load. A test in a real web view takes the header for `localhost` over HTTPS, the browser's list
+  records it from the real response, and a fresh list stands for one that lost the host. The offer's address, resolved
+  the way the error page resolves it, landed over HTTPS at the same server. A control test shows WebKit drops the
+  header from an untrusted root without the switch, as RFC 6797 asks, so the offer then goes out over plain HTTP. The
+  switch is WebKit's private `allowsHSTSWithUntrustedRootCertificate` on an in-memory store, so the test lives in the
+  private WebKit module's tests. No keychain or system trust setting is touched.
+- The relaunch case is not proven. A probe built a second persistent store over the first one's folders in a
+  temporary directory, after the first store was gone. WebKit wrote nothing to its HSTS folder within 15 seconds, and
+  the second store sent the offer over plain HTTP. The first risk's impact stays medium.
+- A read takes at most 4 MiB. A file past it is kept aside like a damaged one, unless its start names a newer
+  version, which leaves it untouched. A save whose file would pass the bound writes nothing. The one read on the main thread is at launch, under that bound.
+- The scanner and the lock helper moved to a new package target, `KeptFile`. The trust stores and the HSTS store
+  import it, and their names stayed.
+- Kept-aside copies use the shared kept-copies helper as `hsts.kept-N.json`. A clear removes them, and any staging
+  copy a crash left.
+- The short `\u` check pins what an older reader does with such a file. A pending override on "How builds without
+  this reader share the file" records the result; see the Decision Log.
+- Settings has no line for the list, and none was added, so no test covers it.
+- Fixed [20261208-a-second-instance-brings-back-cleared-hsts-hosts](../bugs/20261208-a-second-instance-brings-back-cleared-hsts-hosts.md)
+  and [20261208-hsts-file-with-no-version-is-overwritten](../bugs/20261208-hsts-file-with-no-version-is-overwritten.md).
+- The other guesses this work made are in the Decision Log entry of 2026-12-11.
 
 ## Decision Log
 
@@ -420,6 +457,44 @@ None.
   second running instance's save brings back hosts another instance cleared, and a file with no `version` member is
   overwritten while version 0 is read as newer.
 - 2026-12-09: Scheduled as UTERM-072 M1 in queue.md.
+- 2026-12-11: M1's WebKit test proved that WebKit upgrades the load the offer starts. It used WebKit's switch to take
+  the header from an untrusted root, in one session on an in-memory store. A probe of the relaunch case, two
+  persistent stores over one temporary folder, did not upgrade, so the first risk's impact stays medium. Its text now
+  states both results. It said before: "UTERM-005 records that WebKit upgrades the load the offer starts. The impact
+  stays medium until a test proves it." The first M1 check now says the test loads the address the offer
+  resolves to, through WebKit's switch. It said before: "follows the plain HTTP offer" and "It needs a trusted
+  certificate on a host name, which the test server lacks today." The tab's own delegate refuses the untrusted
+  certificate, so the test drives a web view of its own. (run best guess)
+- 2026-12-11: Recommended a correction to "How builds without this reader share the file", found by M1. On macOS 26,
+  the deployment target, a build from before this proposal does not fail its decode on a version 2 file that holds a
+  kept entry with a short `\u` escape. It decodes only the version, and the system decoder skips the other values
+  without checking their escapes. That build reads the file as newer and leaves it untouched. A bad escape, a lone
+  surrogate, and a byte that is not UTF-8 behave the same in a probe. A test pins the older reader's real behavior. The
+  decision's bullet and the risk "A build from before this proposal overwrites a version 2 file" still say it starts
+  empty and overwrites. Both are the user's, so their text stays until the user answers. (run best guess, override
+  pending)
+- 2026-12-11: M1's guesses. The shared target is `KeptFile`, and the scanner and the lock helper kept their names. A
+  read takes at most 4 MiB, and a file past it is kept aside like a damaged one, since this build cannot read it entry
+  by entry. A save that would pass the bound writes nothing. A JSON object with the wrong shape is kept aside too: a
+  repeated `version` or `list`, or a missing or mistyped `list` or `entries`. Two readable entries for one host both
+  stay readable and both cover it, since collapsing them loses one entry's subdomains. A header replaces both. A host
+  counts as readable only in normal form, with no control character or replacement character. A member this build
+  does not know keeps its key and value bytes, and the writer sets the space around the colon. A version 1 file's
+  unknown members carry into version 2. A damaged version 1 file is not copied again when a kept copy already holds
+  the same bytes. A file that cannot be moved aside stays, and the save writes nothing. A clear always writes the
+  empty file, even when nothing was held. The launch read stays on the main thread, bounded, and the store moves a
+  file aside later on its queue. A header is judged against the list in memory, so a `max-age=0` for a host that only
+  another instance wrote since the last read is lost. That host's offer stays hidden until its entry expires, which
+  errs toward safety. The notice for a file
+  kept aside is an error log line that names the copy and the reason in the clear. (run best guess)
+- 2026-12-11: M1's review fixes. A change whose save failed is kept and carried by each later save until one lands,
+  at most one per host. A clear drops the ones issued before it, since it erases everything issued before it. A file
+  past the read bound has its version read from the start that was read. A newer version leaves it untouched, and a
+  version not found there sets it aside, since this build cannot tell it from one it would read. A host normalizes to
+  itself: every trailing dot goes, and a host with a control character, a space, or a replacement character is
+  refused, so every entry this build writes reads back. A kept-aside notice's reason is fixed text, never the file's
+  bytes, since the log outlives Clear Website Data. Added the ADR-18 P1 deviation for the files set aside whole.
+  (run best guess)
 
 ## References
 

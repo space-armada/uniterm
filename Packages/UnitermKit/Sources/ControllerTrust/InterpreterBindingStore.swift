@@ -1,6 +1,7 @@
 import AtomicFile
 import ControllerPackage
 import Foundation
+import KeptFile
 
 /// What picks one binding: a package's ID, its interpreter command, and its signing key. An
 /// unsigned package has no key, so only an entry with no key matches it. Two packages that share an
@@ -234,7 +235,8 @@ public struct InterpreterBindingStore: Sendable {
     }
 
     guard let listMember = named["bindings"],
-      let ranges = try? PolicyFileScanner.elements(of: listMember.value, in: bytes)
+      let ranges = try? PolicyFileScanner.elements(
+        of: listMember.value, in: bytes, named: "the bindings")
     else { return Loaded(state: Self.damaged(fileURL)) }
 
     var loaded = Loaded(state: InterpreterBindingState(bindings: [], writable: true, notice: nil))

@@ -100,7 +100,7 @@ public final class BrowserWebsiteData {
     await store.removeData(
       ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
 
-    guard hsts.removeAll() else { throw ClearError.hostsListKept }
+    guard await hsts.removeAll() else { throw ClearError.hostsListKept }
   }
 
   /// Writes the store's cookies to disk, and returns once WebKit reports the write or `limit`
