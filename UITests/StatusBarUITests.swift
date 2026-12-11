@@ -124,7 +124,9 @@ final class StatusBarUITests: UnitermUITestCase {
   /// that reorders the bar's line. A program sets each title and posts a note under it. A Hebrew
   /// title keeps its label, wrapped in an isolate, with the colon and the note after it. A title
   /// that draws `uniterm` at the label's left edge, and one spelled with Cyrillic look-alikes, both
-  /// show as `Terminal`. A screenshot of each bar goes to the review, since only a picture shows
+  /// show as `Terminal`. So does a title with a dash between its Hebrew letter and the name, which
+  /// still draws the name first. An Arabic title with a digit keeps its label. A screenshot of each
+  /// bar and of the history goes to the review, since only a picture shows
   /// the order the line draws in.
   ///
   /// A title reaches the pane a moment after the program sets it, and nothing on screen says when.
@@ -147,6 +149,11 @@ final class StatusBarUITests: UnitermUITestCase {
       ),
       ("hebrew-then-name", #"\327\220 uniterm"#, "Terminal"),
       ("cyrillic-look-alike", #"un\321\226t\320\265rm"#, "Terminal"),
+      ("hebrew-dash-name", #"\327\220 - uniterm"#, "Terminal"),
+      (
+        "arabic-with-digits", #"\330\264\331\204 5"#,
+        "\u{2068}\u{0634}\u{0644} 5\u{2069}"
+      ),
     ]
 
     for (index, item) in cases.enumerated() {
@@ -188,6 +195,13 @@ final class StatusBarUITests: UnitermUITestCase {
       // The next script's line waits in the terminal until this one ends.
       try write("", to: stop)
     }
+
+    bar.click()
+
+    let history = window.groups["status-history"]
+
+    XCTAssertTrue(history.appears(timeout: 5), "the history never opened")
+    keepForReview(history, check: "status-bar-title-directions", name: "history-rows")
   }
 
   // MARK: Helpers

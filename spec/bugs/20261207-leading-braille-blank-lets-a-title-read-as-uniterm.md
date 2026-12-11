@@ -94,8 +94,8 @@ map by best practice.
 - Right-to-left titles. A label with a right-to-left letter is wrapped in a first-strong isolate, U+2068 to U+2069,
   as UAX #9 gives for text of unknown direction. The bar's line and each history row take the interface's direction,
   not the first letter's. So a Hebrew or Arabic title keeps its label, reads in its own direction, and leaves the
-  colon and the text in place. The check reads such a title from its left edge, where the name would draw. So
-  `א uniterm` shows as the pane's kind.
+  colon and the text in place. The check reads such a title in the order it draws. So `א uniterm` shows as the
+  pane's kind.
 - Look-alikes. The check compares skeletons, as UTS #39 does. `HostLookAlikes.swift` holds the part of Unicode's
   confusables table, version 18.0.0, that can bear on the word: 474 characters. `scripts/make-host-look-alikes.py`
   writes it from `confusables.txt`. `rn` for `m`, a capital `I` drawn as `l`, and the Cyrillic and Greek letters are
@@ -106,11 +106,20 @@ map by best practice.
   `StatusBarUITests/testARightToLeftTitleKeepsItsPlaceAndALookAlikeTitleShowsAsTheKind` sets the three titles from a
   real terminal and keeps a screenshot of each bar for review.
 
-Limits. The right-to-left ranges are the default ones of UAX #9, not the full bidirectional class of each character.
-The check judges a right-to-left title by the words after its last right-to-left letter, which is where a
-left-to-right run draws in such a label. It does not run the whole bidirectional algorithm. A history row's drawing
-with a right-to-left title was not looked at on screen. Nobody who reads a right-to-left script has reviewed the
-screenshots.
+A review of the first cut found a way past it. `א - uniterm` still drew the name first, since punctuation or a digit
+before the last left-to-right run draws to that run's right. The first cut compared whatever followed the last
+right-to-left letter, so the dash hid the name. It also took a title's direction from letters only, and Hebrew
+punctuation sets it too. The check now asks Core Text for the order an isolated label draws in, and compares that.
+Core Text lays out the bar's text as well. `testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst` holds those
+cases, with expected values worked through UAX #9 by hand. Seven of its cases failed on the first cut.
+
+Seen on screen, in the UI test's kept screenshots: a Hebrew title and an Arabic title with a digit each keep their
+label, with the colon and the note after it, on the bar and in a history row. The three titles that draw the name
+first show as `Terminal`.
+
+Limits. The right-to-left ranges are the default ones of UAX #9. They only decide whether Core Text is asked, and
+which labels get an isolate. The screenshots show no raw title that draws the name first, since the check replaces
+each one. Nobody who reads a right-to-left script has reviewed the screenshots.
 
 ## Sweep critique
 

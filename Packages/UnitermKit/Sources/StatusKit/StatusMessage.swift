@@ -87,9 +87,9 @@ public enum StatusSource: Sendable, Equatable {
   /// The title reads as the host when its start has the same skeleton as the name, as UTS #39
   /// compares two strings.
   ///
-  /// The bar draws a label in the label's own direction. So a title whose first strong letter is
-  /// right-to-left draws its last left-to-right words at the left edge, where the name would be.
-  /// Those words are what is compared then.
+  /// The bar draws a label in the label's own direction. So a title that starts right-to-left
+  /// draws its last left-to-right run at the left edge, where the name would be. A title with a
+  /// right-to-left character is therefore compared in the order the text engine draws it.
   public static func readsAsHost(_ name: String) -> Bool {
     var drawn = String.UnicodeScalarView()
 
@@ -119,27 +119,16 @@ public enum StatusSource: Sendable, Equatable {
       drawn.append(properties.isWhitespace || scalar == Self.brailleBlank ? " " : scalar)
     }
 
-    let leading = StatusText.drawsRightToLeft(drawn) ? leftEdgeOfRightToLeft(drawn) : drawn[...]
     let text = Array(
-      String(leading).trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars)
+      StatusText.drawnOrder(String(drawn)).trimmingCharacters(in: .whitespacesAndNewlines)
+        .unicodeScalars)
 
     return HostLookAlikes.hostSkeletons.contains { starts(text, withSkeleton: $0) }
   }
 
-  /// The words a right-to-left label draws at its left edge: what follows its last right-to-left
-  /// letter. They are left-to-right, so they draw in the order they are stored.
-  private static func leftEdgeOfRightToLeft(
-    _ drawn: String.UnicodeScalarView
-  ) -> String.UnicodeScalarView.SubSequence {
-    guard let last = drawn.lastIndex(where: StatusText.isRightToLeftLetter) else {
-      return drawn[...]
-    }
-
-    return drawn[drawn.index(after: last)...]
-  }
-
   /// Whether `text` starts with characters whose skeleton is `skeleton`, and then ends or goes on
-  /// with something that is not a letter or a number. The character after the name is judged as
+  /// with something that cannot continue the word. A letter or a number continues it, unless it is
+  /// right-to-left, which no Latin word runs into. The character after the name is judged as
   /// written, so a separator that draws like a letter still separates.
   private static func starts(_ text: [Unicode.Scalar], withSkeleton skeleton: [Unicode.Scalar])
     -> Bool
@@ -150,7 +139,7 @@ public enum StatusSource: Sendable, Equatable {
       if matched == skeleton.count {
         let next = Character(scalar)
 
-        return !(next.isLetter || next.isNumber)
+        return StatusText.isRightToLeft(scalar) || !(next.isLetter || next.isNumber)
       }
 
       let prototype = HostLookAlikes.prototypes[scalar] ?? [scalar]

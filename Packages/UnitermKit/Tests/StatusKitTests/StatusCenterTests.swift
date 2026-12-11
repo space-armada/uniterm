@@ -490,19 +490,41 @@ final class StatusCenterTests: XCTestCase {
   }
 
   /// Catches a right-to-left title that draws `uniterm` at the label's left edge. The bar draws a
-  /// label in its own direction, so a title that starts with a Hebrew or Arabic letter draws its
-  /// last left-to-right words first. A right-to-left title that does not draw the name there keeps
-  /// its label.
+  /// label in its own direction, so a title that starts with a Hebrew or Arabic character draws
+  /// its last left-to-right run first. Punctuation or a digit before that run draws to its right,
+  /// so it does not hide the name. A right-to-left title that does not draw the name at the edge
+  /// keeps its label.
+  ///
+  /// The expected values come from working each title through UAX #9 by hand.
   func testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst() {
-    for name in ["\u{05D0} uniterm", "\u{0634}\u{0644} uniterm: x", "\u{05D0}uniterm"] {
+    let drawsTheNameFirst = [
+      "\u{05D0} uniterm", "\u{0634}\u{0644} uniterm: x", "\u{05D0}uniterm",
+      "\u{05D0} - uniterm", "\u{05D0}: uniterm", "\u{05D0} 5 uniterm",
+      "\u{0634} 5 uniterm", "\u{0634} uniterm 5",
+      // Hebrew punctuation sets the direction as a letter would.
+      "\u{05F3} a \u{05D0} uniterm",
+    ]
+
+    for name in drawsTheNameFirst {
       XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
     }
 
-    for name in [
+    let drawsSomethingElseFirst = [
       "\u{05E9}\u{05DC}\u{05D5}\u{05DD}", "\u{05D0} my uniterm", "\u{05D0} uniterm \u{05D1}",
-      "\u{05D0} unitermctl",
-    ] {
+      "\u{05D0} unitermctl", "\u{05D0} 5uniterm", "\u{05D0} uniterm!",
+    ]
+
+    for name in drawsSomethingElseFirst {
       XCTAssertFalse(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
     }
+  }
+
+  /// Catches a left-to-right title that a right-to-left character cannot change. Such a title
+  /// draws in the order it is stored, so only its start is compared.
+  func testALeftToRightTitleWithRightToLeftWordsIsReadFromItsStart() {
+    XCTAssertTrue(StatusSource.readsAsHost("uniterm \u{05D0}"))
+    XCTAssertTrue(StatusSource.readsAsHost("uniterm\u{05D0}"))
+    XCTAssertFalse(StatusSource.readsAsHost("vim \u{05D0} uniterm"))
+    XCTAssertFalse(StatusSource.readsAsHost("my \u{05D0} uniterm"))
   }
 }
