@@ -3,7 +3,8 @@
 **Status:** fixed 2026-12-11
 **Fixed:** 2026-12-11
 **Estimate:** medium; one design decision, how a dead fiber leaves Janet's private task table. The user chose to drain
-dead fibers through the loop on 2026-12-11. See "Fix note".
+dead fibers through the loop on 2026-12-11. A removal call patched into Janet replaced the drain the same day, after
+the user asked which fix was more robust. See "Fix note".
 **Observed:** 2026-12-07, while fixing `20261206-ev-sleep-returns-at-once-in-scripts.md`
 
 ## Observed
@@ -57,28 +58,31 @@ Each option changes what the host owns. That is a decision for the user.
 Reproduced before the fix. A probe printed `(length (ev/all-tasks))` in a REPL. It read 0 at first, and 6 after three
 interrupted `(do (ev/spawn (ev/sleep 0.6)) (ev/sleep 30))` entries. Each interrupt left two fibers.
 
-The fix is in `forget_fiber` and `abandon_form`, in `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`. The
-vendored `janet.c` is unchanged.
+The fix adds a removal call to Janet, as a carried patch. It drops the "Do not edit the vendored `janet.c`" rule in
+"Fix" above. The vendored file is still never edited by hand.
 
-- `forget_fiber` kills the fiber first, then schedules it with a live task. It no longer bumps `sched_id` after the
-  schedule, so the task is not stale.
-- `janet_loop1` tries to resume the dead fiber. The resume fails at once, and the loop's own
-  `janet_table_remove` drops the fiber from `active_tasks`.
-- The loop reports a failed resume with a stack trace, unless the fiber has a supervisor channel that takes errors.
-  `abandon_form` makes one throwaway channel per interrupt and gives it to each forgotten fiber. Nothing reads it.
-  Once the loop is done, each fiber lets go of the channel, so the collector can free it.
+- `ThirdParty/janet-patches/001-forget-task.patch` adds `janet_ev_forget_task` to Janet's `ev.c` and `janet.h`. It
+  removes one fiber from `active_tasks`.
+- `scripts/vendor-janet.sh` applies the patches in `ThirdParty/janet-patches` before Janet's make builds the
+  amalgamation. `janet.pin` records the hashes of the patched `janet.c` and `janet.h`, and one hash over the patches.
+  A patch that no longer applies stops the script. A patch changed without a rerun fails `make check-janet-vendor`.
+- `forget_fiber` in `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c` calls `janet_ev_forget_task` after it kills
+  the fiber. Nothing else in the host changed.
 
 Observable change: `(length (ev/all-tasks))` is the same before and after an interrupted entry.
+
+A first fix ran each dead fiber through the loop, so the loop's own removal dropped it. It worked, but it leaned on
+the order of `janet_loop1` and needed a throwaway supervisor channel. The patch replaced it.
 
 A correction to the triage above. It says the root flag keeps the collector from freeing a leaked fiber. That is
 wrong. `janet_collect` marks the queued tasks, the timers, and the roots. It never marks `active_tasks`, and nothing in
 the collector reads the root flag. So a stale entry does not keep its fiber alive. It can name a fiber the collector
-has freed. `abandon_form` reads every entry at the next interrupt and wrote to each one. So the old code could write
+has freed. `abandon_form` reads every entry at the next interrupt and writes to each one. So the old code could write
 to freed memory after a collection. This is by trace of `janet.c`. No run showed a crash.
-
-The fix leans on the order of `janet_loop1` in the vendored Janet. A Janet bump that changes that order fails the
-regression test.
 
 Test: `testCtrlCDuringAnEntrysWaitLeavesNoFiberInTheTaskTable` in
 `Packages/UnitermKit/Tests/ScriptHostTests/ScriptEventLoopTests.swift`. It read 2 against 0 before the fix and passes
 after it. It also checks that standard error holds no "cannot resume" line.
+
+The fix covers the fibers the host abandons. A fiber that parks without an interrupt can still leave a stale entry.
+See `20261211-task-table-can-name-a-collected-fiber.md`.

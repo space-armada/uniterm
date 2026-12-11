@@ -12,7 +12,12 @@
 # pin records its sha256 too, and a build that drifts from the pin fails. The work happens under
 # .cache/janet, since a sandboxed shell cannot write to the system temp folder.
 #
-# Run it when janet.pin changes. Then run make licenses and commit the result.
+# The patches in ThirdParty/janet-patches apply to the extracted source before the build. So the
+# vendored janet.c and janet.h are the tagged release plus those patches, and the output hashes in
+# janet.pin cover the patched files. The pin also records one hash over the patches. Never edit a
+# vendored file by hand. Add or change a patch, then run this script with --record.
+#
+# Run it when janet.pin or a patch changes. Then run make licenses and commit the result.
 
 set -euo pipefail
 
@@ -22,6 +27,7 @@ CACHE="${JANET_CACHE_DIR:-$ROOT/.cache/janet}"
 TARGET="${JANET_TARGET_DIR:-$ROOT/Packages/UnitermKit/Sources/CJanet}"
 NOTICES="${JANET_NOTICES_DIR:-$ROOT/ThirdParty/janet}"
 ADDITIONS="$ROOT/scripts/janet/janetconf-additions.h"
+PATCHES="${JANET_PATCHES_DIR:-$ROOT/ThirdParty/janet-patches}"
 MODE="${1:-fetch}"
 
 die() {
@@ -31,6 +37,17 @@ die() {
 
 sha256() {
   shasum -a 256 "$1" | cut -d' ' -f1
+}
+
+# One hash over every patch, by name and content. It ties the vendored files to the patches that
+# made them, so a patch changed without a rerun fails --verify.
+patches_sha256() {
+  local patch
+
+  for patch in "$PATCHES"/*.patch; do
+    [ -f "$patch" ] || continue
+    echo "$(basename "$patch") $(sha256 "$patch")"
+  done | shasum -a 256 | cut -d' ' -f1
 }
 
 # shellcheck disable=SC1090
@@ -48,6 +65,7 @@ verify_vendored() {
   check_output "JANETCONF_H_SHA256" "$(sha256 "$TARGET/janetconf.h")" "${JANETCONF_H_SHA256:-}"
   check_output "SHELL_C_SHA256" "$(sha256 "$TARGET/Unbuilt/shell.c")" "${SHELL_C_SHA256:-}"
   check_output "LICENSE_SHA256" "$(sha256 "$NOTICES/LICENSE")" "${LICENSE_SHA256:-}"
+  check_output "JANET_PATCHES_SHA256" "$(patches_sha256)" "${JANET_PATCHES_SHA256:-}"
 }
 
 if [ "$MODE" = "--verify" ]; then
@@ -73,6 +91,14 @@ work="$(mktemp -d "$CACHE/work.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 tar -xzf "$tarball" -C "$work" --strip-components=1
+
+# The patches change Janet's sources before its make builds the amalgamation. They apply in name
+# order, and one that no longer applies stops the run. No fuzz is allowed, so a patch whose
+# context drifted stops the run too.
+for patch in "$PATCHES"/*.patch; do
+  [ -f "$patch" ] || continue
+  (cd "$work" && patch -s -F0 -p1 -i "$patch") || die "$(basename "$patch") does not apply to Janet $JANET_TAG."
+done
 
 # Janet's make stamps the build with `git log` of the folder it runs in. The tarball has no git, and
 # the work folder sits inside this repo, so that would be this repo's HEAD, and the output would
@@ -107,7 +133,8 @@ if [ "$MODE" = "--record" ]; then
     "JANET_H_SHA256=$(sha256 "$TARGET/janet.h")" \
     "JANETCONF_H_SHA256=$(sha256 "$TARGET/janetconf.h")" \
     "SHELL_C_SHA256=$(sha256 "$TARGET/Unbuilt/shell.c")" \
-    "LICENSE_SHA256=$(sha256 "$NOTICES/LICENSE")" <<'PY'
+    "LICENSE_SHA256=$(sha256 "$NOTICES/LICENSE")" \
+    "JANET_PATCHES_SHA256=$(patches_sha256)" <<'PY'
 import sys
 
 path = sys.argv[1]

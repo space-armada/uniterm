@@ -14323,6 +14323,17 @@ void janet_lib_ev(JanetTable *env) {
     janet_register_abstract_type(&janet_rwlock_type);
 }
 
+/* Drop a fiber from the task table. The loop removes a task only after it resumes it, so a host
+ * that abandons a fiber without resuming it must remove the entry itself. The table is not a GC
+ * root, and an entry left behind can outlive its fiber. The fiber keeps its task flag, as it does
+ * when the loop removes it.
+ *
+ * This sits at the end of the file so that no core function above it changes its line number,
+ * which the core image records. */
+void janet_ev_forget_task(JanetFiber *fiber) {
+    janet_table_remove(&janet_vm.active_tasks, janet_wrap_fiber(fiber));
+}
+
 #endif
 
 
