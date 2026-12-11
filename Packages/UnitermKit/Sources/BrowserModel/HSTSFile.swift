@@ -1,4 +1,5 @@
 import AtomicFile
+import CryptoKit
 import Foundation
 import KeptFile
 import os
@@ -16,9 +17,12 @@ import os
 /// wrote the same two fields. The whole version 1 file is then copied aside before version 2 is
 /// written over it.
 ///
-/// A file that is not JSON, is past the read bound, has no version, or has a version that is not a
-/// whole number above zero is moved aside, and a fresh list starts. A newer version is never
-/// written over. A clear removes all of it.
+/// A file that is not JSON, has an envelope this build cannot read, has no version, or has a version
+/// that is not a whole number above zero is moved aside, and a fresh list starts. A newer version
+/// is never written over. A clear removes all of it.
+///
+/// Every build writes `version` as the file's first member. A reader that stops at the read bound
+/// can then tell a newer file from its start. See `pastBound`.
 struct HSTSFile: Sendable {
   enum Change: Sendable {
     /// Replaces every entry this build reads for `host`, or removes them when `entry` is nil.
@@ -27,20 +31,17 @@ struct HSTSFile: Sendable {
     /// Empties the file, kept entries and kept-aside copies included.
     case clear
 
-    /// Reads the file again and moves it aside if it still must go. Writes nothing else.
+    /// Reads the file again and moves it aside if it still must go. Writes nothing else, and never
+    /// makes the folder, unless this build still owes the file a clear or a change.
     case reread
-
-    /// False for a second read at launch, which has nothing to save and never makes the folder.
-    var writes: Bool {
-      if case .reread = self { return false }
-
-      return true
-    }
   }
 
-  /// What a change left on disk. `list` is what this build now reads there, or nil when the file
-  /// could not be used and the list in memory stays as it is. `done` is false when the change did
-  /// not land.
+  /// What a change left. `done` is false when the change did not land.
+  ///
+  /// `list` is the list this build now holds: what the file holds, with the changes still carried
+  /// applied. It is nil, and the list in memory stays as it is, when the lock could not be taken,
+  /// the file could not be read, the file is at a newer version, or a file that must go aside
+  /// could not be moved.
   struct Outcome: Sendable {
     var list: HSTSList?
     var done: Bool
@@ -53,6 +54,81 @@ struct HSTSFile: Sendable {
     case newer(Int)
     case setAside(String)
     case failed(String)
+  }
+
+  /// The file as one read found it: missing, or one file's identity and its bytes by length and
+  /// digest. Nil stands for a state no read could pin down, such as a failed read or a file past
+  /// the bound. Nil never matches, not even another nil.
+  ///
+  /// The identity tells two files with the same bytes apart. Another instance that records a host
+  /// and then clears leaves the same empty bytes, in a new file.
+  enum FileState: Equatable, Sendable {
+    case missing
+    case bytes(identity: LockedFile.FileIdentity, count: Int, digest: Data)
+
+    init(_ data: Data, identity: LockedFile.FileIdentity) {
+      self = .bytes(
+        identity: identity, count: data.count, digest: Data(SHA256.hash(data: data)))
+    }
+  }
+
+  /// What this build issued that has not landed. Each save decides what to carry under the lock,
+  /// after its own read. The store's serial queue is the only one that touches it, apart from the
+  /// launch read, which seeds `seen` before any save is queued.
+  ///
+  /// What a save owes is tied to `seen`, the file as this build last knew it. A later save pays it
+  /// only when its own read finds the file still in that state, so no other instance wrote in
+  /// between. Otherwise the debt is dropped, and the save applies only its own change.
+  ///
+  /// A save that failed at its write knows the file as it read it. One that could not take the
+  /// lock or read the file learned nothing, so `seen` stays the last state this build saw.
+  ///
+  /// A clear that failed is owed the same way. The next save that finds the file as the clear saw
+  /// it clears it, then applies only the changes issued after the clear.
+  struct Pending: Sendable {
+    /// The newest change carried for each host. Nil removes the host's readable entries.
+    var changes: [String: HSTSList.Entry?] = [:]
+
+    /// A clear's write did not land.
+    ///
+    /// A clear writes an empty version 2 file, not none, so an older build finds a file it leaves
+    /// alone instead of starting again at version 1.
+    var clearsFile = false
+
+    /// The kept-aside and staging copies a clear could not remove. A retry removes only these, so
+    /// a copy kept aside after the clear survives it.
+    var owedCopies: [URL] = []
+
+    /// The file as this build last left it, or as its last read found it.
+    var seen: FileState?
+
+    /// Whether a save has anything to land beyond its own change.
+    var owes: Bool { clearsFile || !owedCopies.isEmpty || !changes.isEmpty }
+
+    /// Drops every debt, when another writer changed the file since this build last saw it.
+    mutating func forgive() {
+      changes = [:]
+      clearsFile = false
+      owedCopies = []
+    }
+
+    /// Adds `own` over the carried changes, then bounds them by the list's cap.
+    ///
+    /// Expired entries go. Past the cap, removals go first, so the store fails toward keeping a
+    /// host HTTPS-only. Then the entries that expire soonest go, as the list prunes its own.
+    mutating func carry(_ own: [String: HSTSList.Entry?], now: Date) {
+      changes.merge(own) { $1 }
+      changes = changes.filter { _, entry in entry.map { $0.expires > now } ?? true }
+
+      guard changes.count > HSTSList.capacity else { return }
+
+      let byExpiry = changes.map { (host: $0.key, expires: $0.value?.expires ?? .distantPast) }
+        .sorted { ($0.expires, $0.host) < ($1.expires, $1.host) }
+
+      for victim in byExpiry.prefix(changes.count - HSTSList.capacity) {
+        changes.removeValue(forKey: victim.host)
+      }
+    }
   }
 
   /// A file this build reads, entry by entry.
@@ -73,9 +149,9 @@ struct HSTSFile: Sendable {
 
   static let currentVersion = 2
 
-  /// The most bytes a read takes. A file past it is kept aside unread. Version 2 holds at most
-  /// 2,048 readable entries of under 200 bytes, so this leaves room for the entries other builds
-  /// keep.
+  /// The most bytes a read takes. A file past it is never read whole. See `pastBound` for what
+  /// happens to it. Version 2 holds at most 2,048 readable entries of under 200 bytes, so this
+  /// leaves room for the entries other builds keep.
   static let maxBytes = 4 << 20
 
   private static let logger = Logger(subsystem: "dev.uniterm.app", category: "hsts")
@@ -93,40 +169,42 @@ struct HSTSFile: Sendable {
 
   /// Reads the file without the lock. A write replaces the file whole, so a read sees one version
   /// of it. Anything that moves the file takes the lock and reads it again first.
-  func read() -> Reading {
+  func read() -> (reading: Reading, state: FileState?) {
     let data: Data
+    let identity: LockedFile.FileIdentity
 
     do {
-      data = try LockedFile.readBounded(
+      (data, identity) = try LockedFile.readBoundedWithIdentity(
         url, maxBytes: Self.maxBytes, fail: { HSTSFileError(message: $0) })
     } catch CocoaError.fileReadNoSuchFile {
-      return .missing
+      return (.missing, .missing)
     } catch {
-      return .failed(String(describing: error))
+      return (.failed(String(describing: error)), nil)
     }
 
-    guard data.count <= Self.maxBytes else { return Self.pastBound([UInt8](data)) }
+    guard data.count <= Self.maxBytes else { return (Self.pastBound([UInt8](data)), nil) }
 
-    return Self.parse([UInt8](data))
+    return (Self.parse([UInt8](data)), FileState(data, identity: identity))
   }
 
-  /// What to do with a file past the bound, from the start of it that was read. A newer build's
-  /// file is left untouched, so its version is read first. Any other file this build would read is
-  /// kept aside, since it cannot be read entry by entry within the bound. A file whose version is
-  /// not near its start cannot be told from one this build would read, so it goes aside too.
+  /// What to do with a file past the bound, judged from the start of it that was read.
+  ///
+  /// Every build writes `version` first. So the file is left untouched only when its first member
+  /// is a complete `version` that names a newer whole number, as a newer build's file would.
+  ///
+  /// Everything else goes aside, as it would within the bound: bytes that are not an object, a
+  /// first member other than `version`, a value cut off where the read stopped, and any version
+  /// that is not newer. No writer of this build's passes the bound, so such a file is damaged or
+  /// hostile.
   static func pastBound(_ prefix: [UInt8]) -> Reading {
-    let tooLarge = Reading.setAside("it is over \(maxBytes) bytes")
+    let aside = Reading.setAside("it is over \(maxBytes) bytes")
 
-    for member in PolicyFileScanner.leadingMembers(of: prefix)
-    where string(prefix[member.key]) == "version" {
-      guard let version = wholeNumber(prefix[member.value]), version > currentVersion else {
-        return tooLarge
-      }
+    guard let first = PolicyFileScanner.leadingMembers(of: prefix).first,
+      string(prefix[first.key]) == "version", first.value.upperBound < prefix.count,
+      let version = wholeNumber(prefix[first.value]), version > currentVersion
+    else { return aside }
 
-      return .newer(version)
-    }
-
-    return tooLarge
+    return .newer(version)
   }
 
   static func parse(_ bytes: [UInt8]) -> Reading {
@@ -294,114 +372,212 @@ struct HSTSFile: Sendable {
 
   // MARK: Changes
 
-  /// Applies changes under the lock, in order. It reads the file again first and applies only
-  /// these changes to what the file holds then, so another instance's entries and its clear
-  /// survive. A clear comes alone.
-  func apply(_ changes: [Change]) -> Outcome {
+  /// Applies one change under the lock, with what `pending` still owes. A save reads the file again
+  /// first and applies its own change to what the file holds then, so another instance's entries
+  /// and its clear survive. See `Pending` for what a save carries.
+  func apply(_ change: Change, pending: inout Pending) -> Outcome {
+    var own: [String: HSTSList.Entry?] = [:]
+    var clears = false
+
+    switch change {
+    case .set(let host, let entry):
+      own.updateValue(entry, forKey: host)
+
+    case .clear:
+      // A clear erases everything issued before it, a clear still owed included.
+      clears = true
+      pending.forgive()
+
+    case .reread:
+      break
+    }
+
     do {
-      if changes.contains(where: \.writes) {
+      if clears || !own.isEmpty || pending.owes {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       }
 
       return try LockedFile.locked(
         at: lockURL, fail: { HSTSFileError(message: $0) },
-        {
-          if changes.contains(where: { if case .clear = $0 { true } else { false } }) {
-            return clear()
-          }
-
-          return update(changes)
-        })
+        { clears ? clear(pending: &pending) : update(own, pending: &pending) })
     } catch {
       Self.logger.error("the HSTS list could not be saved: \(String(describing: error))")
+
+      pending.carry(own, now: now())
 
       return Outcome(list: nil, done: false)
     }
   }
 
-  private func update(_ changes: [Change]) -> Outcome {
-    var contents: Contents
+  /// Removes every kept-aside copy and any staging copy a crash left, then writes an empty file.
+  /// Done only when each removal and the write succeeded.
+  ///
+  /// What failed is owed to the next save, tied to the file as this clear read it. A clear that
+  /// could not read the file owes nothing, since no later save could tell that nobody wrote since.
+  private func clear(pending: inout Pending) -> Outcome {
+    let (_, state) = read()
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    let leftovers = names.filter { $0.hasPrefix(url.lastPathComponent + AtomicFile.tempMarker) }
 
-    switch read() {
-    case .missing:
-      contents = Contents()
+    let kept = removeCopies(keptCopies.files + leftovers.map { directory.appending(path: $0) })
+    let data = Self.encode(Contents())
+    var wrote = true
 
-    case .readable(let read):
-      contents = read
+    do {
+      try AtomicFile.write(data, to: url)
 
-    case .newer(let version):
-      Self.logger.error(
-        "the HSTS list has version \(version), so it stays untouched")
-      return Outcome(list: nil, done: false)
+      pending.seen = writtenState(data)
+    } catch {
+      Self.logger.error("the HSTS list could not be emptied: \(String(describing: error))")
 
-    case .failed(let reason):
+      wrote = false
+      pending.seen = state
+    }
+
+    pending.clearsFile = !wrote
+    pending.owedCopies = kept
+
+    // Forgiving only stops a debt from being carried. This call's result is its own.
+    if pending.seen == nil { pending.forgive() }
+
+    return Outcome(list: HSTSList(), done: wrote && kept.isEmpty)
+  }
+
+  private func update(_ own: [String: HSTSList.Entry?], pending: inout Pending) -> Outcome {
+    let (reading, state) = read()
+
+    if case .failed(let reason) = reading {
       Self.logger.error("the HSTS list could not be read: \(reason)")
+
+      pending.carry(own, now: now())
+
       return Outcome(list: nil, done: false)
+    }
 
-    case .setAside(let reason):
-      guard moveAside(because: reason) else { return Outcome(list: nil, done: false) }
+    // A debt is paid only on the file this build last saw. Nobody wrote in between.
+    if state == nil || state != pending.seen { pending.forgive() }
 
-      contents = Contents()
+    if !pending.owedCopies.isEmpty { pending.owedCopies = removeCopies(pending.owedCopies) }
+
+    var contents = Contents()
+    var left = state
+
+    // An owed clear erases the file it saw, whatever that file holds.
+    if !pending.clearsFile {
+      switch reading {
+      case .missing, .failed:
+        break
+
+      case .readable(let read):
+        contents = read
+
+      case .newer(let version):
+        Self.logger.error("the HSTS list has version \(version), so it stays untouched")
+
+        // Nothing can land beside a newer file, and the list in memory already holds every change.
+        pending.changes = [:]
+        pending.seen = state
+
+        return Outcome(list: nil, done: false)
+
+      case .setAside(let reason):
+        guard moveAside(because: reason) else {
+          pending.carry(own, now: now())
+          pending.seen = state
+
+          return Outcome(list: nil, done: false)
+        }
+
+        left = .missing
+      }
     }
 
     contents.list.prune(now: now())
 
-    guard changes.contains(where: \.writes) else { return Outcome(list: contents.list, done: true) }
+    let base = contents.list
+    var changes = pending.changes
 
-    for case .set(let host, let entry) in changes {
+    changes.merge(own) { $1 }
+
+    for (host, entry) in changes {
       contents.list.set(host: host, to: entry)
     }
 
     contents.list.prune(now: now())
 
-    if let damaged = contents.damagedVersion1, !copyAside(damaged) {
-      return Outcome(list: nil, done: false)
+    guard !changes.isEmpty || pending.clearsFile else {
+      pending.seen = left
+
+      return Outcome(list: contents.list, done: true)
     }
 
     let data = Self.encode(contents)
+    var landed = true
 
-    // A save never writes what its own reader would refuse.
-    guard data.count <= Self.maxBytes else {
+    if let damaged = contents.damagedVersion1, !copyAside(damaged) {
+      landed = false
+    } else if data.count > Self.maxBytes {
+      // A save never writes what its own reader would refuse.
       Self.logger.error("the HSTS list would pass \(Self.maxBytes) bytes, so it was not saved")
-      return Outcome(list: nil, done: false)
+      landed = false
+    } else {
+      do {
+        try AtomicFile.write(data, to: url)
+      } catch {
+        Self.logger.error("the HSTS list could not be written: \(String(describing: error))")
+        landed = false
+      }
     }
 
-    do {
-      try AtomicFile.write(data, to: url)
-    } catch {
-      Self.logger.error("the HSTS list could not be written: \(String(describing: error))")
-      return Outcome(list: nil, done: false)
+    guard landed else {
+      pending.changes = [:]
+      pending.carry(changes, now: now())
+      pending.seen = left
+
+      // The list follows what is still carried, after the cap, never a change that was dropped.
+      var list = base
+
+      for (host, entry) in pending.changes {
+        list.set(host: host, to: entry)
+      }
+
+      list.prune(now: now())
+
+      return Outcome(list: list, done: false)
     }
+
+    pending.changes = [:]
+    pending.clearsFile = false
+    pending.seen = writtenState(data)
 
     return Outcome(list: contents.list, done: true)
   }
 
-  /// Removes every entry, every kept-aside copy, and any staging copy a crash left, then writes an
-  /// empty version 2 file. An older build then finds a file it leaves alone, not a missing one it
-  /// would start again at version 1. Done only when every removal and the write succeeded.
-  private func clear() -> Outcome {
-    var done = true
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    let leftovers = names.filter { $0.hasPrefix(url.lastPathComponent + AtomicFile.tempMarker) }
+  /// The state of the file this save just wrote. An older build writes without the lock, so the
+  /// file at the path may already be another. Its digest then differs from `data`, and the state
+  /// matches no later read, which only drops what a later save would carry.
+  private func writtenState(_ data: Data) -> FileState? {
+    guard let identity = LockedFile.identity(of: url) else { return nil }
 
-    for copy in keptCopies.files + leftovers.map({ directory.appending(path: $0) }) {
+    return FileState(data, identity: identity)
+  }
+
+  /// Removes each copy, and returns the ones still there. A copy already gone counts as removed.
+  private func removeCopies(_ copies: [URL]) -> [URL] {
+    copies.filter { copy in
       do {
         try FileManager.default.removeItem(at: copy)
+
+        return false
+      } catch CocoaError.fileNoSuchFile {
+        return false
       } catch {
         Self.logger.error(
           "a kept-aside HSTS copy could not be removed: \(String(describing: error))")
-        done = false
+
+        return true
       }
     }
-
-    do {
-      try AtomicFile.write(Self.encode(Contents()), to: url)
-    } catch {
-      Self.logger.error("the HSTS list could not be emptied: \(String(describing: error))")
-      done = false
-    }
-
-    return Outcome(list: HSTSList(), done: done)
   }
 
   /// Moves the file aside as the newest kept copy. The caller holds the lock and has just read the
@@ -410,9 +586,10 @@ struct HSTSFile: Sendable {
     do {
       let kept = try keptCopies.keep(url)
 
-      // The log line is the notice, so it names the copy in the clear. The path is the user's own
-      // file. Every reason is fixed text of this build's, never the file's bytes, since the log
-      // outlives Clear Website Data and a damaged value can name a host.
+      // The log line is the notice, so it names the copy in the clear.
+      //
+      // The path is the user's own file. Every reason is fixed text of this build's, never the
+      // file's bytes. The log outlives Clear Website Data, and a damaged value can name a host.
       Self.logger.error(
         "the HSTS list was kept aside at \(kept.path, privacy: .public), since \(reason, privacy: .public), and a fresh list starts"
       )

@@ -83,6 +83,27 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
 
   private static let fields: Set<String> = ["host", "expires", "includeSubDomains"]
 
+  private var lockFile: URL { folder.appending(path: "hsts.lock") }
+
+  /// Puts a folder where the lock file goes, so every save and clear fails before it reads the
+  /// file. Nothing else on disk changes.
+  private func blockTheLock() throws {
+    try FileManager.default.createDirectory(at: lockFile, withIntermediateDirectories: true)
+  }
+
+  private func unblockTheLock() throws {
+    try FileManager.default.removeItem(at: lockFile)
+  }
+
+  /// A version 2 file of one kept entry, padded to leave `slack` bytes under the read bound. A
+  /// save fails when what it adds does not fit in the slack.
+  private func padded(leaving slack: Int) -> String {
+    let start = version2([#"{"pad":""#])
+    let filler = String(repeating: "p", count: HSTSStore.maxBytes - start.utf8.count - 2 - slack)
+
+    return version2([#"{"pad":"\#(filler)"}"#])
+  }
+
   private var keptCopies: [URL] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
 
@@ -386,6 +407,53 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     XCTAssertTrue(store.contains(host: "c.example"))
   }
 
+  /// Catches a past-bound file left untouched when its start does not name a newer version. Its
+  /// version comes only after a list that spans the bound, and every writer puts `version` first,
+  /// so it is damaged. It goes aside, and a fresh list starts and saves. It writes a 5 MiB file,
+  /// about 0.5 s, since only a file past the bound reaches this rule.
+  func testAPastBoundFileWhoseFirstMemberIsNotItsVersionGoesAside() async throws {
+    // A read past the bound may take one more chunk, so the list runs well past it.
+    let pad = String(repeating: "p", count: HSTSStore.maxBytes + (1 << 20))
+
+    try write(#"{"list":{"entries":[],"pad":"\#(pad)"},"version":2}"#)
+
+    let store = store()
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(keptCopies.count, 1, "the file was not moved aside")
+    XCTAssertEqual(try readableHosts(), ["c.example"])
+  }
+
+  /// Catches a past-bound file left untouched when its start does not show a newer build's file,
+  /// or a newer one set aside. Only a complete newer `version` as the first member leaves it
+  /// untouched. A value cut off where the read stopped, a first member other than `version`, bytes
+  /// that are not an object, and any version that is not newer each send it aside. A version named
+  /// twice follows its first value.
+  func testOnlyANewerFirstVersionLeavesAPastBoundFileUntouched() {
+    func outcome(_ prefix: String) -> String {
+      switch HSTSFile.pastBound(Array(prefix.utf8)) {
+      case .setAside: "aside"
+      case .newer: "untouched"
+      case .missing, .readable, .failed: "other"
+      }
+    }
+
+    XCTAssertEqual(outcome(#"{"version":3,"list":{"#), "untouched")
+    XCTAssertEqual(outcome(#"{"version":3,"version":2,"list":{"#), "untouched")
+
+    for prefix in [
+      #"{"version":3"#, #"{"version":1"#, #"{"list":{"entries":[{"#,
+      #"{"pad":1,"version":3,"list":{"#, "not json at all", #"{"version":1,"list":{"#,
+      #"{"version":2 ,"list""#, #"{"version":0,"list":{"#, #"{"version":-1,"list":{"#,
+      #"{"version":1.5,"list":{"#, #"{"version":"3","list":{"#,
+      #"{"version":2,"version":3,"list":{"#,
+    ] {
+      XCTAssertEqual(outcome(prefix), "aside", prefix)
+    }
+  }
+
   /// Catches a save that would pass the read bound writing a file its own reader then refuses.
   func testASaveThatWouldPassTheBoundWritesNothing() async throws {
     let start = version2([#"{"pad":""#])
@@ -444,22 +512,311 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
   }
 
   /// Catches a change whose save failed being lost at the next save that succeeds. The first save
-  /// meets a folder in the file's place. The second finds a plain file and must carry both hosts.
+  /// cannot take the lock. Nothing else writes the file, so the second must carry both hosts.
   func testAChangeWhoseSaveFailedLandsWithTheNextSave() async throws {
-    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
-
     let store = store()
+
+    try blockTheLock()
 
     store.record(host: "first.example", header: "max-age=100")
     await store.finishSaves()
 
-    try FileManager.default.removeItem(at: file)
+    try unblockTheLock()
 
     store.record(host: "second.example", header: "max-age=100")
     await store.finishSaves()
 
     XCTAssertEqual(try readableHosts(), ["first.example", "second.example"])
     XCTAssertTrue(store.contains(host: "first.example"), "the failed change left memory")
+  }
+
+  /// Catches a save whose read failed dropping what was carried, or storing a change that can never
+  /// land. Save 1 cannot take the lock, and save 2 cannot read the file, which a folder in its place
+  /// stops. Nobody else writes, so save 3 lands all three hosts.
+  func testASaveWhoseReadFailedKeepsWhatWasCarried() async throws {
+    let store = store()
+
+    try blockTheLock()
+
+    store.record(host: "x.example", header: "max-age=100")
+    await store.finishSaves()
+
+    try unblockTheLock()
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+
+    store.record(host: "y.example", header: "max-age=100")
+    await store.finishSaves()
+
+    try FileManager.default.removeItem(at: file)
+
+    store.record(host: "z.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["x.example", "y.example", "z.example"])
+  }
+
+  /// Makes the folder read-only with the lock file already in it. A save then takes the lock and
+  /// reads the file, and fails only at its write. Returns the call that undoes it.
+  private func blockWrites() throws -> () -> Void {
+    if !FileManager.default.fileExists(atPath: lockFile.path) {
+      try Data().write(to: lockFile)
+    }
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+
+    return { [folder] in
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o700], ofItemAtPath: folder!.path)
+    }
+  }
+
+  /// Catches a change whose save failed at its write being dropped when nobody wrote since that
+  /// save's own read. Another instance wrote before the failed save, so the match is on the state
+  /// the failed save read, not the one this instance saw at launch.
+  func testAChangeWhoseWriteFailedLandsWhenTheFileIsAsItsSaveReadIt() async throws {
+    let first = store()
+    let second = store()
+
+    second.record(host: "q.example", header: "max-age=100")
+    await second.finishSaves()
+
+    let unblock = try blockWrites()
+
+    first.record(host: "x.example", header: "max-age=100")
+    await first.finishSaves()
+
+    unblock()
+
+    first.record(host: "y.example", header: "max-age=100")
+    await first.finishSaves()
+
+    XCTAssertEqual(Set(try readableHosts()), ["q.example", "x.example", "y.example"])
+  }
+
+  /// Catches a change whose save failed coming back over another instance's clear. The second
+  /// instance clears after the failure, so the first instance's next save applies only its own
+  /// new host, and its list follows the file.
+  func testAFailedChangeDoesNotComeBackOverAnotherInstancesClear() async throws {
+    let first = store()
+
+    try blockTheLock()
+
+    first.record(host: "x.example", header: "max-age=100")
+    await first.finishSaves()
+
+    try unblockTheLock()
+
+    let cleared = await store().removeAll()
+
+    XCTAssertTrue(cleared)
+
+    first.record(host: "y.example", header: "max-age=100")
+    await first.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["y.example"], "a carried change undid the clear")
+    XCTAssertFalse(first.contains(host: "x.example"), "memory kept a change the file dropped")
+  }
+
+  /// Catches a change carried over another instance's writes that left the same bytes. The failed
+  /// save read the empty file. The other instance then records a host and clears, which writes the
+  /// same empty bytes again. The file is a new one, so the carried change must not land.
+  func testAFailedChangeDoesNotLandOnAFileRewrittenWithTheSameBytes() async throws {
+    let empty = #"{"version":2,"list":{"entries":[]}}"#
+
+    try write(empty)
+
+    let first = store()
+    let unblock = try blockWrites()
+
+    first.record(host: "x.example", header: "max-age=100")
+    await first.finishSaves()
+
+    unblock()
+
+    let second = store()
+
+    second.record(host: "b.example", header: "max-age=100")
+    await second.finishSaves()
+
+    let cleared = await second.removeAll()
+
+    XCTAssertTrue(cleared)
+    XCTAssertEqual(try contents(), empty)
+
+    first.record(host: "y.example", header: "max-age=100")
+    await first.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["y.example"], "a carried change undid the clear")
+    XCTAssertFalse(first.contains(host: "x.example"))
+  }
+
+  /// Catches a failed `max-age=0` deleting an entry another instance wrote for the host later. The
+  /// file changed after the failure, so the removal is not carried.
+  func testAFailedRemovalDoesNotDeleteAnEntryAnotherInstanceWroteLater() async throws {
+    try write(version2([entry("x.example")]))
+
+    let first = store()
+
+    try blockTheLock()
+
+    first.record(host: "x.example", header: "max-age=0")
+    await first.finishSaves()
+
+    try unblockTheLock()
+
+    let second = store()
+
+    second.record(host: "x.example", header: "max-age=100; includeSubDomains")
+    await second.finishSaves()
+
+    first.record(host: "z.example", header: "max-age=100")
+    await first.finishSaves()
+
+    XCTAssertEqual(Set(try readableHosts()), ["x.example", "z.example"])
+    XCTAssertTrue(first.contains(host: "www.x.example"), "the other instance's entry is not in use")
+  }
+
+  /// Catches a save that was queued before a clear, then failed, coming back after the clear.
+  func testASaveInFlightWhenAClearIsIssuedIsNotCarriedPastIt() async throws {
+    try write(padded(leaving: 0))
+
+    let store = store()
+    let lock = try HeldLock(lockFile)
+
+    store.record(host: "before.example", header: "max-age=100")
+
+    let clear = store.scheduleClear()
+
+    store.record(host: "after.example", header: "max-age=100")
+    lock.release()
+
+    let cleared = await clear.value
+
+    XCTAssertTrue(cleared)
+
+    await store.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["after.example"])
+    XCTAssertFalse(store.contains(host: "before.example"))
+  }
+
+  /// Pins that a clear which could not take the lock owes nothing. It never read the file, so no
+  /// later save could tell that nobody wrote since. The call reports failure, and the next save
+  /// applies its own host to the file as it is.
+  func testAClearThatCouldNotTakeTheLockIsNotOwed() async throws {
+    try write(version2([entry("old.example")]))
+
+    let store = store()
+
+    try blockTheLock()
+
+    let cleared = await store.removeAll()
+
+    XCTAssertFalse(cleared)
+
+    try unblockTheLock()
+
+    store.record(host: "new.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(Set(try readableHosts()), ["old.example", "new.example"])
+    XCTAssertTrue(store.contains(host: "old.example"), "the list did not follow the file")
+  }
+
+  /// Catches an owed clear that erases what another instance wrote after the clear failed. The
+  /// file changed, so the owed clear is dropped. The old host, the other instance's host, and this
+  /// instance's new host all stay.
+  func testAFailedClearDoesNotEraseWhatAnotherInstanceWroteAfterIt() async throws {
+    try write(version2([entry("old.example")]))
+
+    let first = store()
+    let unblock = try blockWrites()
+    let cleared = await first.removeAll()
+
+    unblock()
+
+    XCTAssertFalse(cleared)
+
+    let second = store()
+
+    second.record(host: "b.example", header: "max-age=100")
+    await second.finishSaves()
+
+    first.record(host: "a.example", header: "max-age=100")
+    await first.finishSaves()
+
+    XCTAssertEqual(Set(try readableHosts()), ["old.example", "b.example", "a.example"])
+  }
+
+  /// Catches an owed clear that writes over a newer build's file, which appeared after the clear
+  /// failed. The newer file stays byte for byte.
+  func testAFailedClearDoesNotWriteOverANewerFileThatAppearedAfterIt() async throws {
+    try write(version2([entry("old.example")]))
+
+    let store = store()
+    let unblock = try blockWrites()
+    let cleared = await store.removeAll()
+
+    unblock()
+
+    XCTAssertFalse(cleared)
+
+    let newer = #"{"version":3,"list":{"entries":[]},"hosts":["n.example"]}"#
+
+    try write(newer)
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(try contents(), newer)
+  }
+
+  /// Catches an owed clear that removes a copy kept aside after the clear failed. The retry
+  /// removes only the copies the clear meant to remove.
+  func testACopyKeptAsideAfterAFailedClearSurvivesTheRetry() async throws {
+    try write(version2([entry("old.example")]))
+    try Data("aside.example".utf8).write(to: folder.appending(path: "hsts.kept-1.json"))
+
+    let store = store()
+    let unblock = try blockWrites()
+    let cleared = await store.removeAll()
+
+    unblock()
+
+    XCTAssertFalse(cleared)
+
+    let later = folder.appending(path: "hsts.kept-2.json")
+
+    try Data("later.example".utf8).write(to: later)
+
+    store.record(host: "new.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["new.example"], "the owed clear was not finished")
+    XCTAssertEqual(keptCopies, [later], "the retry removed the wrong copies")
+  }
+
+  /// Catches a clear that fails at its write under the lock, then is undone by the next save. The
+  /// clear reads nothing and cannot write the file or remove the kept-aside copy. The next save
+  /// finishes both, so only the new host stays.
+  func testAClearWhoseWriteFailedUnderTheLockIsFinishedByTheNextSave() async throws {
+    try write(version2([entry("old.example")]))
+    try Data("aside.example".utf8).write(to: folder.appending(path: "hsts.kept-1.json"))
+
+    let store = store()
+    let unblock = try blockWrites()
+    let cleared = await store.removeAll()
+
+    unblock()
+
+    XCTAssertFalse(cleared)
+
+    store.record(host: "new.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(try readableHosts(), ["new.example"], "the next save undid the clear")
+    XCTAssertFalse(store.contains(host: "old.example"))
+    XCTAssertTrue(keptCopies.isEmpty, "the kept-aside copy outlived the clear")
   }
 
   /// Catches a failed change coming back after a clear issued later. The clear erases everything
@@ -613,6 +970,28 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     XCTAssertEqual(entries.first?["includeSubDomains"] as? Bool, true)
   }
 
+  /// Catches a writer that puts any member before `version`. A reader that stops at the bound
+  /// tells a newer file only from its first member, so every file this build writes starts with
+  /// it: a saved list with members this build does not know, and the empty file a clear leaves.
+  func testEveryFileThisBuildWritesNamesItsVersionFirst() async throws {
+    try write(#"{"origin":1,"version":2,"list":{"note":2,"entries":[]}}"#)
+
+    let store = store()
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    let saved = try contents()
+
+    XCTAssertTrue(saved.hasPrefix(#"{"version":2,"#), saved)
+
+    let cleared = await store.removeAll()
+    let empty = try contents()
+
+    XCTAssertTrue(cleared)
+    XCTAssertTrue(empty.hasPrefix(#"{"version":2,"#), empty)
+  }
+
   // MARK: Clear Website Data
 
   /// Catches a clear that leaves a host on disk: a readable entry, a kept entry, a member this
@@ -639,6 +1018,40 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
 
     XCTAssertEqual(names, ["hsts.json", "hsts.lock", "layout.json"])
+  }
+
+  /// Catches a clear that reports success when its write failed. A newer file past the bound
+  /// gives the clear no state to remember, so nothing is owed, but the call itself must still
+  /// report failure, and the file keeps its bytes. It writes a 4 MiB file, about 0.3 s, since only
+  /// a file past the bound gives a clear no state.
+  func testAClearWhoseWriteFailsBesideAFilePastTheBoundReportsFailure() async throws {
+    let text = #"{"version":3,"pad":""# + String(repeating: "p", count: HSTSStore.maxBytes) + #""}"#
+
+    try write(text)
+
+    let store = store()
+    let unblock = try blockWrites()
+    let cleared = await store.removeAll()
+
+    unblock()
+
+    XCTAssertFalse(cleared, "a clear whose write failed reported success")
+    XCTAssertTrue(try contents() == text, "the file lost its bytes")
+  }
+
+  /// Catches a clear that reports success when a kept-aside copy could not be removed. The copy is
+  /// immutable, so its removal fails while the file's write lands.
+  func testAClearWhoseCopyRemovalFailsReportsFailure() async throws {
+    let copy = folder.appending(path: "hsts.kept-1.json")
+
+    try Data("aside.example".utf8).write(to: copy)
+    try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: copy.path)
+    defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: copy.path) }
+
+    let cleared = await store().removeAll()
+
+    XCTAssertFalse(cleared, "a clear that left a copy reported success")
+    XCTAssertEqual(try contents(), #"{"version":2,"list":{"entries":[]}}"#)
   }
 
   /// Catches a clear that leaves a file from a newer build on disk, or one that is not JSON.

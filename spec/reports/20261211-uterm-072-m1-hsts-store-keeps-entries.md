@@ -21,12 +21,18 @@ drives Clear Website Data. The full package suite takes about 17 minutes on this
 
 ## Awaiting the user's ruling
 
-The decision "How builds without this reader share the file" is the user's, from 2026-12-08. One of its bullets says a
-build from before this proposal fails its whole decode on a version 2 file that holds a kept entry with a short `\u`
-escape, starts empty, and overwrites the file. The accepted risk "A build from before this proposal overwrites a
-version 2 file" repeats it. On macOS 26, the deployment target, such a build reads only the version, sees a newer
-file, and leaves it untouched. A test pins that. The user's text stands as written. A `**Pending override:**` line
-under the decision holds the recommended correction, and `proposals.py check` reports it until the user answers.
+Two pending overrides sit under decisions the user made on 2026-12-08. The user's text stands as written in both, and
+`proposals.py check` reports each until the user answers.
+
+- **"How builds without this reader share the file".** One bullet says a build from before this proposal fails its
+  whole decode on a version 2 file that holds a kept entry with a short `\u` escape, starts empty, and overwrites the
+  file. The accepted risk "A build from before this proposal overwrites a version 2 file" repeats it. On macOS 26, the
+  deployment target, such a build reads only the version, sees a newer file, and leaves it untouched. A test pins
+  that. Recommended: correct the bullet and the risk.
+- **"What a newer version does".** It says a file at a newer version is left untouched. A newer file past the 4 MiB
+  read bound whose `version` is not its first member is set aside instead. No build can write such a file, since
+  every build writes `version` first, and a test pins that for this build. Recommended: accept the edge, or say that
+  a writer puts `version` first.
 
 ## M1: the HSTS file keeps what it cannot read
 
@@ -119,3 +125,71 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
   temp folder, named `uniterm-hsts-probe-…`, and hold only fixture data.
 - Checks with no test, by design: Settings shows nothing for the list, and the lock helper is shared, which is
   structural.
+
+## Row review
+
+Commit: "Carry a failed HSTS save only onto the file it read, and finish a failed clear the same way".
+
+The row review read the milestone commit, whose last fix round no reviewer had seen. It confirmed four defects in
+that round's logic for a save that failed. The milestone commit holds them. This commit removes them.
+
+- A change that had already landed could be carried again after a later save failed. It then overwrote the file on
+  every save.
+- A carried change could land after another instance's clear, or over its newer header.
+- A failed clear was not finished, so the next save brought the cleared hosts back.
+- The carried set had no bound.
+
+The carry was redesigned, and the redesign was reviewed twice before this commit. The rules now:
+
+- A save that fails keeps its change with the state of the file it read: missing, or the file's device, inode, and
+  modification time with its length and digest. A later save applies carried changes only when its own read finds
+  that same state. Otherwise it drops them, so another writer's state wins. Every writer replaces the file by rename,
+  so any write changes the identity, even one that leaves the same bytes.
+- A change leaves the carried set when its save lands, and cannot return.
+- A clear whose write failed is owed with the state it read. The next save finishes it only when the file is still in
+  that state, and removes only the copies the clear meant to remove. When another writer came first, the owed clear
+  is dropped. That call already reported failure.
+- A save that cannot take the lock or read the file keeps what was carried.
+- The carried set is capped at the list's 2,048 hosts. Past the cap it fails toward keeping a host HTTPS-only.
+  Nothing is carried beside a newer file.
+- A file past the read bound is left untouched only when its first member is a newer version. Everything else goes
+  aside, version 0 and no version included, as the user decided. Every build writes `version` first.
+- A clear reports success from that call's own results: its write landed and every copy was removed. The second
+  review caught a clear that reported success after its write failed, and a test failed before that fix.
+
+All carried state lives in one value that only the save queue touches.
+
+### Best guesses
+
+Each is in the proposal's "Row review fixes" Decision Log entry, dated 2026-12-11.
+
+- A failed clear that another writer overtook is never finished later. The user was told it failed. The other choice
+  was to finish it regardless, which writes over a newer build's file and over hosts another instance recorded.
+- A save that cannot take the lock may drop its change when another instance wrote before that attempt. It errs
+  toward the other instance, and the host returns at its next header.
+- The writers' rule that `version` comes first.
+
+### Also in this commit
+
+- Amended in place: the run-decided decisions "What an entry this build cannot read does" and "Kept entries and the
+  cap", and the risk "Keeping bytes grows the file". Each said less than the code does about files kept aside and
+  the read bound.
+- ADR Deviations, against the `proposed` ADR-18: every envelope fault that sets the file aside, under C1. A newer
+  version leaving the readable list unused, under C1. A damaged version 1 entry copied aside and not written back,
+  against P2, for the user's own conversion rule.
+- Tests moved to the layer that owns the bookkeeping, `HSTSFile` and its pending state. Two slow store tests and a
+  test-only accessor went.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`: pass.
+- `caffeinate -dimsu make test-package`, the full suite, after the last edit: pass, 1,019 s.
+- Not run: `BrowserUITests`, as for the milestone.
+- The last implementer could not list the crash report folder, since the permission check denied it. The run before
+  it found no new report.
+
+### Not tested
+
+- A clear whose write lands while reading back the new file's identity fails. The same fix covers it, and no test
+  can force that failure.
+- The fallback claim that an older build's write gives a new inode rests on Apple's documentation of atomic writes.

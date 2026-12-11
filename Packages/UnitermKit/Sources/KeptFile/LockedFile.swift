@@ -5,6 +5,24 @@ import Foundation
 /// keeps its own format and its own errors. The helpers report a failure as the text a store wraps
 /// in its own error type.
 public enum LockedFile {
+  /// Which file a read's bytes came from: its device, its inode, and its modification time in
+  /// nanoseconds, all from the descriptor the read used.
+  ///
+  /// A write that replaces the file by rename gives it a new inode, and APFS does not reuse inode
+  /// numbers. Two reads with equal identities read the same file, even when another writer left
+  /// the same bytes in between.
+  public struct FileIdentity: Equatable, Sendable {
+    public var device: Int64
+    public var inode: UInt64
+    public var modified: Int64
+
+    init(_ info: stat) {
+      device = Int64(info.st_dev)
+      inode = UInt64(info.st_ino)
+      modified = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
+    }
+  }
+
   /// Reads at most one byte past `maxBytes`, so a huge file is refused without reading it all. Only
   /// a regular file is read. The open never waits, so a FIFO or a device in the file's place
   /// cannot hold the lock that every other read needs.
@@ -14,6 +32,29 @@ public enum LockedFile {
   public static func readBounded(
     _ url: URL, maxBytes: Int, fail: (String) -> any Error
   ) throws -> Data {
+    try readBoundedWithIdentity(url, maxBytes: maxBytes, fail: fail).data
+  }
+
+  /// The identity of the regular file at `url`, or nil when there is none. A writer that just
+  /// replaced the file under the lock reads its own file's identity this way.
+  public static func identity(of url: URL) -> FileIdentity? {
+    let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+
+    guard descriptor >= 0 else { return nil }
+
+    defer { close(descriptor) }
+
+    var info = stat()
+
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+
+    return FileIdentity(info)
+  }
+
+  /// `readBounded`, with the identity of the file the bytes came from.
+  public static func readBoundedWithIdentity(
+    _ url: URL, maxBytes: Int, fail: (String) -> any Error
+  ) throws -> (data: Data, identity: FileIdentity) {
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
 
     guard descriptor >= 0 else {
@@ -47,7 +88,7 @@ public enum LockedFile {
       data.append(contentsOf: buffer[0..<count])
     }
 
-    return data
+    return (data, FileIdentity(info))
   }
 
   /// Runs `body` while holding an exclusive `flock` on the lock file at `lockURL`. The caller makes

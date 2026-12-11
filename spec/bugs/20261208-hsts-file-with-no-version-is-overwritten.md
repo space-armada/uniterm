@@ -1,7 +1,7 @@
 # An HSTS file with no version is overwritten, and version 0 reads as newer
 
 **Status:** fixed 2026-12-11
-**Validation:** not confirmed by a run; traced through the code
+**Validation:** confirmed by a package test that failed before the fix for both files
 **Estimate:** large; covered by UTERM-072 M1, which is accepted and not started. A standalone fix has one non-trivial
 decision, the kept-aside mechanism. See "Triage notes".
 

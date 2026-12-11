@@ -21,12 +21,22 @@
 ## ADR Deviations
 
 - ADR-18 P2 under C2: Clear Website Data erases the whole HSTS store, kept entries included.
-- ADR-18 P1: the whole file is set aside, and the hosts it could read go unused, in two cases. A repeated `version` or
-  `list`, or a missing or mistyped `list` or `entries`, leaves the envelope ambiguous. Which entries the file holds
-  depends on the part this build cannot read, so C1 covers it. A file past the 4 MiB read bound is set aside for the
-  proposal's own reason: ADR-08 asks for a bounded read, and this build cannot find each entry without reading the
-  whole file. A newer version found at the start of such a file is left untouched instead. Added 2026-12-11; see
-  Decision Log.
+- ADR-18 P1 under C1: the whole file is set aside, and the hosts it could read go unused, when its envelope cannot be
+  read. That covers `version`, `list`, or `entries` named twice, and a key that cannot be read at the top or in
+  `list`. It covers a `list` that cannot be scanned, a missing or mistyped `list` or `entries`, and a `version` that
+  is missing, zero, negative, fractional, or not a number. Which entries the file holds depends on the part this build
+  cannot read. Added 2026-12-11; see Decision Log.
+- ADR-18 P1 under C1: a file at a newer version is left untouched, and the entries in it that this build could read go
+  unused, per "What a newer version does". A newer version may have changed what any entry means. Added 2026-12-11;
+  see Decision Log.
+- ADR-18 P1, for the proposal's own reason: a file past the 4 MiB read bound is set aside unless its first member is a
+  complete `version` that names a newer whole number. ADR-08 asks for a bounded read, and this build cannot find each
+  entry without reading the whole file. Every build writes `version` first, so a newer build's file is left untouched.
+  Added 2026-12-11; see Decision Log.
+- ADR-18 P2, for the proposal's own reason: a version 1 entry this build cannot read is copied aside with the whole
+  version 1 file, and is not written back into the version 2 file, per "How builds without this reader share the
+  file". Every version 1 writer wrote the same two fields, so such an entry comes only from damage. Added 2026-12-11;
+  see Decision Log.
 
 ## Summary
 
@@ -63,7 +73,9 @@ Original question: what does the reader do with an entry in `hsts.json` that thi
 Decision: the reader reads each entry alone. Every entry it reads in full stays in use. Every entry it cannot read is
 kept as its exact bytes and written back unchanged on every save. An entry with a key this build does not know is one
 it cannot read. A member this build does not know, at the top of the file or inside `list`, is written back as read. A
-file that is not JSON is kept aside with a notice, and a fresh list starts.
+file that is not JSON is kept aside with a notice, and a fresh list starts. So is a file whose envelope this build
+cannot read, and a file past the read bound that does not start with a newer `version`. Every build writes `version` as
+the file's first member, so a reader can tell a newer file from its start. Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -123,16 +135,16 @@ Original question: the list keeps at most 2,048 hosts and prunes the soonest to 
 entry's expiry, so it cannot prune it by date.
 
 Decision: kept entries do not count toward the cap, and this build never prunes them. Each build prunes the entries it
-reads by its own cap.
+reads by its own cap. A read takes at most 4 MiB, and a save that would pass that bound writes nothing. Amended
+2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
 Rationale: counting them would evict readable entries. A file with 2,048 kept entries would leave this build no room
-to record a host. Dropping them deletes data this build cannot read, against ADR-18 P2. The file stays bounded by the
-caps of the formats in use.
+to record a host. Dropping them deletes data this build cannot read, against ADR-18 P2. The byte bound keeps a read
+bounded, as ADR-08 asks, since a file full of entries this build cannot read has no cap this build knows.
 
-Turned down: counting kept entries, dropping kept entries past the cap, and a byte bound, which guards no failure the
-count leaves open.
+Turned down: counting kept entries, and dropping kept entries past the cap.
 
 Leaves undone: a kept entry outlives its expiry until a build that reads it saves. A damaged entry is never pruned.
 
@@ -148,6 +160,10 @@ again after it reads the file, and writes nothing over a file at a newer version
 with an older file is part of "How builds without this reader share the file".
 
 **Decided by:** user, 2026-12-08
+**Pending override:** a file past the 4 MiB read bound is left untouched only when its first member is a newer
+`version`. A newer file past the bound whose `version` is not first would be set aside. No build writes one, since
+every build writes `version` first, and a reader that stops at the bound cannot otherwise tell a newer file from a
+damaged one. Recommended by work-queue (run best guess).
 
 Rationale: reading a newer file as an older one would act on a changed field with its old meaning, against ADR-18 P3
 and P4. Today's store checks the version only at launch, so a save could write a version 1 envelope over a file a
@@ -274,8 +290,9 @@ None.
   show that: a second store over the first one's folders sent the offer over plain HTTP. The impact stays medium.
   Mitigation: the entries a build can read stay in use. Amended 2026-12-11; see Decision Log.
 - **Keeping bytes grows the file** — likelihood: low, impact: low. Kept entries sit outside the cap of 2,048 hosts.
-  Accepted: each build prunes the entries it reads, so the file is bounded by the caps of the formats in use. A damaged
-  entry is never pruned, and comes only from damage.
+  Accepted: each build prunes the entries it reads. A read takes at most 4 MiB, and a save that would pass that bound
+  writes nothing, so a file full of kept entries stops taking new hosts instead of growing. A damaged entry is never
+  pruned, and comes only from damage. Amended 2026-12-11; see Decision Log.
 - **A clear in an older build deletes a newer build's entries** — likelihood: medium, impact: low. Accepted by the
   user: the user asked for the clear, the same click already clears that build's site data, and each entry returns at
   the host's next header.
@@ -353,18 +370,35 @@ None.
 - The relaunch case is not proven. A probe built a second persistent store over the first one's folders in a
   temporary directory, after the first store was gone. WebKit wrote nothing to its HSTS folder within 15 seconds, and
   the second store sent the offer over plain HTTP. The first risk's impact stays medium.
-- A read takes at most 4 MiB. A file past it is kept aside like a damaged one, unless its start names a newer
-  version, which leaves it untouched. A save whose file would pass the bound writes nothing. The one read on the main thread is at launch, under that bound.
+- A read takes at most 4 MiB. A file past it is left untouched only when its first member is a newer `version`, and a
+  save beside it writes nothing. Everything else past the bound goes aside. Every build writes `version` first, and a
+  test pins that for this build's writer. A save whose file would pass the bound writes nothing. The one read on the
+  main thread is at launch, under that bound.
+- A change whose save failed at its write is carried with the state of the file as that save read it: the file's
+  device, inode, and modification time, and its bytes by length and digest. A save that could not take the lock or
+  read the file learned nothing, so it carries its change with the last state this build saw. A later save applies
+  what is carried only when the file is still in that state. Otherwise it drops it and applies only its own change.
+- The save queue alone decides what is carried, under the lock, after its own read. A change leaves the carried set
+  the moment its save lands, so a landed change never comes back.
+- A clear whose write failed is owed under the same rule. The next save that finds the file as the clear read it
+  writes it from empty, removes the copies the clear could not, and applies only the changes issued after the clear.
+  When another writer changed the file first, the owed clear is dropped. A clear that could not read the file owes
+  nothing. `removeAll` reports that call's failure either way.
+- The carried set holds at most 2,048 hosts. Past the cap, removals go first, so the store fails toward keeping a host
+  HTTPS-only. Beside a newer file nothing is carried, since nothing can land there and the list in memory already
+  holds every change.
+- The reasons for these rules are in the Decision Log entries "M1's guesses", "M1's review fixes", "Row review fixes",
+  and "A newer file past the bound", all of 2026-12-11.
 - The scanner and the lock helper moved to a new package target, `KeptFile`. The trust stores and the HSTS store
   import it, and their names stayed.
 - Kept-aside copies use the shared kept-copies helper as `hsts.kept-N.json`. A clear removes them, and any staging
   copy a crash left.
 - The short `\u` check pins what an older reader does with such a file. A pending override on "How builds without
-  this reader share the file" records the result; see the Decision Log.
+  this reader share the file" records the result; see the Decision Log entry "Recommended a correction".
 - Settings has no line for the list, and none was added, so no test covers it.
 - Fixed [20261208-a-second-instance-brings-back-cleared-hsts-hosts](../bugs/20261208-a-second-instance-brings-back-cleared-hsts-hosts.md)
   and [20261208-hsts-file-with-no-version-is-overwritten](../bugs/20261208-hsts-file-with-no-version-is-overwritten.md).
-- The other guesses this work made are in the Decision Log entry of 2026-12-11.
+- The WebKit result and the first risk's rating are in the Decision Log entry "M1's WebKit test".
 
 ## Decision Log
 
@@ -382,8 +416,9 @@ None.
   kept entries and the 2,048 cap, since a kept entry's expiry cannot be read; and how builds without this reader share
   the file. (autonomous)
 - 2026-12-08: Settled "What an entry this build cannot read does": each entry is read alone, and an unread one is kept
-  as exact bytes. The critic added unknown members written back. Converged in 1 pass. Turned down: moving the file aside whole, dropping unread entries, recording the list as a hint, a list in
-  memory only, and hiding the offer for a kept entry's host. (autonomous)
+  as exact bytes. The critic added unknown members written back. Converged in 1 pass. Turned down: moving the file
+  aside whole, dropping unread entries, recording the list as a hint, a list in memory only, and hiding the offer for a
+  kept entry's host. (autonomous)
 - 2026-12-08: Settled "The reader shares the trust store's scanner": `PolicyFileScanner` moves to a target both stores
   use. The critic raised it. It brings in a package target and `BrowserModel`'s first dependency.
   (autonomous, addition)
@@ -485,16 +520,74 @@ None.
   empty file, even when nothing was held. The launch read stays on the main thread, bounded, and the store moves a
   file aside later on its queue. A header is judged against the list in memory, so a `max-age=0` for a host that only
   another instance wrote since the last read is lost. That host's offer stays hidden until its entry expires, which
-  errs toward safety. The notice for a file
-  kept aside is an error log line that names the copy and the reason in the clear. (run best guess)
+  errs toward safety. The notice for a file kept aside is an error log line that names the copy and the reason in the
+  clear. The rule for a file past the bound here was replaced; see "Row review fixes". (run best guess)
 - 2026-12-11: M1's review fixes. A change whose save failed is kept and carried by each later save until one lands,
   at most one per host. A clear drops the ones issued before it, since it erases everything issued before it. A file
   past the read bound has its version read from the start that was read. A newer version leaves it untouched, and a
   version not found there sets it aside, since this build cannot tell it from one it would read. A host normalizes to
   itself: every trailing dot goes, and a host with a control character, a space, or a replacement character is
   refused, so every entry this build writes reads back. A kept-aside notice's reason is fixed text, never the file's
-  bytes, since the log outlives Clear Website Data. Added the ADR-18 P1 deviation for the files set aside whole.
+  bytes, since the log outlives Clear Website Data. Added the ADR-18 P1 deviation for the files set aside whole. The
+  carry rule and the rule for a file past the bound here were replaced; see "Row review fixes". (run best guess)
+- 2026-12-11: Row review fixes. The review found four defects in how a save carried a change whose save failed. A
+  carried change overrode another instance's later clear or entry. A change that had landed could enter the carried
+  set again, when two saves were queued together and the second failed. A failed clear was undone by the next save,
+  which re-read the old file. The carried set, and the per-host record beside it, had no bound. The new rules follow.
   (run best guess)
+  - A failed save remembers the file as that attempt read it: its bytes by length and a SHA-256 digest, and its
+    identity, the device, inode, and modification time in nanoseconds from the descriptor the read used. A write by
+    rename gives a new inode, and APFS does not reuse inode numbers, so another instance's record and clear, which
+    leaves the same empty bytes, still counts as a write. The coordinator chose the identity on 2026-12-11, with no
+    format change. A missing file counts as a state. A later save applies the carried changes only when its re-read
+    finds the same state. Otherwise it drops them and applies only its own change, and the list in memory follows the
+    file. This keeps the user's "A save reads the file again first" and "Whether Clear Website Data removes kept
+    entries".
+  - A save that cannot take the lock, or cannot read the file, learned nothing about it. It keeps the remembered state
+    and the carried set, and carries its own change with them. Such a change is dropped when another instance wrote
+    before the failed attempt, even if nobody wrote after it. The coordinator accepted that: it errs toward the other
+    instance's file, and the host returns at its next header. A file past the bound is a state that never matches.
+  - The carried set, the remembered state, and an owed clear live on the save queue. Each save decides what to carry
+    under the lock, after its own read. A change leaves the set when its save lands, so it never comes back.
+  - A clear whose write failed remembers the state it read and the copies it could not remove. The next save finishes
+    it only when its own read finds the same state: it writes the file from empty, with only the changes issued after
+    the clear, and removes only the remembered copies. When the state differs, the owed clear is dropped, so a newer
+    file, another instance's later entries, and a copy kept aside later all survive. A clear that could not read the
+    file owes nothing. What it gives up: a clear that failed and was then overtaken by another writer is never
+    finished, and the user was told it failed.
+  - The carried set holds at most 2,048 hosts. Expired entries go. Past the cap, removals go first, so the store fails
+    toward keeping a host HTTPS-only, then the entries that expire soonest. After a failed write, the list in memory
+    holds only what is still carried. Beside a newer file nothing is carried. Nothing can land there, and the list in
+    memory already holds every change. This was the simpler of the two options the review named.
+  - A file past the bound is left untouched only when its first member is a complete `version` that names a newer
+    whole number. Everything else goes aside: bytes that are not an object, a first member other than `version`, a
+    value cut off where the read stopped, and 0, negative, fractional, non-numeric, 1, or 2. Every build writes
+    `version` first, so a newer build's file is still left untouched. This keeps the user's "How builds without this
+    reader share the file" for a file at version 0 or with no version, and the M1 checks on a file that is not JSON.
+    It departs from the letter of "What a newer version does" in one case no build writes; see "A newer file past the
+    bound". "M1's review fixes" said before: "a version not found there sets it aside, since this build cannot tell it
+    from one it would read."
+  - One test, "a change whose save failed lands with the next save", now fails its first save at the lock instead of
+    putting a folder in the file's place. Its assertions are unchanged. The proofs that a landed change never returns
+    and that the carried set is bounded run on the file's own save path, without a store, in milliseconds.
+- 2026-12-11: Amended two decisions and a risk the build outgrew. (run best guess)
+  - "What an entry this build cannot read does" now names the other files set aside whole. It said before: "A file
+    that is not JSON is kept aside with a notice, and a fresh list starts."
+  - "Kept entries and the cap" now names the 4 MiB read bound. Its rationale said before: "The file stays bounded by
+    the caps of the formats in use." Its turned-down list said before: "and a byte bound, which guards no failure the
+    count leaves open." The bound guards the read, as ADR-08 asks, since kept entries have no cap this build knows.
+  - The risk "Keeping bytes grows the file" said before: "Accepted: each build prunes the entries it reads, so the
+    file is bounded by the caps of the formats in use."
+  - `## ADR Deviations` now lists every envelope fault that sets the file aside under C1, the newer version under C1,
+    the bound rule above, and the damaged version 1 entry under P2. Its P1 entry said before that a repeated `version`
+    or `list`, or a missing or mistyped `list` or `entries`, set the file aside under C1. It said a file past the bound
+    was set aside unless its start named a newer version.
+- 2026-12-11: A newer file past the bound. "What a newer version does" says a file at a newer version is left
+  untouched. A file past the 4 MiB read bound is now left untouched only when its first member is a newer `version`. A
+  newer file past the bound with `version` not first would be set aside. No build writes one: every build writes
+  `version` first, and a test pins it for this build. A reader that stops at the bound cannot tell such a file from a
+  damaged one, and leaving every unclear file untouched stops saves until a clear. The decision is the user's, so its
+  text stays, with a pending override. (run best guess, override pending)
 
 ## References
 

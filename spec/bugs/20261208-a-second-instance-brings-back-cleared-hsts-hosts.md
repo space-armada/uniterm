@@ -2,7 +2,8 @@
 
 **Status:** fixed 2026-12-11
 **Estimate:** large; non-trivial decisions, all already settled in UTERM-072 M1, so a standalone fix would duplicate it
-**Validation:** not confirmed by a run; traced through the code, and the repro needs two running instances
+**Validation:** confirmed by a package test with two stores on one file, which failed before the fix. The repro with
+two running apps was not run.
 
 ## Observed
 
@@ -58,7 +59,8 @@ Today the file holds both. This needs no UI test and no app launch.
 ## Fixed, 2026-12-11
 
 UTERM-072 M1 fixed it. Each change to the list is saved off the main thread, one at a time in the order it was made,
-under a lock beside the file. A save reads the file again under the lock and applies only its own change. A clear
+under a lock beside the file. A save reads the file again under the lock and applies this build's changes to what the
+file holds then. A change whose save failed is carried only while nobody else has written the file since. A clear
 writes an empty file under the same lock, so a later save from another instance adds only its own new host.
 
 `HSTSStoreKeptEntriesTests/testAClearInOneInstanceSurvivesALaterSaveFromAnother` builds two stores on one file, as the

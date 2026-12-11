@@ -4,12 +4,21 @@ import Foundation
 ///
 /// A header seen in any pane covers the host in all of them. Each change is saved off the main
 /// thread, one at a time in the order it was made, under a lock the file shares with every running
-/// instance. A save reads the file again first and applies only its own change, so an entry
-/// another instance wrote, and another instance's clear, survive it. Afterwards the list in memory
-/// is what the file holds, with any change still on its way applied on top.
+/// instance. A save reads the file again first and applies this build's changes to what the file
+/// holds then, so an entry another instance wrote, and another instance's clear, survive it.
+///
+/// A change whose save failed is carried into the next save only while nobody else has written the
+/// file since. A clear whose write failed is finished by the next save under the same condition.
+/// See `HSTSFile.Pending`.
+///
+/// After each save that read the file, the list in memory is what the file holds, with the changes
+/// still carried and those still on their way applied on top.
 ///
 /// The file keeps what this build cannot read. See `HSTSFile`. Clear Website Data calls
 /// `removeAll`, which removes all of it.
+///
+/// Every build writes `version` as the file's first member. A file past the read bound is left
+/// untouched only when it starts with a newer version, so a newer build must keep this rule.
 ///
 /// The one read on the main thread is at launch, bounded by `maxBytes`. A file that must go aside
 /// is moved by the queue, so the main thread never waits on the lock.
@@ -25,19 +34,11 @@ public final class HSTSStore {
 
   /// The changes handed to the queue that have not landed yet, by the order they were issued.
   private var inFlight: [(id: Int, change: HSTSFile.Change)] = []
-
-  /// The changes whose save did not land, by the order they were issued, at most one per host.
-  /// Each later save carries them again until one lands, since a change this build made is one
-  /// its next save applies. A clear drops them, as it erases everything issued before it.
-  private var unlanded: [(id: Int, host: String, entry: HSTSList.Entry?)] = []
-
-  /// The newest change issued for each host. An older one that failed is not carried, since the
-  /// newer one replaces it.
-  private var newestForHost: [String: Int] = [:]
-
-  /// The last clear issued. A save issued before it that fails is not carried past it.
-  private var lastClear = 0
   private var lastID = 0
+
+  /// What this build owes the file. The queue reads and writes it. `init` seeds it on the main
+  /// actor before the first save is queued, so the two never touch it at once.
+  private let pending = PendingBox()
 
   /// A store with no file, which forgets everything when it goes away.
   public init(now: @escaping @Sendable () -> Date = { Date() }) {
@@ -54,7 +55,11 @@ public final class HSTSStore {
     self.now = now
     list = HSTSList()
 
-    switch file.read() {
+    let (reading, state) = file.read()
+
+    pending.value.seen = state
+
+    switch reading {
     case .readable(let contents):
       list = contents.list
       list.prune(now: now())
@@ -152,75 +157,30 @@ public final class HSTSStore {
     lastID += 1
 
     let id = lastID
-    var carried: [(id: Int, host: String, entry: HSTSList.Entry?)] = []
-
-    switch change {
-    case .set(let host, let entry):
-      newestForHost[host] = id
-      unlanded.removeAll { $0.host == host }
-      carried = unlanded + [(id, host, entry)]
-
-    case .clear:
-      lastClear = id
-      unlanded = []
-      newestForHost = [:]
-
-    case .reread:
-      break
-    }
+    let pending = pending
 
     inFlight.append((id, change))
 
-    let landing = carried
-    let changes =
-      landing.isEmpty
-      ? [change] : landing.map { HSTSFile.Change.set(host: $0.host, entry: $0.entry) }
-
     queue.async { [weak self] in
-      let outcome = file.apply(changes)
+      let outcome = file.apply(change, pending: &pending.value)
 
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          self?.landed(id, carried: landing, outcome)
+          self?.landed(id, outcome)
           finished?(outcome.done)
         }
       }
     }
   }
 
-  /// Takes what a change left on disk as the list, then applies the changes that have not landed
-  /// and those still on their way, so the list in memory never loses one this build has made.
-  private func landed(
-    _ id: Int, carried: [(id: Int, host: String, entry: HSTSList.Entry?)],
-    _ outcome: HSTSFile.Outcome
-  ) {
+  /// Takes the list a change left as the list in memory, then applies the changes still on their
+  /// way, so the list never loses one this build has issued.
+  private func landed(_ id: Int, _ outcome: HSTSFile.Outcome) {
     inFlight.removeAll { $0.id <= id }
-
-    let carriedIDs = Set(carried.map(\.id))
-
-    if outcome.done {
-      unlanded.removeAll { carriedIDs.contains($0.id) }
-    } else {
-      let held = Set(unlanded.map(\.id))
-
-      for change in carried
-      where change.id > lastClear && newestForHost[change.host] == change.id
-        && !held.contains(change.id)
-      {
-        unlanded.append(change)
-      }
-
-      unlanded.sort { $0.id < $1.id }
-    }
 
     guard var merged = outcome.list else { return }
 
-    let pending =
-      (unlanded.map { ($0.id, HSTSFile.Change.set(host: $0.host, entry: $0.entry)) }
-      + inFlight.map { ($0.id, $0.change) })
-      .sorted { $0.0 < $1.0 }
-
-    for (_, change) in pending {
+    for (_, change) in inFlight {
       switch change {
       case .set(let host, let entry): merged.set(host: host, to: entry)
       case .clear: merged.removeAll()
@@ -231,6 +191,12 @@ public final class HSTSStore {
     merged.prune(now: now())
     list = merged
   }
+}
+
+/// The store's `HSTSFile.Pending`. Its serial queue is the only reader and writer once `init`
+/// has seeded it, which is what makes the unchecked conformance sound.
+private final class PendingBox: @unchecked Sendable {
+  var value = HSTSFile.Pending()
 }
 
 /// One result the main actor waits for.
