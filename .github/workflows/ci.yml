@@ -114,13 +114,21 @@ jobs:
 
   # Package tests and UI shards run in parallel after SwiftPM preparation. A push whose tree a
   # merged PR already passed skips both.
+  #
+  # The package tests run as two jobs, each with about half of the test targets. One job for all of
+  # them needed about 49.5 minutes on run 48735698981's runner: about 6 to build, 35 to test, and 8
+  # for the other checks. The same tests took 1.3 to 1.5 times as long on some runners as on others.
+  # On that slow runner, half 0 needs about 28.5 minutes with the checks, and half 1 about 27.5.
+  # The cap leaves a slower runner and some suite growth room past that.
   package:
     needs: [changes, swiftpm]
     if: needs.changes.outputs.build_required == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: macos-26
-    # The job needs about 31 minutes, build included, since the inspector bridge's real WebKit
-    # suites landed. A slow runner needs room past that.
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -136,10 +144,10 @@ jobs:
       - name: Mark the job start for crash reports
         run: touch "$RUNNER_TEMP/package-job-start"
 
-      - name: make ci-package
+      - name: Package job ${{ matrix.shard }} of 2
         env:
           GIT_ALLOW_PROTOCOL: file
-        run: make ci-package
+        run: make ci-package-shard SHARD=${{ matrix.shard }}
 
       - name: Collect crash reports from this job
         if: failure() || cancelled()
@@ -156,7 +164,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-crash-reports-attempt-${{ github.run_attempt }}
+          name: package-crash-reports-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: .build/crash-reports
           retention-days: 7
           if-no-files-found: ignore

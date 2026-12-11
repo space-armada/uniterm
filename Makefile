@@ -49,7 +49,8 @@ UI_TESTS ?=
 # Expected test count for test-app-select. When set, the target fails if the bundle's started-test
 # count differs. When empty, only zero tests fail.
 EXPECTED_TESTS ?=
-# 0-based shard index for test-app-shard. Valid range: 0 to SHARDS-1.
+# 0-based shard index for test-app-shard, from 0 to SHARDS-1, and for test-package-shard and
+# ci-package-shard, 0 or 1.
 SHARD ?=
 # Total number of shards for test-app-shard. Must be at least 1.
 SHARDS ?=
@@ -128,6 +129,26 @@ test-package: ghostty ## Run the package tests with swift test, each test under 
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --skip LogStoreTests --skip BrowserInspectorSmokeTests
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter LogStoreTests
+
+# CI runs the package tests as two jobs on two runners, split by test target. Half 0 runs the targets
+# this pattern names. Half 1 skips the same pattern, so it runs every other target, including any
+# target added later. The split weighs the targets by run 48735698981's serial test times: the four
+# targets here took 14.6 minutes, and the rest 20.4. Half 0 also runs the other checks, about 7
+# minutes. Half 1 runs the log store tests in a process of their own, the same way test-package does.
+package_shard_0_targets := ^(BrowserAppletTests|BrowserInspectorTests|ExecDriverTests|TerminalSurfaceTests)\.
+
+.PHONY: test-package-shard
+test-package-shard: ghostty ## Run one half of the package tests, e.g. make test-package-shard SHARD=0. Together the two halves run what test-package runs
+	if [[ "$(SHARD)" != 0 && "$(SHARD)" != 1 ]]; then echo "Error: SHARD must be 0 or 1" >&2; exit 1; fi
+	if [[ "$(SHARD)" == 0 ]]; then \
+		cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
+			swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter '$(package_shard_0_targets)' --skip LogStoreTests --skip BrowserInspectorSmokeTests; \
+	else \
+		cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
+			swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --skip '$(package_shard_0_targets)' --skip LogStoreTests --skip BrowserInspectorSmokeTests && \
+		$(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
+			swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter LogStoreTests; \
+	fi
 
 # An empty list fails instead of falling back to the whole suite, so a partial run never passes for
 # a full one.
@@ -302,7 +323,7 @@ check-test-defaults: ## Fail when a test opens a named defaults domain without T
 	scripts/check-test-defaults.sh
 
 .PHONY: check-log-store-tests
-check-log-store-tests: ## Fail when a package test reads the log store outside a LogStoreTests class, or test-package stops running those classes alone
+check-log-store-tests: ## Fail when a package test reads the log store outside a LogStoreTests class, or test-package or test-package-shard stops running those classes alone
 	scripts/check-log-store-tests.sh
 
 .PHONY: check-ui-wheel
@@ -361,15 +382,25 @@ record-starter-list: ghostty ## Generate the starter list and write its hashes i
 web-assets: ## Fetch the pinned Markdown parser and sanitizer, verify them, and copy them in. Needs the network
 	scripts/fetch-web-assets.sh
 
-# CI runs ci-package and three app shards side by side, then ghostty-offline-check. The offline
+# CI runs two package jobs and three app shards side by side, then ghostty-offline-check. The offline
 # rebuild runs only when no earlier run proved the same Ghostty inputs on the same runner image. The
-# job targets let a failed job be rerun locally on its own. A CI run calls test-app-shard, not
-# ci-app, so ci-app covers every UI test for a local full run.
+# job targets let a failed job be rerun locally on its own. A CI run calls ci-package-shard and
+# test-app-shard, not ci-package and ci-app, so those two cover everything for a local full run.
 .PHONY: ci
 ci: ci-package ci-app ghostty-offline-check ## Run every CI job. Includes the 4-minute offline Ghostty rebuild
 
 .PHONY: ci-package
-ci-package: fmt-check lint check test-ci test-package test-helper-sandbox swiftpm-offline-check ## Run CI's package job: checks, package tests, helper sandbox tests, and the SwiftPM offline check
+ci-package: fmt-check lint check test-ci test-package test-helper-sandbox swiftpm-offline-check ## Run what CI's two package jobs run: checks, package tests, helper sandbox tests, and the SwiftPM offline check
+
+# Half 0 runs the checks besides the package tests, since its tests take less time. Its helper run
+# follows its package tests, so it reuses their build, the same way ci-package orders them.
+package_shard_steps_0 := fmt-check lint check test-ci test-package-shard test-helper-sandbox swiftpm-offline-check
+package_shard_steps_1 := test-package-shard
+
+.PHONY: ci-package-shard
+ci-package-shard: ## Run one of CI's two package jobs, e.g. make ci-package-shard SHARD=0. Together they run what ci-package runs
+	if [[ "$(SHARD)" != 0 && "$(SHARD)" != 1 ]]; then echo "Error: SHARD must be 0 or 1" >&2; exit 1; fi
+	for step in $(package_shard_steps_$(SHARD)); do $(MAKE) "$$step" SHARD=$(SHARD) || exit 1; done
 
 .PHONY: ci-app
 ci-app: test-app ## Run the UI tests locally. CI runs test-app-shard for each of three shards instead
