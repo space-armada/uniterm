@@ -73,6 +73,23 @@ fixed ones.
 
 ## Potential
 
+### The `package` job, cut off by its 45-minute cap with no test failed
+
+- Seen: 2026-12-11, once in CI, in the package job of PR #244's run 48735698981, attempt 1. Every test passed. The
+  package tests ran from 07:25:44 to 08:06:55 UTC, and the cap cancelled the job at 08:07:33, during the app build
+  for `test-helper-sandbox`. No test hung. The slowest took 28 s.
+- Measurement: on main's run 48724485342 the steps after the package tests took about 4.3 minutes, so the cut-off job
+  needed about 49.5. Successful package jobs from 2026-12-09 to 2026-12-11 took 31 to 45 minutes, and one finished 5 s
+  under the cap. The same 6,172 tests took 21.8 minutes on run 48306968188's runner and 32.2 minutes on 48735698981's.
+  The slowdown is spread across thousands of tests, with a median ratio of 1.44, so it is the runner's speed and not a
+  few tests. The suite itself grew about 6 minutes over those three days. The numbers are in
+  `spec/reports/20261205-ci-package-job-speed.md`, under "The 45-minute cap".
+- Fix: "Split CI's package tests into two jobs by test target". Each half needs about 28 minutes on that slow runner,
+  under a 40-minute cap.
+- No N: a job timeout names no test, so it has no Count line. A package job cancelled by its cap after the fix
+  moves this entry back into question.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `ScriptReplLimitsTests.testADeniedOperationFailsInTheReplToo`, denials counted before standard error caught up
 
 - Seen: 2026-12-10, once in CI, in the package job of PR #237's run 48664546627, attempt 2.
@@ -375,7 +392,9 @@ fixed ones.
 - Suspected cause: unknown. The script runs a `perl` scan per Swift file through nested process substitution. That is
   heavy on file descriptors and forks, but nothing in it explains a SIGBUS. Not confirmed.
 - Tracing: the package job now keeps every crash report written during the job, as the `package-crash-reports`
-  artifact. At the next sighting, the report names the crashed process, its version, and the faulting stack.
+  artifact. At the next sighting, the report names the crashed process, its version, and the faulting stack. Since the
+  package tests split into two jobs, `make check` runs in half 0, and its artifact is
+  `package-crash-reports-shard-0-attempt-N`.
 - Seen again: 2026-12-09, in CI `package` attempt 1 of #225, run 48242386219. #225 changed only a browser test and
   spec files. Again `--self-test` passed and the plain run ended with `Bus error: 10`, about 10 s in.
 - Evidence from the crash reports: the artifact `package-crash-reports-attempt-1` held 18 reports, all for `/bin/bash`,

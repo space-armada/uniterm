@@ -97,6 +97,41 @@ and `DerivedData` would show what they save. A fresh checkout gives every file a
 make our own modules rebuild anyway. Third-party packages would still be reused. Xcode 26 may offer a compilation
 cache that survives fresh checkouts. Nobody has checked that yet.
 
+## The 45-minute cap
+
+Measured on 2026-12-11, after PR #244's package job hit its 45-minute cap with every test passing.
+
+Per-test times came from five package job logs. Each test's time is the one on its "passed" line. The logs are runs
+48306968188, 48275364635, and 48360801292 from 2026-12-09, and 48724485342 and 48735698981 from 2026-12-11.
+
+| Run | Tests | Sum of test times | Build before the tests |
+| --- | --- | --- | --- |
+| 48306968188 | 6,189 | 21.8 min | 4.8 min |
+| 48275364635 | 6,189 | 29.2 min | 5.0 min |
+| 48360801292 | 6,247 | 26.7 min | 5.5 min |
+| 48724485342, main | 6,900 | 32.7 min | 4.6 min |
+| 48735698981, #244 | 6,919 | 35.1 min | 6.1 min |
+
+- The runner sets most of the spread. The first two runs held the same 6,189 tests on the same day and differed by
+  1.34 times. The 6,172 tests shared by the first run and #244's took 21.8 and 32.2 minutes.
+- The slowdown is spread across the suite, not held in a few tests. Between those two runs, the median test of at
+  least 50 ms ran 1.44 times slower. The 20 tests that grew most account for 2.3 of the 10.4 minutes.
+- The suite grew about 6 minutes over the three days. New tests add 2.9 minutes, the build about 1, and the shared
+  tests about 3, when the slow 2026-12-09 run is taken as the base. #244's own new tests add 1.8 s.
+- Not every step's time is in the sum. On main's run, the steps before the tests took about 2.8 minutes, and the steps
+  after them about 4.3. So #244's job needed about 49.5 minutes, and the cap cut it off 4.3 minutes short.
+- Successful package jobs from 2026-12-09 to 2026-12-11 took 31 to 45 minutes. Run 48646376229 finished 5 s under the
+  cap, and run 48314104541, on 2026-12-09, took 44.9 minutes, before most of the growth. So cutting the growth alone
+  could not restore the room.
+
+The fix splits the package tests into two jobs by test target, as #181 tried. On #244's runner, half 0's four targets
+took 14.6 minutes and the rest 20.4. Half 0 also runs the other checks, about 7 minutes. Each half needs about 28
+minutes there, and the cap is 40.
+
+The UI shards took 22 to 37 minutes on the two 2026-12-11 runs, so the package job no longer sets a run's length. The split
+adds one macOS job. Most runs then hold 5 at once, which is GitHub's cap. A run that misses the Ghostty proof cache
+keeps `ghostty-offline` busy for 8 to 12 minutes beside them, so one job queues for that long.
+
 ## What stays open
 
 - The UI shards are the longest jobs, at about 15 to 21 minutes. Splitting them further would add a 3.4-minute build
