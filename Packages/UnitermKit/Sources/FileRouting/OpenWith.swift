@@ -16,8 +16,8 @@ import Foundation
 /// keeps a newer shape safe from them.
 ///
 /// When the key holds anything else, no entry can be read, and the store writes nothing. A save
-/// reports that it wrote nothing, and the value stays exactly as stored. This build cannot tell a
-/// newer build's value from a damaged one. Writing nothing is safe for both.
+/// reports that it wrote nothing, and the value stays exactly as stored. Writing nothing is safe
+/// for a newer build's value and for a damaged one.
 public final class SavedChoiceStore: @unchecked Sendable {
   public static let defaultsKey = "openWithChoices"
 
@@ -158,8 +158,8 @@ public final class OpenWithModel {
   /// save.
   ///
   /// A save is attempted whenever the user asked for one. The store decides at that moment
-  /// whether it can write. A value that became unreadable after the chooser opened is then
-  /// reported as not saved, never as saved or as not requested. A dynamic type never saves.
+  /// whether it can write. The store's answer decides between saved and not saved. A dynamic type
+  /// never saves.
   public func confirm() -> OpenWithOutcome {
     guard alwaysUse, !isDynamicType else {
       return .open(appletTypeID: selection, save: .notRequested)

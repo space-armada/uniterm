@@ -538,7 +538,12 @@ final class RoutedOpenerTests: XCTestCase {
 
       let posted = anchor.controller.statusCenter.history.dropFirst(before).map(\.text)
       XCTAssertEqual(
-        posted, late ? [RoutedOpener.choiceNotSavedNotice(forType: "public.plain-text")] : [],
+        posted,
+        late
+          ? [
+            "Your choice for public.plain-text files was not saved. This version of uniterm "
+              + "cannot read what is stored for saved Open With choices."
+          ] : [],
         "late: \(late)")
     }
   }

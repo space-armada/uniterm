@@ -324,8 +324,7 @@ public final class RoutedOpener {
     post(level: .warning, text: text, anchor: anchor)
   }
 
-  /// Says a pick the user asked to save was not saved. The chooser shows why when it opens with
-  /// the stored value unreadable. This covers a value that became unreadable after it opened.
+  /// Tells the user that a pick they asked to save was not saved.
   static func choiceNotSavedNotice(forType type: String) -> String {
     "Your choice for \(type) files was not saved. This version of uniterm cannot read what is "
       + "stored for saved Open With choices."

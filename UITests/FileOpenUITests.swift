@@ -665,10 +665,7 @@ final class FileOpenUITests: UnitermUITestCase {
     XCTAssertTrue(line.exists, "the chooser does not say the stored choice is unused")
     XCTAssertTrue(sheet.buttons["Clear Saved Choice"].exists, "an unread choice offers no clear")
 
-    let attachment = XCTAttachment(screenshot: sheet.screenshot())
-    attachment.name = "open-with-unread-choice-\(appearance)"
-    attachment.lifetime = .keepAlways
-    add(attachment)
+    keepForReview(sheet, check: "uterm-073-m1-unused-choice-look", name: "\(appearance)-chooser")
 
     sheet.buttons["Cancel"].click()
     XCTAssertTrue(waitUntilGone(sheet, timeout: 10), "the chooser stayed after Cancel")
@@ -721,10 +718,8 @@ final class FileOpenUITests: UnitermUITestCase {
     XCTAssertFalse(checkbox.isEnabled, "the checkbox can still ask for a save")
     XCTAssertEqual(checkbox.value as? Int, 0, "the checkbox is on")
 
-    let attachment = XCTAttachment(screenshot: sheet.screenshot())
-    attachment.name = "open-with-unreadable-saved-choices-\(appearance)"
-    attachment.lifetime = .keepAlways
-    add(attachment)
+    keepForReview(
+      sheet, check: "uterm-073-m2-unreadable-choices-look", name: "\(appearance)-chooser")
 
     sheet.buttons["Cancel"].click()
     XCTAssertTrue(waitUntilGone(sheet, timeout: 10), "the chooser stayed after Cancel")

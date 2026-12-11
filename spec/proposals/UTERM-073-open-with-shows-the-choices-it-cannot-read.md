@@ -192,7 +192,7 @@ None.
   and placement are in the Decision Log
 - An applet that no longer declares the type looks the same to the chooser as a missing one. That case is proven
   through the opener's Open With path, where the router supplies the candidates
-- A whole value that is not a dictionary shows no Clear and no line, as M2 expects
+- A whole value that is not a dictionary shows no Clear and no per-type line, as M2 expects
 - The UI test seeds the unreadable value through a new debug-only launch seed that takes a property list. The existing
   seed holds strings only. See the Decision Log
 - Four checks already held before this milestone, and their tests pin them: routing ignores unreadable values, a save

@@ -8,8 +8,7 @@ public enum OpenWithSave: Sendable, Equatable {
 
   case saved
 
-  /// The user asked, and the store wrote nothing. The whole stored value is one this build cannot
-  /// read. It can become so after the chooser opened, when another process writes the value.
+  /// The user asked, and the store wrote nothing because the whole stored value is unreadable.
   case wroteNothing
 }
 

@@ -124,3 +124,32 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
 `make test-package-select PACKAGE_TESTS='A|B'` passes the `|` to the shell unquoted, and the run exits 127 after the
 build. Names separated by spaces work. It is a usage trap in the Makefile, outside this row. It is filed as
 `spec/bugs/20261211-test-package-select-breaks-on-a-pipe-in-its-names.md`.
+
+## Row review
+
+Commit: "Assert the Open With warning's own words, and route its captures to review".
+
+No correctness or security defect. The reviewer traced each state of the chooser against a value that changes
+between the alert and the answer. Neither Clear nor a save can write over a whole value this build cannot read, and
+no state has the alert say one thing while the outcome does another. The two lines and the status warning use the
+same words for the same things.
+
+- Fixed: the test of the "choice was not saved" warning built its expected text from the code under test. It now
+  holds the sentence itself.
+- Fixed: the four new UI tests said their captures were for a person to judge, and attached them outside the review
+  helper. They use `keepForReview` now, under the checks `uterm-073-m1-unused-choice-look` and
+  `uterm-073-m2-unreadable-choices-look`.
+- Fixed: M1's As built line, which M2 made wrong, and a reason repeated at four comment sites.
+- ADR check: no conflict. It raised the writers' rule, that the key always holds a dictionary, as a weak candidate
+  for an ADR-18 amendment. It is not recorded as a candidate: it applies ADR-18's Consequences to one defaults key.
+- Reviewer notes, not acted on: for a dynamic type with an unreadable whole value, the line says no choice can be
+  saved while it is there, though a dynamic type never saves. A Clear pressed after the whole value turned unreadable
+  writes nothing and posts no notice.
+
+Checks: `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`, and `OpenWithTests`,
+`RoutedOpenerTests`, `FileOpenCommandsTests` pass. The fixes change one test, comments, and UI test code, so the full
+package suite did not run again. UI classes: not run.
+
+## Left to the user for this row
+
+- Run `FileOpenUITests` once the apps the daemon guard names are reopened, and look at the four chooser captures.
