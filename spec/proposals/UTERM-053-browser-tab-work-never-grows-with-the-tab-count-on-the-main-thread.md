@@ -447,8 +447,9 @@ rows at 1,000, 10,000, and 50,000 tabs are in the Decision Log entry for 2026-12
 - A pooled item whose close button holds the keyboard stays bound while it leaves the wanted range, so scrolling never
   takes the keyboard. When its tab is gone, or another tab has taken its place, the bar gives the keyboard to the
   window and releases the item.
-- The accessibility element has no scroll-to-visible action. Swift 6 offers no override for it on the element. VoiceOver
-  scrolling stays as the bar's own focus scroll gives it.
+- The accessibility element offers the scroll-to-visible action since 2026-12-10, through the older protocol that names
+  actions by string. The bar also scrolls when the element takes accessibility focus. Whether VoiceOver uses either
+  route is left to the hand check `uterm-053-m1-many-tabs-voiceover`. See Decision Log.
 - Tab-set checks pass to UTERM-049: opening a 10,000-address set and timing a 32 MiB file. The held tabs' single splice
   has its own test.
 - The 200-open check replaces 1,000. A run of 1,000 opens passed the 120-second package-test limit in a debug build
@@ -610,6 +611,12 @@ rows at 1,000, 10,000, and 50,000 tabs are in the Decision Log entry for 2026-12
   the terminal. (work-queue, best guess)
 - 2026-12-08: ADR candidate for the user: a read-through list that follows its applet's store weakly, with value
   snapshots for readers that hold one, is a contract every applet's tab list now follows. Not written.
+- 2026-12-10: Correction of fact in M1's As built, after the user picked both scroll routes for the bug
+  `spec/bugs/20261210-tab-element-has-no-scroll-to-visible.md`. The line was "- The accessibility element has no
+  scroll-to-visible action. Swift 6 offers no override for it on the element. VoiceOver scrolling stays as the bar's
+  own focus scroll gives it." The claim about Swift 6 was wrong: the older `accessibilityActionNames` and
+  `accessibilityPerformAction(_:)` can be overridden. The element now meets the decision "The bar owns one
+  accessibility element per tab".
 
 ## References
 

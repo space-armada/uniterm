@@ -244,25 +244,32 @@ final class DebuggerTests: XCTestCase {
   /// that pauses the page again afterward. After the deadline the controller's debugging is off, a
   /// new breakpoint is refused, and the page keeps running over many ticks.
   func testTheDeadlineResumesThePageAndARecurringBreakpointCannotPauseItAgain() async throws {
+    let clock = ContinuousClock()
+    let began = clock.now
+
     let server = try await FixtureServer.start(handler: pages)
 
     defer { server.stop() }
 
     let fixture = await page(server)
-    let clock = ManualClock()
+    let manual = ManualClock()
     let heard = Heard()
-    let control = try await start(fixture, heard, clock: clock)
+    let control = try await start(fixture, heard, clock: manual)
+
+    let started = clock.now
 
     _ = try armed(control, server)
 
     await expectUntil({ !heard.pauses.isEmpty }, "\(heard.notices)")
 
-    clock.advance(by: .seconds(29))
+    let paused = clock.now
+
+    manual.advance(by: .seconds(29))
 
     XCTAssertTrue(control.isPaused)
     XCTAssertFalse(heard.notices.contains { if case .deadline = $0 { true } else { false } })
 
-    clock.advance(by: .seconds(2))
+    manual.advance(by: .seconds(2))
 
     let recovered = await until {
       heard.notices.contains(.recovered(reason: "deadline"))
@@ -271,6 +278,7 @@ final class DebuggerTests: XCTestCase {
     XCTAssertTrue(recovered, "\(heard.notices)")
     XCTAssertTrue(heard.notices.contains { if case .deadline = $0 { true } else { false } })
 
+    let resumed = clock.now
     let pauses = heard.pauses.count
 
     await expectRuns(fixture.webView, "the page stayed paused after the deadline")
@@ -283,12 +291,40 @@ final class DebuggerTests: XCTestCase {
       try control.setBreakpoint(url: "x", urlRegex: nil, line: 0, column: nil)
     ) { XCTAssertEqual($0 as? DebugError, .recovered) }
 
+    let settled = clock.now
+
+    // The page is running here, so this read cannot hang.
+    let countBefore = await count(in: fixture.webView)
+
     try control.enable()
 
     _ = try control.setBreakpoint(
       url: server.url("/app.js").absoluteString, urlRegex: nil, line: Self.tickLine, column: nil)
 
-    await expectUntil({ heard.pauses.count > pauses }, "debugging did not start again")
+    let armedAgain = clock.now
+    let again = await until { heard.pauses.count > pauses }
+
+    if !again {
+      // A page paused in the debugger may never answer, so the read gives up after three seconds.
+      let countAfter = await boundedCount(in: fixture.webView, seconds: 3)
+
+      func ms(_ from: ContinuousClock.Instant, _ to: ContinuousClock.Instant) -> Int {
+        let parts = (to - from).components
+
+        return Int(parts.seconds) * 1000 + Int(parts.attoseconds / 1_000_000_000_000_000)
+      }
+
+      XCTFail(
+        """
+        debugging did not start again: notices=\(heard.notices) \
+        pauses=\(heard.pauses.count) before=\(pauses) ends=\(heard.ends) \
+        isDebugging=\(control.isDebugging) breakpoints=\(control.breakpointCount) \
+        count before=\(countBefore) after=\(countAfter.map(String.init) ?? "no answer") \
+        stages ms: start=\(ms(began, started)) firstPause=\(ms(started, paused)) \
+        deadline=\(ms(paused, resumed)) runsAndSleep=\(ms(resumed, settled)) \
+        rearm=\(ms(settled, armedAgain)) lastWait=\(ms(armedAgain, clock.now))
+        """)
+    }
 
     await control.stop()
   }
@@ -674,6 +710,25 @@ extension DebuggerTests {
     let found = await until(20, condition)
 
     XCTAssertTrue(found, message())
+  }
+
+  fileprivate func boundedCount(in webView: WKWebView, seconds: Double) async -> Int? {
+    await withCheckedContinuation { continuation in
+      var answered = false
+
+      func finish(_ value: Int?) {
+        guard !answered else { return }
+
+        answered = true
+        continuation.resume(returning: value)
+      }
+
+      Task { finish(await count(in: webView)) }
+      Task {
+        try? await Task.sleep(for: .seconds(seconds))
+        finish(nil)
+      }
+    }
   }
 
   fileprivate func expectRuns(_ webView: WKWebView, _ message: String = "") async {

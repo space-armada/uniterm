@@ -96,27 +96,9 @@ enum ScrollbackReplay {
     return name
   }
 
-  /// The user's login shell, as libghostty picks it for a desktop launch: the passwd entry, then
-  /// `SHELL`.
-  static func loginShellPath() -> String {
-    if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell {
-      let path = String(cString: shell)
-      if !path.isEmpty { return path }
-    }
-
-    if let shell = ProcessInfo.processInfo.environment["SHELL"], !shell.isEmpty { return shell }
-
-    return "/bin/zsh"
-  }
-
-  /// The command libghostty runs, or nil when the path cannot be quoted safely. libghostty runs it
-  /// inside `bash -c "exec -l …"`, so the path must hold nothing that bash expands in quotes.
+  /// The command libghostty runs for a launcher, or nil when its path cannot be quoted safely.
   static func command(launcher: URL) -> String? {
-    let path = launcher.path
-
-    guard !path.contains(where: { "\"\\$`".contains($0) }) else { return nil }
-
-    return "\"\(path)\""
+    ShellPick.command(path: launcher.path)
   }
 
   /// Writes every launcher into `directory`, which is private to the user. Each write replaces the

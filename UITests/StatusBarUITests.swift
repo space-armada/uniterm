@@ -120,6 +120,90 @@ final class StatusBarUITests: UnitermUITestCase {
     XCTAssertFalse(window.groups["status-history"].exists)
   }
 
+  /// Catches a terminal title that passes for the host on the real bar, or a right-to-left title
+  /// that reorders the bar's line. A program sets each title and posts a note under it. A Hebrew
+  /// title keeps its label, wrapped in an isolate, with the colon and the note after it. A title
+  /// that draws `uniterm` at the label's left edge, and one spelled with Cyrillic look-alikes, both
+  /// show as `Terminal`. So does a title with a dash between its Hebrew letter and the name, which
+  /// still draws the name first. An Arabic title with a digit keeps its label. A screenshot of each
+  /// bar and of the history goes to the review, since only a picture shows
+  /// the order the line draws in.
+  ///
+  /// A title reaches the pane a moment after the program sets it, and nothing on screen says when.
+  /// So each script posts its note every two seconds until the test stops it, and the test waits
+  /// for the label it expects. A label that never comes fails the test.
+  func testARightToLeftTitleKeepsItsPlaceAndALookAlikeTitleShowsAsTheKind() throws {
+    let app = launchApp()
+    let window = app.windows["main-window"]
+    let message = window.staticTexts["status-message"]
+    let bar = window.groups["status-bar"]
+
+    _ = waitForTerminal(in: app)
+
+    // The titles as octal bytes, since the shell's printf reads no Unicode escape. The note starts
+    // with a word, since a terminal reads a note that starts with a digit as another command.
+    let cases: [(name: String, title: String, label: String)] = [
+      (
+        "hebrew-title", #"\327\251\327\234\327\225\327\235"#,
+        "\u{2068}\u{05E9}\u{05DC}\u{05D5}\u{05DD}\u{2069}"
+      ),
+      ("hebrew-then-name", #"\327\220 uniterm"#, "Terminal"),
+      ("cyrillic-look-alike", #"un\321\226t\320\265rm"#, "Terminal"),
+      ("hebrew-dash-name", #"\327\220 - uniterm"#, "Terminal"),
+      (
+        "arabic-with-digits", #"\330\264\331\204 5"#,
+        "\u{2068}\u{0634}\u{0644} 5\u{2069}"
+      ),
+    ]
+
+    for (index, item) in cases.enumerated() {
+      let script = scratch + "-title-\(index).sh"
+      let stop = scratch + "-title-\(index).stop"
+
+      addTeardownBlock {
+        for path in [script, stop] { try? FileManager.default.removeItem(atPath: path) }
+      }
+
+      try write(
+        """
+        printf '\\033]0;\(item.title)\\007'
+
+        attempts=0
+        while [ ! -e "\(stop)" ] && [ $attempts -lt 120 ]; do
+          attempts=$((attempts + 1))
+          printf '\\033]9;saved 5 files in case \(index)\\a'
+          sleep 2
+        done
+        """, to: script)
+
+      runInTerminal(script, in: app)
+
+      let expected = "\(item.label): saved 5 files in case \(index)"
+
+      var seen: [String] = []
+
+      XCTAssertTrue(
+        waitFor(message, timeout: 30) { value in
+          if seen.last != value { seen.append(value) }
+
+          return value.hasPrefix(expected)
+        },
+        "\(item.name): the bar showed \(seen.map { $0.unicodeScalars.map(\.value) })")
+
+      keepForReview(bar, check: "status-bar-title-directions", name: item.name)
+
+      // The next script's line waits in the terminal until this one ends.
+      try write("", to: stop)
+    }
+
+    bar.click()
+
+    let history = window.groups["status-history"]
+
+    XCTAssertTrue(history.appears(timeout: 5), "the history never opened")
+    keepForReview(history, check: "status-bar-title-directions", name: "history-rows")
+  }
+
   // MARK: Helpers
 
   /// A segment's icon is exposed as a generic element, so the query ignores the element type.

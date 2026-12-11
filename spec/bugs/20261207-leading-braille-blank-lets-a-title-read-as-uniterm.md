@@ -1,10 +1,12 @@
 # A leading braille blank lets a pane title read as uniterm on the status bar
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Estimate:** small for U+2800 and U+FFFC alone, medium with the same-class bypasses. Two non-trivial decisions:
 whether a leading right-to-left letter that reorders the bar line joins this fix and how, and whether Cyrillic
 look-alike letters join it and how. Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see
-"Sweep critique").
+"Sweep critique"). The 2026-12-10 triage agrees with the critic: needs-design for the two decisions. The U+2800 and
+U+FFFC part alone is small and trivial. That part landed on 2026-12-10. See "Partial fix". The two decisions keep the
+bug open.
 **Observed:** 2026-11-29, as a "Left open" item of UTERM-047 M1
 
 ## Observed
@@ -57,6 +59,67 @@ The first option is the complete fix. The second changes behavior beyond the bug
 Fix: in `StatusSource.readsAsHost`, append a space for U+2800 and U+FFFC, beside the whitespace branch. Update the doc comment to name the two scalars.
 
 Regression test: add `"\u{2800}uniterm"`, `"\u{2800}\u{2800}uniterm: x"`, `"uniterm\u{2800}x"`, and `"\u{FFFC}uniterm"` to `testReadsAsHostThroughBlankAndInvisibleCharacters`. The leading cases fail on the current code. Add `"my\u{2800}uniterm"` to the false list in `testReadsAsHost`, which keeps the blank acting as a separator.
+
+## Second triage, 2026-12-10
+
+The bug still reproduces by trace. `readsAsHost` in `StatusMessage.swift` lines 76 to 111 is unchanged since the first triage. U+2800 and U+FFFC still fall through to the `default` branch and stay in the drawn text. No test or spec change since 2026-12-07 settles the critique's two open questions. No proposal Decision Log or ADR names them. A search of `spec/` finds no mention of the check outside this bug, UTERM-047's report, and UTERM-042, which is unrelated.
+
+The core fix is trivial and has a regression test. Drop U+FFFC, since it has no advance. Space U+2800, since it has one. The leading cases fail today.
+
+The fix is still `needs-design`. Two decisions stay open, and each has a concrete reason from the critique that holds in the code:
+
+- A leading right-to-left letter reorders the bar line. The check compares logical order. Options differ in observable behavior, so picking one is a judgment call.
+- Cyrillic look-alike letters pass. NFKD does not fold confusables. The options are a small map, a vendored table, or leaving it out.
+
+Neither fix has a regression test that fails today without first choosing the behavior. The caller should split the U+2800 and U+FFFC fix from these two if the user wants it landed alone.
+
+## Partial fix, 2026-12-10
+
+The braille blank and the object replacement character no longer get a title past the check. `readsAsHost` spaces
+U+2800 and drops U+FFFC, as the critique asked. All three callers go through it, so a script source's name and the
+history label are covered too. `StatusCenterTests/testReadsAsHostThroughSymbolsThatDrawNoInk` failed on the old code
+in five cases and passes now. The repro above now labels the pane `Terminal` or `Pane N` by the check. It was not run
+in the app.
+
+Still open, and each needs the user:
+
+- A leading right-to-left letter that reorders the bar line.
+- Cyrillic look-alike letters.
+
+## Fixed, 2026-12-10
+
+The user settled the two open decisions: follow the Unicode standard for a right-to-left title, and add a look-alike
+map by best practice.
+
+- Right-to-left titles. A label with a right-to-left letter is wrapped in a first-strong isolate, U+2068 to U+2069,
+  as UAX #9 gives for text of unknown direction. The bar's line and each history row take the interface's direction,
+  not the first letter's. So a Hebrew or Arabic title keeps its label, reads in its own direction, and leaves the
+  colon and the text in place. The check reads such a title in the order it draws. So `א uniterm` shows as the
+  pane's kind.
+- Look-alikes. The check compares skeletons, as UTS #39 does. `HostLookAlikes.swift` holds the part of Unicode's
+  confusables table, version 18.0.0, that can bear on the word: 474 characters. `scripts/make-host-look-alikes.py`
+  writes it from `confusables.txt`. `rn` for `m`, a capital `I` drawn as `l`, and the Cyrillic and Greek letters are
+  all covered. Either case reads as the name, as before.
+- Tests. `StatusCenterTests/testReadsAsHostThroughLookAlikeLetters` and
+  `testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst` failed before the fix, eight cases in all.
+  `StatusBarContentTests/testARightToLeftTitleIsIsolatedInTheBarAndTheHistory` pins the isolate.
+  `StatusBarUITests/testARightToLeftTitleKeepsItsPlaceAndALookAlikeTitleShowsAsTheKind` sets the three titles from a
+  real terminal and keeps a screenshot of each bar for review.
+
+A review of the first cut found a way past it. `א - uniterm` still drew the name first, since punctuation or a digit
+before the last left-to-right run draws to that run's right. The first cut compared whatever followed the last
+right-to-left letter, so the dash hid the name. It also took a title's direction from letters only, and Hebrew
+punctuation sets it too. The check now asks Core Text for the order an isolated label draws in, and compares that.
+Core Text lays out the bar's text as well. `testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst` holds those
+cases, with expected values worked through UAX #9 by hand. Seven of its cases failed on the first cut.
+
+Seen on screen, in the UI test's kept screenshots: a Hebrew title and an Arabic title with a digit each keep their
+label, with the colon and the note after it, on the bar and in a history row. The three titles that draw the name
+first show as `Terminal`.
+
+Limits. The right-to-left ranges are the default ones of UAX #9. They only decide whether Core Text is asked, and
+which labels get an isolate. The screenshots show no raw title that draws the name first, since the check replaces
+each one. Nobody who reads a right-to-left script has reviewed the screenshots.
 
 ## Sweep critique
 

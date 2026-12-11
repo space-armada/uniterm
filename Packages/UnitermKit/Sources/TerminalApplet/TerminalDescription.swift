@@ -157,14 +157,29 @@ public struct TerminalDescription: Codable, Equatable, Sendable {
 }
 
 /// What a terminal's restore step hands its build: the decoded description and the closed tabs an
-/// undo reopen carries. It holds nothing the build still decodes. The step does no filesystem
-/// check, since the session start owns the directory check.
+/// undo reopen carries. It holds nothing the build still decodes. The one filesystem access is the
+/// read of each shell tab's saved scrollback, which leaves the file in place. The session start
+/// owns the directory check.
 public struct TerminalRestoreValue: Sendable {
   let description: TerminalDescription
   let closedTabs: [TerminalDescription.ClosedTab]
 
-  public init(_ description: AppletDescription) throws {
-    self.description = try TerminalDescription.decode(description)
+  /// The saved text of each tab, in tab order. Nil for a tab with none, and for every tab of a
+  /// program description, whose files the build deletes unread.
+  let scrollback: [String?]
+
+  public init(_ description: AppletDescription, scrollbackStore: ScrollbackStore? = nil) throws {
+    let decoded = try TerminalDescription.decode(description)
+
+    self.description = decoded
     closedTabs = TerminalDescription.closedTabs(in: description)
+
+    scrollback = decoded.tabs.map { tab in
+      guard decoded.mode == .shell,
+        let id = tab.scrollback, let scrollbackStore
+      else { return nil }
+
+      return scrollbackStore.peek(id)
+    }
   }
 }

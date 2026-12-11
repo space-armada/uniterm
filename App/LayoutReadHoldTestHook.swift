@@ -29,7 +29,22 @@
       FileManager.default.createFile(atPath: path + ".quit-\(quitsNoted)", contents: Data())
     }
 
+    /// Writes `<release file>.dropped-N` for the Nth quit that was dropped because one already
+    /// waited. A UI test that sends a second quit waits for the file, so it knows the app handled
+    /// that quit and did not merely outlive the check.
+    @MainActor
+    static func noteDroppedQuit(environment: [String: String]) {
+      guard let path = environment["UNITERM_TEST_HOLD_LAYOUT_READ"], path.hasPrefix("/") else {
+        return
+      }
+
+      quitsDropped += 1
+
+      FileManager.default.createFile(atPath: path + ".dropped-\(quitsDropped)", contents: Data())
+    }
+
     @MainActor private static var quitsNoted = 0
+    @MainActor private static var quitsDropped = 0
 
     private static func waitForFile(at path: String) {
       let folder = (path as NSString).deletingLastPathComponent

@@ -1,7 +1,17 @@
 # The scripting doc says a PDF page shows only from the file's own folder, and one above it shows too
 
-**Status:** open
+**Status:** fixed 2026-12-10
+**Fixed:** 2026-12-10. The paragraph in `docs/scripting.md` now says the PDF may lie anywhere on the file's volume, and
+that one above the file's folder shows. No test could fail first. The existing
+`MarkdownAppletTests/testAUserOpenedFileShowsPDFPagesAndSentMarkdownShowsNone` pins the behavior the doc now states.
+The volume rule is still a run's best guess of 2026-12-08. See "Fix".
 **Found:** 2026-12-10, while writing hand-check guides
+**Estimate:** small; no open design decisions. The fix is one doc paragraph, `docs/scripting.md:910-912`. The contract
+names the answer: UTERM-029 (status implemented) says at lines 148-150 that a PDF in a document the user opened
+follows the volume rule, "so one above the document's folder on the same volume shows". Its As built (lines 395-396)
+and the passing test agree. Rewording the doc restores that contract. No package test can fail before a doc-only fix.
+The 2026-12-08 Decision Log entry calls the rule a run's best guess. Reversing it is a separate decision, and would
+change code, test, proposal, and doc.
 
 ## Observed
 

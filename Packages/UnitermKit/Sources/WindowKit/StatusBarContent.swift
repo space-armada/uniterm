@@ -149,13 +149,15 @@ enum StatusBarContent {
 
     switch source {
     case .pane(let id, let name):
-      return StatusSource.readsAsHost(name) ? "Pane \(id)" : name
+      return StatusSource.readsAsHost(name) ? "Pane \(id)" : StatusText.isolated(name)
 
     case .applet(let id, let name):
-      return "\(name) (applet \(id))"
+      return "\(StatusText.isolated(name)) (applet \(id))"
 
     case .script(let id, let name, _):
-      return StatusSource.readsAsHost(name) ? "\(name) (source \(id))" : name
+      let shown = StatusText.isolated(name)
+
+      return StatusSource.readsAsHost(name) ? "\(shown) (source \(id))" : shown
 
     case .uniterm:
       return "uniterm"

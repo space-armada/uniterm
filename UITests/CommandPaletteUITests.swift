@@ -323,9 +323,17 @@ final class CommandPaletteUITests: UnitermUITestCase {
         matching: NSPredicate(format: "label == %@ AND value BEGINSWITH %@", title, kind))
   }
 
-  /// Opens a tab and waits for its shell to show a prompt.
-  private func openTab(in app: XCUIApplication) {
+  /// Opens the tab that lands at `index` and waits for its shell to show a prompt.
+  ///
+  /// Every terminal view carries the same identifier, and the first tab's prompt is on screen until
+  /// the new tab takes over. So the wait for the new tab to read selected comes first. From then on
+  /// the terminal query can match only the new tab's view.
+  private func openTab(_ index: Int, in app: XCUIApplication) {
     app.typeKey("t", modifierFlags: .command)
+
+    XCTAssertTrue(
+      waitFor(tab(index, in: app), timeout: 15) { $0 == "selected" },
+      "the new tab was never selected")
 
     let terminal = mainWindow(in: app).textViews["terminal"]
     XCTAssertTrue(terminal.appears(timeout: 15))
@@ -342,7 +350,7 @@ final class CommandPaletteUITests: UnitermUITestCase {
     _ = waitForTerminal(in: app)
 
     app.typeText("printf \"\\033]0;zzq-title\\007\"; sleep 600\n")
-    openTab(in: app)
+    openTab(1, in: app)
     XCTAssertTrue(tab(1, in: app).appears(timeout: 10))
 
     showPalette(in: app)
@@ -373,7 +381,7 @@ final class CommandPaletteUITests: UnitermUITestCase {
     _ = waitForTerminal(in: app)
 
     app.typeText("printf \"\\033]0;New\\342\\200\\256 Window\\007\"; sleep 600\n")
-    openTab(in: app)
+    openTab(1, in: app)
 
     showPalette(in: app)
     app.typeText("new w")
@@ -393,7 +401,7 @@ final class CommandPaletteUITests: UnitermUITestCase {
     let app = launchApp()
     _ = waitForTerminal(in: app)
 
-    openTab(in: app)
+    openTab(1, in: app)
     app.typeText("printf \"\\033]0;yyq-title\\007\"; sleep 8; exit\n")
     app.typeKey("1", modifierFlags: .command)
     XCTAssertTrue(waitFor(tab(0, in: app), timeout: 10) { $0 == "selected" })
@@ -425,8 +433,8 @@ final class CommandPaletteUITests: UnitermUITestCase {
     app.typeText("echo \"FIRST:$((6*7)):\"\n")
     XCTAssertTrue(waitFor(terminal, timeout: 20) { $0.contains("FIRST:42:") })
 
-    openTab(in: app)
-    openTab(in: app)
+    openTab(1, in: app)
+    openTab(2, in: app)
     app.typeKey("2", modifierFlags: .command)
     XCTAssertTrue(waitFor(tab(1, in: app), timeout: 10) { $0 == "selected" })
 

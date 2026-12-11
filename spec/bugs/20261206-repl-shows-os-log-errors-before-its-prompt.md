@@ -1,6 +1,6 @@
 # A REPL pane shows macOS log errors before its first prompt
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Estimate:** small to medium; one non-trivial decision: where uniterm unsets `OS_ACTIVITY_DT_MODE`, in the app's
 startup scrub for every pane, or in the REPL helper alone, or nowhere. The test-side fix triage chose cannot work.
 The 2026-12-07 sweep's critic disputed the triage (see "Sweep critique").
@@ -74,3 +74,33 @@ A design critic checked the triage estimate on 2026-12-07 and disputed it.
 - Not verified: that XCTest sets the variable. The scheme sets no environment, and nothing in the repo sets it.
 - Checks to run first: whether the package test process holds the variable, whether an in-process `unsetenv` stops
   the mirroring, and whether the scrub changes the app's own console logging under Xcode.
+
+## Triage 2026-12-10
+
+Second triage. The estimate holds. The bug is real and needs a design decision.
+
+- A search of `Packages/`, `App/`, `Helpers/`, `UITests/`, `spec/adr/`, and `spec/proposals/` finds no use of `OS_ACTIVITY_DT_MODE`.
+- No proposal Decision Log or ADR settles the scrub question since the 2026-12-07 critique.
+- UTERM-074 is accepted. It says the terminal engine leaves the app's own environment alone. That bears on option A.
+- The decision stays open: scrub for every pane, scrub in the REPL helper alone, or accept the lines in test screenshots.
+- A regression test needs the helper's spawn environment as its seam. Only option A or B has one.
+
+## Decision, 2026-12-10
+
+The user picked the scrub for every pane on 2026-12-10: add `OS_ACTIVITY_DT_MODE` to the variables that describe
+whoever started uniterm. One check comes first. The scrub must not silence the app's own log lines in Xcode or a
+`make run` terminal. If it does, the question returns to the user.
+
+## Fixed, 2026-12-10
+
+`OS_ACTIVITY_DT_MODE` joined the variables uniterm unsets at startup, so no pane's program inherits it.
+
+The check that came first passed. A probe set the variable, logged, unset it, and logged again. Both lines reached
+stderr, so the system reads the variable when the process starts, and uniterm's own log lines still reach a debugger
+or a `make run` terminal. A child started after the unset did not hold the variable.
+
+`InheritedEnvironmentTests/testListedVariablesAreRemovedAndOthersStay` holds the name and failed before the fix.
+`ReplUITests` now asserts that a REPL pane never shows `logging-persist`. With the fix set aside,
+`testASuspendedReplForReview` failed at that assertion. With the fix it passes.
+
+Not checked: the app's console lines under Xcode itself. The probe stands in for that.

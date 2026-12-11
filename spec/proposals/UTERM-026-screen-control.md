@@ -458,6 +458,10 @@ Amended 2026-12-01; see Decision Log.
   the script's review, so the main window takes the keyboard back when it becomes key. In the other the main window is
   key and a text viewer holds the keyboard, and the zoomed terminal takes it.
 - The hand checks are playback continuity and keyboard focus after answering a real sheet. M5 holds them.
+- A UI test added on 2026-12-06 makes the sheet check.
+  `PaneTreeUITests/testAControllerZoomThatLandsUnderASheetGivesTheZoomedPaneTheKeyboard` raises a real close-question
+  sheet, lands the zoom under it, answers it, and types into the zoomed pane. It cannot prove the order of the sheet's
+  end and the close. M5 retired its hand check for this on 2026-12-10.
 
 ### M2: Presenter view
 
@@ -625,6 +629,11 @@ Amended 2026-12-02; see Decision Log.
   variable and its pane number, that the first window keeps its other pane, and that `exit` closes the new window. They
   drive a terminal pane, so the rendered Markdown viewer stays the user's check above. M3 proved it only at the view
   level. M5 holds that check.
+- A UI test added on 2026-12-06 makes most of that check.
+  `WindowsUITests/testPopOutPaneKeepsARenderedMarkdownPageItsScrollAndItsKeyboard` pops a rendered Markdown page out
+  through the View menu. It checks the page, a heading's offset, the focus mark, and a Space key. It cannot prove that
+  the page's process was kept, since a reload that restored the same position reads the same. M5 retired the
+  hand check for this on 2026-12-10.
 
 ### M5: Hands-on checks
 
@@ -661,6 +670,10 @@ tests cannot show them.
   display. The user then retired the check. `WindowScriptingTests` proves that three displays choose no audience
   display, and `PresenterExampleTests` proves the example then says why. Only the display list macOS reports on real
   hardware stays untested.
+- On 2026-12-10 two checks were retired as hand checks, since UI tests added on 2026-12-06 make them. The sheet check
+  is `PaneTreeUITests/testAControllerZoomThatLandsUnderASheetGivesTheZoomedPaneTheKeyboard`. The Markdown pop-out
+  check, here and in M4, is `WindowsUITests/testPopOutPaneKeepsARenderedMarkdownPageItsScrollAndItsKeyboard`. Each
+  test's limit is in M1's and M4's As built. A person at the keyboard could not see what either test leaves unproved.
 
 ## Decision Log
 
@@ -979,6 +992,10 @@ tests cannot show them.
   control mode. The group's owner is released when the owner's authority ends, as with Revoke or the connection closing.
   The other reading refuses the unzoom after a disconnect. That leaves the audience a hidden pane that only the user's
   Zoom Pane can end, with no rule in the proposal that asks for it.
+- 2026-12-10: M1's and M4's As built now name two UI tests added on 2026-12-06, each with its stated limit. They make
+  the sheet check and most of the Markdown pop-out check that M5 holds as hand checks. The M4 and M5 bullets are
+  unchanged. M5's As built retires the two hand checks, since the project sends a check a test can make to a test.
+  See `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
 
 ## References
 

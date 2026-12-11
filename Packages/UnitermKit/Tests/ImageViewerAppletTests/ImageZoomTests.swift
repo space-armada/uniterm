@@ -1048,4 +1048,81 @@ final class ImageZoomTests: XCTestCase {
     XCTAssertTrue(finer, "\(String(describing: applet.tileLevel))")
     XCTAssertTrue(applet.tiles.entries.keys.allSatisfy { $0.level == 750 })
   }
+
+  /// A pane zoomed to the ceiling at a backing scale of 1.
+  private func zoomedToCeiling(_ applet: ImageTab) async throws {
+    try applet.replaceSource(with: try writeLarge(), startDirectory: folder.path)
+
+    let shown = await Harness.eventually { applet.phase == .showing && applet.shot != nil }
+    XCTAssertTrue(shown)
+
+    for _ in 0..<20 { applet.zoomIn() }
+
+    XCTAssertEqual(applet.content.viewport?.scale, 32, "32 device pixels at a backing scale of 1")
+  }
+
+  /// Catches an image left past the ceiling by a move to a sharper display. At a backing scale of 2
+  /// the ceiling is 16, so the move brings the scale down to it. Zoom In then changes nothing, where
+  /// it used to halve the magnification.
+  func testAMoveToASharperDisplayBringsTheZoomDownToItsCeiling() async throws {
+    let (applet, _) = panes.make()
+    var scale: CGFloat = 1
+
+    applet.content.backingScaleSource = { scale }
+    try await zoomedToCeiling(applet)
+
+    scale = 2
+    applet.content.viewDidChangeBackingProperties()
+
+    let clamped = try XCTUnwrap(applet.content.viewport?.scale)
+    XCTAssertLessThanOrEqual(clamped, 16)
+    XCTAssertEqual(clamped, 16, accuracy: 1e-9)
+
+    applet.zoomIn()
+    XCTAssertEqual(applet.content.viewport?.scale, clamped, "Zoom In at the ceiling does nothing")
+  }
+
+  /// Catches a tab that was off screen during a display move and keeps its old scale on return.
+  /// AppKit may not report the move to a view out of the window, so the view clamps when it rejoins.
+  func testATabHiddenDuringADisplayMoveIsClampedWhenItReturns() async throws {
+    let (applet, _) = panes.make()
+    var scale: CGFloat = 1
+
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+
+    window.isReleasedWhenClosed = false
+    window.contentView = applet.content
+    defer { window.contentView = NSView() }
+
+    applet.content.backingScaleSource = { scale }
+    try await zoomedToCeiling(applet)
+
+    applet.leaveScreen()
+    scale = 2
+    XCTAssertEqual(applet.content.viewport?.scale, 32, "nothing told the hidden view of the move")
+
+    applet.returnToScreen()
+    applet.content.viewDidMoveToWindow()
+
+    XCTAssertEqual(try XCTUnwrap(applet.content.viewport?.scale), 16, accuracy: 1e-9)
+  }
+
+  /// Catches a refused zoom that puts back a viewport saved before a display move. The saved scale
+  /// of 32 is past the ceiling of 16 at a backing scale of 2, so the restore brings it down.
+  func testRestoringAViewportFromBeforeADisplayMoveHonorsTheNewCeiling() async throws {
+    let (applet, _) = panes.make()
+    var scale: CGFloat = 1
+
+    applet.content.backingScaleSource = { scale }
+    try await zoomedToCeiling(applet)
+
+    let saved = try XCTUnwrap(applet.content.viewport)
+
+    scale = 2
+    applet.content.restore(saved)
+
+    XCTAssertEqual(try XCTUnwrap(applet.content.viewport?.scale), 16, accuracy: 1e-9)
+  }
 }

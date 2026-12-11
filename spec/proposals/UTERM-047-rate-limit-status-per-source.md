@@ -513,8 +513,10 @@ Left open:
   a second for each terminal. M2's budget limits what takes a turn.
 - Two tabs in one pane are pinned by the key and the issued number, not by two live shells in one pane, since one test
   process is one session root.
-- A character that draws blank but is neither whitespace nor default-ignorable, such as the braille blank, still
-  passes the host check. No Unicode property names it.
+- A character that draws blank but is neither whitespace nor default-ignorable, such as the braille blank, passed the
+  host check until 2026-12-10. The check now spaces the braille blank and drops the object replacement character,
+  the two that glyph ink measuring found. Since that day it also compares look-alike letters by Unicode's confusables
+  table, and reads a right-to-left title from the edge it draws at. See Decision Log.
 - One terminal test, which scrubs the process environment, crashes the test process when the run's environment holds
   any variable the scrub removes, for example one that `make` sets. libghostty has already captured the environment
   block by then, and the scrub shifts its entries in place, so a read of the block dereferences a null pointer. The
@@ -859,6 +861,12 @@ Left to the user, or open:
   count "in a count-only message once the bound eases, and when the terminal closes". libghostty drops a message for a
   surface no longer in its list (`src/App.zig:520-531` at the pinned commit), so a message at close never arrives. The
   close count is now taken with a call before the surface leaves the list.
+- 2026-12-10: Correction of fact in M1's As built, after the host check was widened for a bug. The line was "A
+  character that draws blank but is neither whitespace nor default-ignorable, such as the braille blank, still passes
+  the host check. No Unicode property names it." The braille blank and the object replacement character no longer
+  pass. The user also settled two more gaps the bug named: a right-to-left title follows the Unicode standard, with
+  the label in a first-strong isolate, and look-alike letters are compared through a map from Unicode's confusables
+  table. See `spec/bugs/20261207-leading-braille-blank-lets-a-title-read-as-uniterm.md`.
 
 ## References
 

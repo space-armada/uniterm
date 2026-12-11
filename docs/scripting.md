@@ -907,9 +907,9 @@ run holds, and shows it in a tab the program owns. The data viewer takes no `ope
   when the pane resizes or the window moves to a display of another scale. A page draws at most 8192 pixels on a side
   and 16 million in all. At most 2 pages draw at a time across the slide on show and the one being prepared, and the
   rest wait. A draw ends with its slide: a step, a reload, a new slide, or closing the pane ends its helper.
-- A Markdown file the user opens shows a PDF page the same way when the PDF lies in the file's own folder. It follows
-  the same rule as any image beside the document, which keeps to the file's volume. Markdown sent with no
-  `base-folder` has no folder, so its page references show alt text.
+- A Markdown file the user opens shows a PDF page the same way. The PDF may lie anywhere the document's images may,
+  which is anywhere on the file's volume. So a PDF above the file's folder shows. Markdown sent with no `base-folder`
+  has no folder, so its page references show alt text.
 - The grant lasts as long as the run. Once the run ends, or the user revokes it, a slide that renders again reads no
   image. That covers Reload after the page's process ends, and a slide an undo reopens.
 - An image loads when the slide shows, even below the fold. A slide that grows when an image arrives shrinks to fit
@@ -939,8 +939,9 @@ beside its terminal. The app does not bundle it. Run it with
 - Go to Slide from the palette shows an index of slide numbers and titles, twelve to a page. A title is the slide's first
   heading, and a slide with none lists by number. Up and Down move the highlight, the page keys turn the page, Return
   jumps to the highlighted slide, and Escape closes the index. With a notes window open, the index and the typed number
-  show there. Without one, the index shows in the slide pane. On a layout whose digits need Shift, such as AZERTY, typed
-  numbers do not reach the presenter, and the index is the way to jump.
+  show there. Without one, the index shows in the slide pane. On a layout whose digit row needs Shift, such as AZERTY,
+  numbers typed on the digit row do not reach the presenter. Digits on a numeric keypad need no Shift and do reach it.
+  Without a keypad, the index is the way to jump.
 - Zoom Slide, bound to Z, makes the slide pane fill its window, and the same command ends the zoom. A zoom the user or
   another program started is the user's to end with Zoom Pane.
 - With exactly two separate displays, the presenter moves its own window to the audience display with `place-window`.

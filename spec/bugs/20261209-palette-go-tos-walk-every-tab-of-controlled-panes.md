@@ -1,8 +1,10 @@
 # Showing the palette on a controller's tab walks every tab of each pane the controller can act on
 
 **Status:** open
-**Estimate:** medium; one design decision, where the go-to links read their tabs from when the index holds them in no
-single window.
+**Estimate:** large; two non-trivial decisions. One is who owns an index that spans windows. The other is how an
+authority-marker change reaches it. UTERM-058 (implemented) already declares the walk under ADR Deviations and bounds
+it. The walk is cached in `paletteGoToLinks` and rebuilt only on show, on a controller or tree event, and on a report
+from the target pane.
 **Found:** 2026-12-09, in the work for UTERM-058 M3
 
 ## Observed

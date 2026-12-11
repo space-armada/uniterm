@@ -377,6 +377,7 @@ it, so it is not written yet. Every applet implements:
 - `detach`, `reattach`, and `close`. uniterm sends these lifecycle events, and each applet owns its response, per
   ADR-05. On detach an applet pauses audio, video, and alerts at once. uniterm keeps no closed applet alive. An applet
   that keeps work going after close owns its bound and a visible indicator.
+  Changed by the user on 2026-11-27; see Decision Log.
 - `isRunningSomething` and `runningLabels`. Closing a pane, a window, or the app asks first when an affected pane is
   running something, and the dialog names it.
 - `describe()`, an inert description with a type and a per-type version. Undo and layout restore both rebuild the
@@ -388,7 +389,7 @@ it, so it is not written yet. Every applet implements:
 For the browser: a description likely holds each tab's URL. Restoring it loads pages, and a page can run scripts.
 Decide whether that counts as running a program under ADR-03, or whether restore shows the URL and loads it only on
 request. Also decide what counts as running something, such as a download or a form with unsent input. On detach the
-browser pauses media, per ADR-05.
+browser pauses media, per ADR-05. Changed by the user on 2026-11-27; see Decision Log.
 
 Decision: the browser needs no change to the applet's lifecycle, description, or restore. Its remote commands add three
 things to the shared command contract, in the last bullet below. Amended 2026-11-20; see Decision Log. The host gains
@@ -408,6 +409,7 @@ default. Restore is settled in "What restore loads". Superseded in part by UTERM
   its tab. From a page's second dialog in one load, the overlay offers "Don't show more from this page". Choosing it
   answers the dialog as Cancel would, and every later dialog from that page is dismissed until its next load, with one
   warning. There is no count limit, and at most 16 dialogs wait. Amended 2026-11-06; see Decision Log.
+  Changed by the user on 2026-11-27; see Decision Log.
 - Running something: see "Unsent input" and "Downloads". `runningLabels` names each such tab by title, and a download
   by file name.
 - A remote command carries three things it did not before. A command's schema may name the power its caller must hold,
@@ -952,6 +954,7 @@ None.
   focused field raises a trusted event and does mark the tab. Amended 2026-11-06; see Decision Log.
 - Detach suspends media and holds alerts until reattach. Reattach does not resume media. Closing a detached pane
   answers every held alert
+  Changed by the user on 2026-11-27; see Decision Log.
 
 **As built:**
 
@@ -983,9 +986,9 @@ None.
   title. The item keeps WebKit's own action, which asks for a window, so Open Link in New Tab is the same path as a
   `target=_blank` link and crosses the same gates. Each rewritten item first tells the web view the user chose it, through a
   forwarder, so the tab it opens is the user's. A menu click on a link to another app is refused with a warning, as a
-  script's is. Download Image in the menu is WebKit's own and may not reach the download
-  delegate, since that route has no public hook. It is unproven. Download Linked File is the browser's own: it reads the
-  link under the click and starts the download through the same adoption as a navigation download.
+  script's is. Download Linked File is the browser's own: it reads the link under the click and starts the download
+  through the same adoption as a navigation download. Download Image is the browser's own in the same way since
+  2026-12-10, and reads the image under the click. Changed by the user on 2026-12-10; see Decision Log.
 - Downloads. A navigation WebKit marks as a download proceeds for any scheme except `javascript:` and `file:`, by
   `SchemePolicy.decideDownload`. A response the browser cannot show, or an attachment, downloads too, in a frame as well. M1's interim
   warnings are gone. The pane holds each `WKDownload` in `BrowserDownloads`, not the tab, and the status segment, the
@@ -1100,7 +1103,8 @@ None.
 - Not built, and still out of scope: file upload pickers and HTTP authentication dialogs. An upload input does nothing, and a
   basic-auth page shows its 401.
 - Left to the user. A real sign-in against a real provider. How the download segment looks and reads in the status bar, and
-  the Download Linked File item. Sound that stops on detach and stays stopped. The UI test for the Browser menu's Reveal item is
+  the Download Linked File item. Sound that stops on detach and stays stopped. Changed by the user on 2026-11-27; see
+  Decision Log. The UI test for the Browser menu's Reveal item is
   built and not run, and no UI test reaches the context menu.
 - On 2026-11-28 the blocked load-time pop-up became `BrowserPopupTests/testAWindowOpenAtLoadWithNoGestureOpensNothing`.
   Download Linked File became a UI test, which found that it saved nothing: filed as
@@ -1762,12 +1766,28 @@ Starts after UTERM-004 M6.
   app is refused and never asks. A scheme no app handles is refused by the window with one warning, and the pane marks a typed address
   invalid. The browser also gains an entry point that opens a link as a new tab, and a Cmd-click that WebKit delivers as
   a navigation opens a tab in the same pane.
+- 2026-11-27: Changed by the user: detach and reattach are retired. ADR-05's amendment of 2026-11-27 removed the two
+  events from P1 and struck P3, since no applet leaves the screen and stays alive. The host never sent either event.
+  The browser no longer pauses media or holds loads and dialogs for a detached pane, by
+  `spec/bugs/20261126-host-never-sends-detach-or-reattach.md`. The text on detach in "Applet contract", in the open
+  question on restore, in the lifecycle decision and its rationale, in M6's checks, and in M6's As built describes
+  what was built before that and no longer holds. It is not edited. The check left to the user, "Sound that stops on
+  detach and stays stopped", is retired with the events: nothing detaches a pane, so nobody can run it. This entry was
+  written on 2026-12-10, when the missing marker was found.
 - 2026-11-29: Changed by the user: Download Linked File is the browser's own, not a private WebKit selector. WebKit's item
   starts a download that no navigation hook sees, so it saved nothing. The browser now reads the link under the click
   with a script in a client world, and starts the download through `WKWebView.startDownload(using:)`. The choice is the
   user's own act, so the free limit for a page's downloads does not apply. A link in a frame of another origin is not
   found, and the browser says so in a status message. The download sends no `Referer`. Download Image has the same flaw
   and is not changed.
+- 2026-12-10: Changed by the user: Download Image is the browser's own, as Download Linked File is. A UI test showed
+  that WebKit's item fetched the image again and saved it nowhere. Asked which fix to build, the user chose "Work like
+  Linked File". The browser reads the image under the click with the same script, which answers with the source an
+  `img` shows, and starts the download through `WKWebView.startDownload(using:)`. The linked file's limits carry over:
+  an image in a frame of another origin is not found, and the download sends no `Referer`. An image with a `blob:` or
+  `data:` address was not tried. M6's As built said "Download Image in the menu is WebKit's own and may not reach the
+  download delegate, since that route has no public hook. It is unproven." See
+  `spec/bugs/20261210-download-image-saves-nothing.md`.
 - 2026-12-06: Superseded in part by UTERM-039. A grant no longer holds at most 16 open tabs in a pane, and the 17th
   open is no longer refused as busy. M8's note "A grant may hold at most 16 open tabs in a pane, and the 17th open is
   refused as busy before any effect" and the 2026-11-20 entry "A grant holds at most 16 open tabs in a pane" no longer

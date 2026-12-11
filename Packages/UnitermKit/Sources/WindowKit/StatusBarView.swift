@@ -303,6 +303,11 @@ private final class SegmentView: NSStackView {
     label.lineBreakMode = .byTruncatingTail
     label.maximumNumberOfLines = 1
 
+    // The line follows the interface's direction, never the first letter of a title. A title sets
+    // only its own direction, inside its isolate.
+    label.baseWritingDirection =
+      label.userInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+
     addArrangedSubview(icon)
     addArrangedSubview(label)
 

@@ -168,7 +168,9 @@ struct BrowserFixtureServer {
         local $/;
         my $body = <$fh>;
         close $fh;
-        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8' : $html;
+        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8'
+          : $name =~ /\.svg$/ ? 'Content-Type: image/svg+xml'
+          : $html;
         return respond($client, '200 OK', [$type], $body);
       }
 

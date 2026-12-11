@@ -2,6 +2,7 @@
 
 **Status:** open
 **Validation:** traced in code on 2026-12-07. Not run in the app or a test.
+**Estimate:** medium; needs design. Four decisions are non-trivial and are named in "Triage notes".
 **Observed:** 2026-12-07, by the design critic of a bug sweep, while checking the page fullscreen bug
 
 ## Observed
@@ -44,6 +45,36 @@ Not run. The traced path:
   `createWebViewWith`
 - `Packages/UnitermKit/Sources/BrowserApplet/BrowserApplet.swift`, the pop-up path and `admitsScriptTab`
 - `Packages/UnitermKit/Sources/BrowserApplet/BrowserApplet+Input.swift`, `focus(_:for:)`
+
+## Triage notes
+
+Traced again on 2026-12-10. Nothing was run. The code matches the Cause section.
+
+- `BrowserApplet.tab(_:openWindowWith:for:byUser:)` (`BrowserApplet.swift:1364-1421`) skips `admitsScriptTab` when
+  `byUser` is true. It never calls the host's gate.
+- `click` (`BrowserApplet+Input.swift:22-36`) spends only a Keyboard turn, and only when the keyboard moves.
+- `BrowserInputTests.testASynthesizedClickLetsThePageOpenAPopUp` (line 862) pins that a synthesized click lets the page
+  open a pop-up. `docs/scripting.md:1150` says a click counts as the user's click for the browser's own gates. Neither
+  contract says the pop-up is free of budget. The fix keeps both.
+- The pop-up arrives from a WebKit callback, after the command has replied. It holds no `command.budget`. A fix must
+  carry the controller's source key from the click to that callback.
+
+Decisions that are not trivial:
+
+1. Which kind the pop-up spends. UTERM-075 says one command spends one kind, the kind of its main effect. The click
+   already spends Keyboard. The pop-up could spend Opening, Selection when it opens selected, or nothing, as the page's
+   own effect.
+2. What happens when the budget is spent. The pop-up could be refused, opened in the background, or opened selected
+   anyway. Each is observable to the page and to the user.
+3. How the click's source key reaches the callback. The window gesture today carries only a time. Carrying a source key
+   is new state that flows from a command to a later WebKit callback. CLAUDE.md "Applet Attributes" says to raise a
+   hidden state flow as a decision.
+4. Whether this counts as a UTERM-075 amendment. The proposal says a command counts only when it moves the keyboard or
+   the selection, or opens something. A page's side effect is outside that wording. Settling the gap edits an
+   implemented proposal's settled text, or records a new decision beside it.
+
+A regression test is possible. It would click the link in `BrowserInputTests` until the Opening budget is spent and
+expect `rate-limited` behavior. Its shape depends on decisions 1 and 2.
 
 ## Related
 

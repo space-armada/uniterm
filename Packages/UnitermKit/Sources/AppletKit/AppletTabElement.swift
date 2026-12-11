@@ -82,6 +82,14 @@ final class AppletTabElementModel {
 
     return bar.showMenu(forTab: id)
   }
+
+  /// Scrolls the bar until this tab shows. A tab past the bar's edge is still in the tree, so an
+  /// accessibility client can land on it while it is off screen.
+  func scrollIntoView() {
+    guard let entry, let bar else { return }
+
+    bar.scrollTabIntoView(at: entry.position)
+  }
 }
 
 /// The one accessibility element of a tab. The tab's entry holds it, so it is the same object as
@@ -149,6 +157,42 @@ final class AppletTabElement: NSAccessibilityElement {
 
     return onMain { model.showMenu() }
   }
+
+  /// The second route to the scroll, for a client that moves its focus to the tab and sends no
+  /// action.
+  override func setAccessibilityFocused(_ focused: Bool) {
+    guard focused else { return }
+
+    let model = model
+
+    onMain { model.scrollIntoView() }
+  }
+
+  // AppKit's element protocol has a method for each action it knows, and scroll-to-visible is not
+  // among them. The older protocol names actions by string, so it is the only way to offer one.
+  // An element that answers it must list every action, or the press and the menu would go.
+
+  override func accessibilityActionNames() -> [NSAccessibility.Action] {
+    [.press, .showMenu, Self.scrollToVisible]
+  }
+
+  override func accessibilityActionDescription(_ action: NSAccessibility.Action) -> String? {
+    action == Self.scrollToVisible ? "scroll to visible" : action.description
+  }
+
+  override func accessibilityPerformAction(_ action: NSAccessibility.Action) {
+    let model = model
+
+    switch action {
+    case .press: _ = onMain { model.press() }
+    case .showMenu: _ = onMain { model.showMenu() }
+    case Self.scrollToVisible: onMain { model.scrollIntoView() }
+    default: break
+    }
+  }
+
+  /// The action a client sends to bring an element into view. AppKit declares no constant for it.
+  static let scrollToVisible = NSAccessibility.Action(rawValue: "AXScrollToVisible")
 }
 
 @MainActor

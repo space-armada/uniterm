@@ -409,16 +409,16 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, CallerOwning
   /// answers. The order is the directory its shell reported last, then the tab's starting
   /// directory, then the home directory.
   ///
-  /// A shell tab saved at quit shows its scrollback above its first prompt. The store's file is
-  /// read and deleted here. A program tab's saved file is deleted unread, since the tab comes back
-  /// waiting to run.
+  /// A shell tab saved at quit shows its scrollback above its first prompt. The restore value
+  /// reads the store's file. The build deletes it. A program tab's saved file is deleted unread,
+  /// since the tab comes back waiting to run.
   public convenience init(
     engine: any TerminalEngine, restoring description: AppletDescription,
     directories: DirectoryResolver, scrollbackStore: ScrollbackStore? = nil
   ) throws {
     try self.init(
-      engine: engine, restored: TerminalRestoreValue(description), directories: directories,
-      scrollbackStore: scrollbackStore)
+      engine: engine, restored: TerminalRestoreValue(description, scrollbackStore: scrollbackStore),
+      directories: directories, scrollbackStore: scrollbackStore)
   }
 
   /// The restore a launch uses. The value came from the step, which ran off the main thread.
@@ -441,8 +441,10 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, CallerOwning
         starts: starts, selected: decoded.selectedTab, directories: directories,
         scrollbackStore: scrollbackStore)
 
-      for (tab, saved) in zip(tabs, decoded.tabs) {
-        tab.pendingReplay = saved.scrollback.flatMap { scrollbackStore?.take($0) }
+      for (tab, (saved, text)) in zip(tabs, zip(decoded.tabs, value.scrollback)) {
+        tab.pendingReplay = text
+
+        if let id = saved.scrollback { scrollbackStore?.remove(id) }
       }
 
     case .program:
@@ -473,14 +475,14 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, CallerOwning
     closedTabs = Array(carried.prefix(Self.closedTabDepth))
   }
 
-  /// The restore pair the app registers: the step decodes off the main thread, and the build makes
-  /// the tabs.
+  /// The restore pair the app registers: the step decodes and reads each shell tab's scrollback off
+  /// the main thread, and the build makes the tabs and deletes the files.
   public static func restoration(
     engine: any TerminalEngine, directories: DirectoryResolver, scrollbackStore: ScrollbackStore?
   ) -> AppletRestoration {
     AppletRestoration(
       typeID: TerminalDescription.typeID,
-      step: { try TerminalRestoreValue($0) },
+      step: { try TerminalRestoreValue($0, scrollbackStore: scrollbackStore) },
       build: {
         try TerminalApplet(
           engine: engine, restored: $0, directories: directories, scrollbackStore: scrollbackStore)

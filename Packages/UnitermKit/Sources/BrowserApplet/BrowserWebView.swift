@@ -65,15 +65,32 @@ enum NewTabMenu {
   }
 }
 
-/// The link under a right-click, found from the page's own elements.
+/// The link or the image under a right-click, found from the page's own elements.
 ///
-/// WebKit's Download Linked File item starts a download that no navigation delegate hook sees, and
-/// WebKit gives the browser no public way to learn the link. So the browser reads the link itself.
-/// The script runs in a client world, which a page's script cannot reach. It looks through open
-/// shadow roots and same-origin frames. A link in a frame of another origin is not found.
-enum LinkUnderPoint {
+/// WebKit's Download Linked File and Download Image items each start a download that no navigation
+/// delegate hook sees, and WebKit gives the browser no public way to learn the address. So the
+/// browser reads the address itself. The script runs in a client world, which a page's script
+/// cannot reach. It looks through open shadow roots and same-origin frames. A link or an image in
+/// a frame of another origin is not found.
+///
+/// An image answers with the source it shows, which `srcset` or a `picture` element may have
+/// picked, and with its `src` when it shows none yet.
+enum AddressUnderPoint {
+  enum Kind: String {
+    case link
+    case image
+  }
+
   static let script = """
-    function link(element) {
+    function address(element) {
+      if (kind === 'image') {
+        if (!element || !element.matches || !element.matches('img')) { return null; }
+
+        const source = element.currentSrc || element.getAttribute('src');
+
+        return source ? new URL(source, element.baseURI).href : null;
+      }
+
       while (element) {
         if (element.matches && element.matches('a[href], area[href]')) {
           return new URL(element.getAttribute('href'), element.baseURI).href;
@@ -108,7 +125,7 @@ enum LinkUnderPoint {
         return hit(inner, x - box.left - element.clientLeft, y - box.top - element.clientTop);
       }
 
-      return link(element);
+      return address(element);
     }
 
     return hit(document, x, y);
@@ -132,6 +149,10 @@ final class BrowserWebView: WKWebView {
   /// The user chose Download Linked File. The lookup answers with the link under the click, or nil
   /// when the page shows none there.
   var onDownloadLinkChoice: ((Task<URL?, Never>) -> Void)?
+
+  /// The user chose Download Image. The lookup answers with the image under the click, or nil when
+  /// the page shows none there.
+  var onDownloadImageChoice: ((Task<URL?, Never>) -> Void)?
 
   private var forwarders: [NewTabMenu.Forwarder] = []
 
@@ -189,25 +210,29 @@ final class BrowserWebView: WKWebView {
     super.willOpenMenu(menu, with: event)
 
     forwarders = NewTabMenu.rewrite(menu) { [weak self] in self?.onMenuChoice?() }
-    forwarders += takeOverDownloadLinkItem(in: menu, event: event)
+    forwarders += takeOverDownloadItem(
+      "WKMenuItemIdentifierDownloadLinkedFile", finding: .link, in: menu, event: event
+    ) { [weak self] lookup in self?.onDownloadLinkChoice?(lookup) }
+    forwarders += takeOverDownloadItem(
+      "WKMenuItemIdentifierDownloadImage", finding: .image, in: menu, event: event
+    ) { [weak self] lookup in self?.onDownloadImageChoice?(lookup) }
   }
 
-  /// Replaces WebKit's action for Download Linked File, which saves nothing here, with the browser's
-  /// own download of the link under the click. The lookup starts as the menu opens, so its answer is
-  /// ready by the time the user chooses.
-  private func takeOverDownloadLinkItem(in menu: NSMenu, event: NSEvent) -> [NewTabMenu.Forwarder] {
-    let identifier = "WKMenuItemIdentifierDownloadLinkedFile"
-
+  /// Replaces WebKit's action for a download item, which saves nothing here, with the browser's own
+  /// download of the link or the image under the click. The lookup starts as the menu opens, so its
+  /// answer is ready by the time the user chooses.
+  private func takeOverDownloadItem(
+    _ identifier: String, finding kind: AddressUnderPoint.Kind, in menu: NSMenu, event: NSEvent,
+    onChoose: @escaping (Task<URL?, Never>) -> Void
+  ) -> [NewTabMenu.Forwarder] {
     guard let item = menu.items.first(where: { $0.identifier?.rawValue == identifier }) else {
       return []
     }
 
     let point = convert(event.locationInWindow, from: nil)
-    let lookup = Task { await link(at: point) }
+    let lookup = Task { await address(of: kind, at: point) }
 
-    let forwarder = NewTabMenu.Forwarder(target: nil, action: nil) { [weak self] in
-      self?.onDownloadLinkChoice?(lookup)
-    }
+    let forwarder = NewTabMenu.Forwarder(target: nil, action: nil) { onChoose(lookup) }
 
     item.target = forwarder
     item.action = #selector(NewTabMenu.Forwarder.forward(_:))
@@ -215,11 +240,12 @@ final class BrowserWebView: WKWebView {
     return [forwarder]
   }
 
-  private func link(at point: NSPoint) async -> URL? {
+  func address(of kind: AddressUnderPoint.Kind, at point: NSPoint) async -> URL? {
     let zoom = max(pageZoom, 0.01)
 
     let result = try? await callAsyncJavaScript(
-      LinkUnderPoint.script, arguments: ["x": point.x / zoom, "y": point.y / zoom], in: nil,
+      AddressUnderPoint.script,
+      arguments: ["x": point.x / zoom, "y": point.y / zoom, "kind": kind.rawValue], in: nil,
       contentWorld: .defaultClient)
 
     return (result as? String).flatMap { URL(string: $0) }

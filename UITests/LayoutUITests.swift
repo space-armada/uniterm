@@ -483,16 +483,25 @@ final class LayoutUITests: UnitermUITestCase {
   /// The file the app writes when its hold has answered the nth quit.
   private func quitSignal(_ number: Int) -> String { releaseFile.path + ".quit-\(number)" }
 
-  /// Sends Cmd-Q while the read is held and waits for the app to say it took the quit. It then sends
-  /// `repeats` more Cmd-Q, releases the read, and expects the process to exit with `layout.json`
+  /// The file the app writes when it has dropped the nth quit that came while one waited.
+  private func dropSignal(_ number: Int) -> String { releaseFile.path + ".dropped-\(number)" }
+
+  /// Sends Cmd-Q while the read is held and waits for the app to say it took the quit. It then
+  /// runs `secondQuit`, releases the read, and expects the process to exit with `layout.json`
   /// holding the same bytes.
-  private func quitDuringTheHeldRead(repeats: Int) throws {
+  ///
+  /// With `awaitsDrop`, it waits until the app says it dropped the second quit, or until the
+  /// process ends. So a second quit that slips past the guard fails here, however late it lands.
+  private func quitDuringTheHeldRead(
+    awaitsDrop: Bool = false, secondQuit: (XCUIApplication) throws -> Void
+  ) throws {
     try plantLayout(oneShellLayout)
     addTeardownBlock { [releaseFile] in
       try? FileManager.default.removeItem(at: releaseFile)
 
       for number in 1...2 {
         try? FileManager.default.removeItem(atPath: releaseFile.path + ".quit-\(number)")
+        try? FileManager.default.removeItem(atPath: releaseFile.path + ".dropped-\(number)")
       }
     }
 
@@ -507,8 +516,16 @@ final class LayoutUITests: UnitermUITestCase {
       pollUntil(timeout: 20) { FileManager.default.fileExists(atPath: quitSignal(1)) },
       "the app never took the quit during the held read")
 
-    for _ in 0..<repeats {
-      app.typeKey("q", modifierFlags: .command)
+    try secondQuit(app)
+
+    if awaitsDrop {
+      _ = pollUntil(timeout: 20) {
+        FileManager.default.fileExists(atPath: dropSignal(1)) || app.state == .notRunning
+      }
+
+      XCTAssertTrue(
+        FileManager.default.fileExists(atPath: dropSignal(1)),
+        "the second quit was never dropped by the guard")
     }
 
     XCTAssertNotEqual(app.state, .notRunning, "the app quit before the read ended")
@@ -527,19 +544,21 @@ final class LayoutUITests: UnitermUITestCase {
   /// The app signals when it took the quit, and only then is the read released. The launch cannot
   /// finish normally first, so the process must exit with the file untouched.
   func testAQuitDuringTheHeldReadExitsAndLeavesTheLayoutFileUnchanged() throws {
-    try quitDuringTheHeldRead(repeats: 0)
+    try quitDuringTheHeldRead { _ in }
   }
 
   /// Catches a repeated Cmd-Q that ends the process while the read is held. Without the guard in
   /// `UnitermApplication.terminate(_:)`, the second Cmd-Q exited the app at once, with no
   /// call to `applicationShouldTerminate` and no launch end. A second key follows the one the app
-  /// took. The app must still run until the read is released. It must then exit with `layout.json`
-  /// unchanged, no file moved aside, and no launch marker, which is the count before the launch.
-  /// The test waits for nothing after the second key, since the assertion that the app still runs
-  /// holds whether the key was dropped before or after the check. It cannot say which route the
-  /// key took. The package test on `requestQuit` owns the contract of the second request.
+  /// took. The app must say that its guard dropped that key, and still run until the read is
+  /// released. It must then exit with `layout.json` unchanged, no file moved aside, and no launch
+  /// marker, which is the count before the launch.
+  ///
+  /// It covers the Quit menu item's route only. A quit Apple event, as the Dock or a logout sends,
+  /// is not covered: the test runner may not send one. The package test on `requestQuit` owns the
+  /// contract of the second request.
   func testARepeatedQuitKeyDuringTheHeldReadStillEndsInTheFirstQuit() throws {
-    try quitDuringTheHeldRead(repeats: 1)
+    try quitDuringTheHeldRead(awaitsDrop: true) { $0.typeKey("q", modifierFlags: .command) }
   }
 
   // MARK: Helpers

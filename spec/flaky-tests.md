@@ -132,6 +132,24 @@ fixed ones.
   0.7 s before they write. Both ended as unresponsive before the fix, and pass now.
 - Status: fixed locally, no CI sighting. Stays under Potential until CI runs are clean.
 
+### `DebuggerTests.testTheDeadlineResumesThePageAndARecurringBreakpointCannotPauseItAgain`, no pause after debugging started again
+
+- Seen: 2026-12-10, once, in a full local `caffeinate -dimsu make test-package` run on `develop`. It did not run in CI,
+  so it adds nothing to N. The test ran in the full serial run, not first in its class. It passed alone right after in
+  1.3 s.
+- Evidence: `DebuggerTests.swift:676` failed with "debugging did not start again" after 38.8 s. The last wait allows
+  20 s, so the earlier stages took about 18 s where they take well under 1 s alone. The whole class ran several times
+  slower in the full run than alone. The failure message carried no state.
+- Cause: unknown. Candidates are a refused breakpoint, a failed `dbg-on` command, and a page timer that stayed
+  throttled or stopped after the resume. See `spec/bugs/20261210-debugger-deadline-test-fails-in-a-full-package-run.md`.
+- Tracing added: the failure message prints the notices, the pause count against the count before re-enable, the
+  watch ends, `isDebugging`, the breakpoint count, the page's `count` before the last wait and after it, and the
+  milliseconds each stage took. A `breakpointFailed` notice means the second breakpoint was refused. A `commandFailed`
+  notice means `dbg-on` or the breakpoint command failed. A page `count` that did not move means the timer stopped.
+  A count that moved with no notice means the breakpoint never bound. "no answer" for the after count means the page
+  was paused and did not answer. The stage times say which stage ate the 18 s.
+- Moves to Fixed once a sighting names the cause and a fix lands.
+
 ### `SourceOpeningTests.testTheChosenFileReplacesInOneSourceViewersAndAddsATabInTheDataViewer`, a tab count read before the add finished
 
 - Seen: 2026-12-09, once, in a full local `caffeinate -dimsu make test-package` run. It did not run in CI, so it adds

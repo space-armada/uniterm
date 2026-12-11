@@ -1,9 +1,9 @@
 # An `ev/` wait at the top of a file loaded by Janet's `import` still returns at once
 
 **Status:** open
-**Estimate:** small; one design decision, whether such a wait fails or is allowed.
+**Estimate:** medium; one non-trivial decision: whether a wait in a plain imported file fails or waits. The 2026-12-10 sweep's critic traced that a plain `import` probably already waits, so failing it would break a working wait (see "Sweep critique"). Triage judged the call trivial, and the critic disputed it. A later emulation run on 2026-12-10 showed the plain import waits (see "Repro run"). It did not go through the host.
 **Observed:** 2026-12-07, while fixing `20261206-ev-sleep-returns-at-once-in-scripts.md`
-**Validation:** reported by the fix's implementer from the code. Not reproduced.
+**Validation:** reported by the fix's implementer from the code. Not reproduced. The 2026-12-10 triage traced the code and ran nothing. No `janet` binary is installed, and a triage run adds no test.
 
 ## Observed
 
@@ -18,7 +18,69 @@ Either fail the import the same way the host's package loader does, with a messa
 call `ev/` functions from a function, or refuse to let Janet's own loader run when the host's loader applies. Check
 first whether a script can reach Janet's file `import` at all under the default sandbox, which denies file reads.
 
+## Triage notes (2026-12-10)
+
+Reachable. `install_package_loader` runs only when a package is given (`run_entry` in
+`Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`, near line 4359). A plain script keeps Janet's own module paths and
+loaders. The default sandbox denies file reads, so `import ./mod` fails there. `--allow fs-read` is grantable, and then
+the import loads the file through Janet's own source loader.
+
+Fail or allow. Failing is the complete option. The package loader already fails a wait by name
+(`cfun_package_load`, near line 4185), and its test comment says a module must not wait. Allowing leaves the dropped
+form with no error, which is the reported bug. Failing is trivial.
+
+Mechanism. Janet's source loader cannot tell the host that a form waited. The fix replaces the `:source` loader, when a
+script holds fs-read, with a host function. It shares the parse and compile loop of `cfun_package_load`, and reads the
+file in place of a package source. Native and image loaders stay denied by the default sandbox. Check first that path
+resolution and `module/cache` still behave as Janet's loader does for `./` and `JANET_PATH` imports.
+
+Regression test. A `ScriptRuntimeTests` case runs `(import ./mod)` with fs-read granted. `mod.janet` holds
+`(ev/sleep 0.1) (print "after")`. The test expects the import to fail with a message naming the file. It fails today
+because the import returns, with no error.
+
 ## Repro
 
 Write `mod.janet` holding `(ev/sleep 1) (print "after")` beside a script that runs `(import ./mod)`, with file reads
 allowed. The import returns with no pause.
+
+## Sweep critique
+
+A critic checked the 2026-12-10 estimate before any fix was written. It traced the code and ran nothing.
+
+- **The premise may be false.** `(import ./mod)` goes through `require-1`, the `:source` loader, `dofile`, and
+  `run-context`. No fiber on that path masks Janet's event signal. `run-context` guards with `:ydt`, `defer` with
+  `:ti`, and the host's form body with `:e`. So a wait in `mod.janet` should reach `run_form`, which runs the loop, the
+  way a wait inside an entry's function does. The package loader fails only because `cfun_package_load` continues each
+  form on a fresh fiber from C. No run confirmed this trace.
+- **The repro comes first.** A package test should run `(import ./mod)` with `fs-read` granted, where `mod.janet` holds
+  `(ev/sleep 0.1) (print "after")`. It asserts the bug's own symptom: the import returns in under 0.1 s, or `after` is
+  missing. A test that expects the import to fail fails today whether or not the bug exists.
+- **Plain and package imports disagree.** UTERM-003's Decision Log entry of 2026-12-07 says "A module that waits while
+  it loads fails its import." If a plain import waits, only packages follow that line. The options are to narrow the
+  line to packages and close this bug, to make plain imports fail, or to make the package loader wait too. Each one
+  amends or reopens a recorded decision.
+- **If failing is chosen, the estimate missed three things.** The REPL keeps Janet's loaders and grants `fs-read` the
+  same way, so a fix in `run_entry` alone leaves it different. A direct `(dofile "mod.janet")` never reads
+  `module/loaders`. A smaller mechanism exists: wrap Janet's own source loader and pass it an `:evaluator` that fails
+  on the event signal, so Janet keeps the file read, the sandbox check, and the circular-import check.
+
+The size stays medium either way.
+
+## Repro run (2026-12-10, later sweep)
+
+The critic's trace holds. A scratch C program ran against the vendored `janet.c`, outside the repo. It built the host's
+form driver from `install_form_driver`. The driver ran a thunk that does `(import ./mod)`. `mod.janet` held
+`(print "mod start") (ev/sleep 0.5) (print "mod after sleep")`.
+
+- `janet_continue` on the driver returned the event signal at once, with the import suspended.
+- The loop ran for 0.5 s. Then "mod after sleep" printed, and the thunk went on to the line after the import.
+
+So a wait in a file loaded by plain `import` waits. It does not return at once, and no form is dropped. The reported
+symptom does not reproduce through Janet's own loader under the host's driver.
+
+The run was an emulation of the driver. It did not go through `run_entry` or the sandbox. It also did not cover the
+REPL or `dofile`. A package test with `fs-read` granted would confirm the result through the host.
+
+What stays open is a design question. UTERM-003's Decision Log line says a module that waits while it loads fails its
+import. Only the package loader follows it. The user decides among the three options the critique lists: narrow the
+line to packages and close this bug, make plain imports fail, or make the package loader wait too.

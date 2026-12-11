@@ -451,4 +451,80 @@ final class StatusCenterTests: XCTestCase {
       XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
     }
   }
+
+  /// Catches a title that reads as `uniterm` through the two symbols that draw no ink. A braille
+  /// blank has an advance, so it draws as a gap and separates words as a space does. An object
+  /// replacement character has no advance, so it draws as nothing and the letters around it join.
+  ///
+  /// It cannot prove that no other symbol draws blank. That set came from measuring glyph ink in
+  /// the bar's font, and a font that draws another symbol blank would add to it.
+  func testReadsAsHostThroughSymbolsThatDrawNoInk() {
+    for name in [
+      "\u{2800}uniterm", "\u{2800}\u{2800}uniterm: x", "uniterm\u{2800}x", "\u{FFFC}uniterm",
+      "uni\u{FFFC}term",
+    ] {
+      XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+
+    for name in ["my\u{2800}uniterm", "uniterm\u{FFFC}x", "uni\u{2800}term"] {
+      XCTAssertFalse(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+  }
+
+  /// Catches a title that reads as `uniterm` through letters of another script that draw like
+  /// Latin ones, or through `rn` drawn for `m`. Unicode's confusables table says which do. A title
+  /// that only starts like the name and runs on into a longer word does not read as it.
+  ///
+  /// It cannot prove how alike two glyphs draw in the bar's font. The table is the authority.
+  func testReadsAsHostThroughLookAlikeLetters() {
+    for name in [
+      "un\u{0456}t\u{0435}rm", "UN\u{0406}TERM", "U\u{039D}ITERM: x", "uniterrn",
+      "\u{1D1C}niterm 2",
+    ] {
+      XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+
+    for name in ["un\u{0456}t\u{0435}rmctl", "\u{0443}niterm", "uniterrns"] {
+      XCTAssertFalse(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+  }
+
+  /// Catches a right-to-left title that draws `uniterm` at the label's left edge. The bar draws a
+  /// label in its own direction, so a title that starts with a Hebrew or Arabic character draws
+  /// its last left-to-right run first. Punctuation or a digit before that run draws to its right,
+  /// so it does not hide the name. A right-to-left title that does not draw the name at the edge
+  /// keeps its label.
+  ///
+  /// The expected values come from working each title through UAX #9 by hand.
+  func testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst() {
+    let drawsTheNameFirst = [
+      "\u{05D0} uniterm", "\u{0634}\u{0644} uniterm: x", "\u{05D0}uniterm",
+      "\u{05D0} - uniterm", "\u{05D0}: uniterm", "\u{05D0} 5 uniterm",
+      "\u{0634} 5 uniterm", "\u{0634} uniterm 5",
+      // Hebrew punctuation sets the direction as a letter would.
+      "\u{05F3} a \u{05D0} uniterm",
+    ]
+
+    for name in drawsTheNameFirst {
+      XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+
+    let drawsSomethingElseFirst = [
+      "\u{05E9}\u{05DC}\u{05D5}\u{05DD}", "\u{05D0} my uniterm", "\u{05D0} uniterm \u{05D1}",
+      "\u{05D0} unitermctl", "\u{05D0} 5uniterm", "\u{05D0} uniterm!",
+    ]
+
+    for name in drawsSomethingElseFirst {
+      XCTAssertFalse(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+  }
+
+  /// Catches a left-to-right title that a right-to-left character cannot change. Such a title
+  /// draws in the order it is stored, so only its start is compared.
+  func testALeftToRightTitleWithRightToLeftWordsIsReadFromItsStart() {
+    XCTAssertTrue(StatusSource.readsAsHost("uniterm \u{05D0}"))
+    XCTAssertTrue(StatusSource.readsAsHost("uniterm\u{05D0}"))
+    XCTAssertFalse(StatusSource.readsAsHost("vim \u{05D0} uniterm"))
+    XCTAssertFalse(StatusSource.readsAsHost("my \u{05D0} uniterm"))
+  }
 }

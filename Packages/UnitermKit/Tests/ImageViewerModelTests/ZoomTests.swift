@@ -146,6 +146,37 @@ final class ZoomViewportTests: XCTestCase {
     XCTAssertEqual(view.scale, 16, "32 device pixels at a backing scale of 2")
   }
 
+  /// Catches a scale left past the ceiling after a move to a sharper display. At a backing scale of
+  /// 1 the ceiling is 32, and at 2 it is 16. The clamp lands on 16 around the pane's center, and
+  /// leaves a scale at or under the ceiling alone.
+  func testClampScaleBringsAScalePastTheCeilingDownToIt() {
+    var view = ZoomViewport(
+      native: PixelSize(width: 4000, height: 3000), pane: pane, actualScale: 1)
+
+    view.setScale(1e9, backing: 1)
+    XCTAssertEqual(view.scale, 32)
+
+    let centerX = view.centerX
+    let centerY = view.centerY
+
+    view.clampScale(backing: 2)
+    XCTAssertEqual(view.scale, 16)
+    XCTAssertEqual(view.centerX, centerX, accuracy: 1e-9)
+    XCTAssertEqual(view.centerY, centerY, accuracy: 1e-9)
+
+    let atCeiling = view
+
+    view.clampScale(backing: 2)
+    XCTAssertEqual(view, atCeiling)
+
+    view.setScale(4, backing: 2)
+
+    let under = view
+
+    view.clampScale(backing: 2)
+    XCTAssertEqual(view, under)
+  }
+
   /// Catches a step that jumps over 100 percent. Zooming in from fit stops at actual size on the
   /// way past it, and so does zooming out from beyond it.
   func testStepsStopAtActualSize() {

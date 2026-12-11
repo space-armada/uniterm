@@ -36,6 +36,12 @@ Confirmed by a probe outside the repo: `WKWebViewConfiguration().preferences.isE
 
 Fix: set `configuration.preferences.isElementFullscreenEnabled = true` beside that line. WebKit then shows its own fullscreen window and Esc leaves it, so no uniterm look or exit design is needed. Files: `BrowserTab.swift` and a test in `BrowserPopupTests.swift` or a sibling that asserts a tab's web view has the preference on, for a fresh tab and a pop-up. The test pins the fix. Page-driven fullscreen needs a real user gesture and a window server, so the full behavior stays with the hand check `uterm-019-m6-trusted-click-sound`.
 
+## Re-triage 2026-12-10
+
+Still a bug. A grep of `Packages/UnitermKit/Sources` finds no `isElementFullscreenEnabled` and no `fullscreenState`. UTERM-019 lines 217, 872, and 1408 and `docs/scripting.md` line 1117 still promise page fullscreen. No proposal Decision Log or ADR has settled the budget question since the critique.
+
+The critique's reason holds. ADR-14 P15 (line 74) and line 106 say an effect without a bound does not meet P15. A controller-driven page fullscreen would have no bound. Judged needs-design. The decision is how a controller-caused fullscreen meets UTERM-075's budget and P15. The WebKit check on how fullscreen moves the web view is still not done.
+
 ## Sweep critique
 
 A design critic checked the triage estimate on 2026-12-07. It agreed that enabling fullscreen is the right direction,

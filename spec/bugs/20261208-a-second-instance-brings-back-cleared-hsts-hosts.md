@@ -1,6 +1,7 @@
 # A second running instance brings back the HTTPS-only hosts another instance cleared
 
 **Status:** open
+**Estimate:** large; non-trivial decisions, all already settled in UTERM-072 M1, so a standalone fix would duplicate it
 **Validation:** not confirmed by a run; traced through the code, and the repro needs two running instances
 
 ## Observed
@@ -27,5 +28,29 @@ recorded before the clear.
 ## Fix
 
 A save reads the file again first, under a lock, and applies only its own changes. UTERM-072's "A save reads the file
-again first" plans this, and its M1 checks cover it. That proposal is not accepted yet. If it is retracted, this fix
-needs its own home. The lock must not make the main thread wait on another instance, per ADR-08.
+again first" plans this, and its M1 checks cover it. That proposal is accepted, and its M1 is queued and not started. The lock must not make the main thread wait on another instance, per ADR-08.
+
+## Triage notes
+
+Traced 2026-12-10, not run. The run needs two live instances. The code matches the Cause section.
+
+- `HSTSStore.load` runs only from `init(file:)`. `record` and `removeAll` both end in `persist()`.
+- `persist()` encodes the in-memory `list` and writes it with `.atomic`. It never re-reads the file and takes no lock.
+- The store is `@MainActor`, and `persist()` runs synchronously on the main thread.
+- `removeAll()` returns a `Bool` that `BrowserWebsiteData` reads at line 103 to throw `hostsListKept`.
+- UTERM-072 is now accepted and queued as M1. Its "A save reads the file again first" decision is the user's.
+
+A fix in the current code cannot be small. It needs these pieces:
+
+- A cross-process file lock.
+- A save that moves off the main thread, per ADR-08.
+- A record of this build's own changes since its last read, so the save applies a delta and not the whole list.
+- A clear that awaits its own write, so `removeAll()` stops returning a plain `Bool`.
+
+The settled decisions overlap M1's file format work: version 2, a list of entries, and kept entries. A standalone fix
+would be rewritten by M1. The decisions here are not open, since the user settled them in UTERM-072. The open question
+is only whether to fix this ahead of M1, and that is the user's call.
+
+A package test could fail before the fix. It would build two `HSTSStore` values on one temp file. It would record a host
+in store B, clear store A, then record another host in store B. It would assert the file holds only the last host.
+Today the file holds both. This needs no UI test and no app launch.

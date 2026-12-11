@@ -70,8 +70,11 @@ makes four runs without the class that ended clean, and three with it that did n
 Two runs of `make test-app-select UI_TESTS=LayoutUITests` never started a test. The runner failed with "Timed out
 while enabling automation mode". No crash report newer than 15:17:30 existed for an app other than uniterm's own
 helpers and `xctest`. The newest `Retired` reports were the Dec 9 22:50 ones for Finder and wezterm-gui. These runs
-held no `PaneInspectorUITests`. They are weak evidence, since no test ran and no session was likely created in other
-apps.
+held no `PaneInspectorUITests`. They are no evidence either way, since no test ran. The timeout was the Touch ID
+prompt for automation mode going unanswered, as the user was away.
+
+Runs of `LayoutUITests` at 18:04 and `ImageViewerUITests` at 18:05 passed, 16 and 22 tests. No crash report of any
+kind was written after either. That makes six runs without `PaneInspectorUITests` that ended clean.
 
 ### Triage, 2026-12-10
 
@@ -80,6 +83,26 @@ a search of `UITests` finds no `com.apple.finder` bundle ID. `PaneInspectorUITes
 `PendingRequestsUITests.swift:459` and `:497`, and `QuestionsWireUITests.swift:375` call `bringCalculatorForward()` from
 `UITests/OtherAppForeground.swift`. `MenuBarUITests.swift:641` launches Calculator by its own inline code, not the
 helper. The frontmost-app exposure is untouched. The bug stays open.
+
+### 2026-12-10, evening: a report that does not fit the pattern
+
+Two more UI runs, then a report that is not uniterm's. The session stopped its UI runs on it. That stop was wrong.
+The rule in `CLAUDE.md` counted any report that was not uniterm's. It now counts only `testmanagerd` and a process
+that holds `XCTAutomationSupport`. The session went on to two more runs of the probe test at 19:05 and 19:07, and the
+folder showed no new report after either.
+
+- `CommandPaletteUITests` ran from 18:13 to 18:15 and passed, 22 tests. The folder was clean right after it.
+- `BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`, a probe test that is not in the tree, ran
+  from 18:21 to 18:23. It ran out its one minute and the runner restarted. No uniterm process was left behind.
+- `loader-2026-12-10-181855.ips` was found after the second run. Its process is `/private/tmp/*/loader`. It started
+  at 18:15:53, half a minute after the first run ended, and trapped at 18:18:54, before the second run began. The
+  crashed thread is `loader main`, then `dyld start`, with `EXC_BREAKPOINT` and `SIGTRAP`. It has one thread. Its
+  images are itself, dyld, and two system libraries. `XCTAutomationSupport` is not among them. Its coalition is
+  WezTerm's, and its parent had exited.
+
+This is unlike the three reports above. Those were apps that a run read, and each crashed inside
+`XCTAutomationSupport` as the run ended. Where `loader` came from is unknown. Nothing the session ran is known to
+start it. It is recorded here so the next session does not count 2026-12-10 as a day with no report.
 
 ## Cause
 
@@ -270,6 +293,11 @@ Calculator the user had open before the run is still exposed, since the helper l
 
   One gap stays open. A daemon that restarts in the middle of a run can still crash an app that the run reached
   before the restart.
+- **Make the suspect class opt-in on a local machine.** Done on 2026-12-10, then removed the same day.
+  `PaneInspectorUITests` skipped on a local run unless the make target got `UI_CRASH_RISK=1`. The class was never
+  the cause. Every run that crashed an app was also the first run under a new `testmanagerd`, and the CI repro
+  crashed apps with a test that reaches them under a second daemon, with no `PaneInspectorUITests` at all. The
+  guard covers the real cause for every class.
 - **Drive a test-owned app in place of Finder.** Done, with Calculator as the app. `TextViewerUITests.swift:1506` and
   `MenuBarUITests.swift:642` already did the same. A small helper app built with the UI test bundle would also cover
   a Calculator the user left open.

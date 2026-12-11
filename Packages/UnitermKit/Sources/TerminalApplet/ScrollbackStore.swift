@@ -30,17 +30,24 @@ public struct ScrollbackStore: Sendable {
     return id
   }
 
-  /// Reads the text with this ID and deletes its file. Nil when the ID is not one this store makes,
-  /// or the file is gone. An ID comes from a layout file, so it never names a path.
-  public func take(_ id: String) -> String? {
+  /// Reads the text with this ID and leaves its file in place. Nil when the ID is not one this
+  /// store makes, or the file is gone. An ID comes from a layout file, so it never names a path.
+  ///
+  /// A restore step reads with this, since a step must have no effect but the read.
+  public func peek(_ id: String) -> String? {
     guard UUID(uuidString: id)?.uuidString == id else { return nil }
 
-    let file = url(for: id)
-    defer { try? FileManager.default.removeItem(at: file) }
-
-    guard let data = try? Data(contentsOf: file) else { return nil }
+    guard let data = try? Data(contentsOf: url(for: id)) else { return nil }
 
     return String(decoding: data, as: UTF8.self)
+  }
+
+  /// Reads the text with this ID and deletes its file. Nil when the ID is not one this store makes,
+  /// or the file is gone.
+  public func take(_ id: String) -> String? {
+    defer { remove(id) }
+
+    return peek(id)
   }
 
   /// Deletes the file with this ID, if there is one.

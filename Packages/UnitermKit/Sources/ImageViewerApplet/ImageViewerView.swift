@@ -67,9 +67,6 @@ enum ViewportChange {
 
   /// A pinch ended. The view scaled what it held until now.
   case settled
-
-  /// The pane changed size or moved to a display with another scale.
-  case resized
 }
 
 /// The image viewer's body. A layer holds the fit-size bitmap, the backdrop, and sits where the
@@ -297,8 +294,26 @@ final class ImageViewerView: NSView {
 
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
+    clampToCeiling()
     placeLayers()
     onGeometryChange?()
+  }
+
+  /// Brings a scale past the current display's ceiling down to it. Returns true when it changed the
+  /// viewport. The caller places the layers and tells the owner.
+  @discardableResult
+  private func clampToCeiling() -> Bool {
+    guard var next = viewport else { return false }
+
+    let before = next
+
+    next.clampScale(backing: Double(backingScale))
+
+    guard next != before else { return false }
+
+    viewport = next
+
+    return true
   }
 
   /// Puts the backdrop and every tile where the viewport says. Edges snap to whole device pixels,
@@ -428,6 +443,7 @@ final class ImageViewerView: NSView {
     var next = saved
 
     next.resize(pane: bounds.size)
+    next.clampScale(backing: Double(backingScale))
     viewport = next
     placeLayers()
     onViewportChange?(.moved)
@@ -503,6 +519,13 @@ final class ImageViewerView: NSView {
     super.viewDidMoveToWindow()
 
     cancelPinch()
+
+    // A view out of the window reads the main screen's scale, which is not the display it left.
+    // A tab hidden during a display move may get no word of it, so the clamp runs on return.
+    if window != nil, clampToCeiling() {
+      placeLayers()
+      onViewportChange?(.moved)
+    }
 
     if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
 
