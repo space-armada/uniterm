@@ -71,4 +71,56 @@ binaries. The run's commits leave it out.
 
 ## M2: a save never replaces a whole value it cannot read
 
-In progress.
+Commit: "Leave an Open With value this build cannot read in place, and say no choice can be saved".
+
+When the whole value under the `openWithChoices` key is not a dictionary, a save writes nothing and says that it wrote
+nothing. The store checks at save time, so a value that became unreadable after the chooser opened is covered. The
+chooser turns "Always use this" off and disables it, shows no Clear button and no per-type line, and shows the
+whole-value line. The store's doc comment states the writers' rule: the key holds a dictionary, and a new shape takes
+a new key.
+
+The line: "This version of uniterm cannot read what is stored for saved Open With choices. It is kept as it is. No
+choice can be saved while it is there."
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`: pass.
+- `caffeinate -dimsu make test-package`, the full suite: pass, 7,042 tests, 16.7 minutes. It ran before a
+  comment-only fix round. After that round `make fmt`, `make lint`, and `OpenWithTests` passed.
+- **Not run: `FileOpenUITests`.** The daemon guard exited 3 again. Four Open With UI tests have never run: M1's two
+  and M2's `testOpenWithCannotSaveWhileTheSavedChoicesCannotBeReadLight` and `…Dark`.
+
+Scope: the plan's list. `FileOpenCommandsTests` joined, since its test presenters follow the changed outcome.
+
+### Best guesses
+
+Each is in the proposal's Decision Log, dated 2026-12-11.
+
+- The line does not name removing the key outside uniterm. That would hand the user a destructive command for a value
+  no uniterm build wrote, and the proposal's "Leaves undone" already records that way out. This answers M2's fifth
+  check.
+- The wording above. It says "what is stored", since the value may not be choices at all.
+- When a requested save wrote nothing, the opener posts one warning in the status area: "Your choice for <type> files
+  was not saved. This version of uniterm cannot read what is stored for saved Open With choices." It appears only
+  when the value became unreadable after the chooser opened. The opener said nothing about saves before. If the
+  notice is not wanted, it comes out, and the outcome alone keeps a failed save from reading as saved.
+- `confirm()` returns the outcome, with whether the save was not requested, saved, or wrote nothing. Every presenter
+  has to say what happened to the save.
+
+### Review
+
+- No blocking finding. The reviewer traced every way the save flag is set: no path reports a save that wrote nothing
+  as saved, and no read path writes. The status warning is posted once, in the opener's usual place, and the file
+  still opens.
+- `testASaveLeavesAWholeValueThatIsNotADictionaryExactlyAsStored` failed on the old code for all six kinds of value.
+  The other new tests use the new outcome and could not compile on the old code.
+- Fixed: two comments.
+- ADR check: no conflict, and no deviation beyond the one the proposal lists. No candidate.
+- Reviewer notes, not acted on: `save` reads the defaults twice before it writes, and one read would close an
+  in-process gap that nothing real triggers. One new test's save half repeats older tests.
+
+### Bug found, not fixed
+
+`make test-package-select PACKAGE_TESTS='A|B'` passes the `|` to the shell unquoted, and the run exits 127 after the
+build. Names separated by spaces work. It is a usage trap in the Makefile, outside this row. It is filed as
+`spec/bugs/20261211-test-package-select-breaks-on-a-pipe-in-its-names.md`.

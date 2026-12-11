@@ -44,7 +44,7 @@ final class OpenWithTests: XCTestCase {
     first.selection = "data"
     first.alwaysUse = true
 
-    XCTAssertEqual(first.confirm(), "data")
+    XCTAssertEqual(first.confirm(), .open(appletTypeID: "data", save: .saved))
     XCTAssertEqual(store.choices(), [type: "data"])
 
     let second = try model()
@@ -57,7 +57,7 @@ final class OpenWithTests: XCTestCase {
     let chooser = try model()
     chooser.selection = "data"
 
-    XCTAssertEqual(chooser.confirm(), "data")
+    XCTAssertEqual(chooser.confirm(), .open(appletTypeID: "data", save: .notRequested))
     XCTAssertNil(defaults.object(forKey: key))
   }
 
@@ -66,7 +66,7 @@ final class OpenWithTests: XCTestCase {
     defaults.set([type: "map", "public.json": "data"], forKey: key)
 
     let chooser = try model()
-    XCTAssertTrue(chooser.hasStoredChoice)
+    XCTAssertEqual(chooser.storedChoice, .used)
 
     chooser.clearSavedChoice()
 
@@ -113,7 +113,7 @@ final class OpenWithTests: XCTestCase {
 
     let chooser = try model()
     XCTAssertNil(chooser.savedAppletTypeID)
-    XCTAssertTrue(chooser.hasStoredChoice)
+    XCTAssertEqual(chooser.storedChoice, .unused)
     XCTAssertEqual(chooser.selection, "map")
 
     chooser.clearSavedChoice()
@@ -131,7 +131,7 @@ final class OpenWithTests: XCTestCase {
         file: URL(fileURLWithPath: "/a.zzz"), type: "dyn.age80", candidates: candidates,
         store: store))
     chooser.alwaysUse = true
-    _ = chooser.confirm()
+    XCTAssertEqual(chooser.confirm(), .open(appletTypeID: "map", save: .notRequested))
 
     XCTAssertNil(defaults.object(forKey: key))
   }
@@ -260,7 +260,8 @@ final class OpenWithTests: XCTestCase {
     let checkbox = try XCTUnwrap(stack.views.last as? NSButton)
     checkbox.state = .on
 
-    XCTAssertEqual(chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map"))
+    XCTAssertEqual(
+      chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map", save: .notRequested))
 
     let after = try XCTUnwrap(defaults.dictionary(forKey: key))
     XCTAssertEqual(after[dynamic] as? Int, 42)
@@ -312,7 +313,7 @@ final class OpenWithTests: XCTestCase {
     let chooser = try model()
     chooser.selection = "data"
     chooser.alwaysUse = true
-    XCTAssertEqual(chooser.confirm(), "data")
+    XCTAssertEqual(chooser.confirm(), .open(appletTypeID: "data", save: .saved))
 
     XCTAssertEqual(defaults.dictionary(forKey: key)?[type] as? String, "data")
     try assertUnchanged(before, except: type)
@@ -328,14 +329,118 @@ final class OpenWithTests: XCTestCase {
     try assertUnchanged(before, except: type)
   }
 
-  /// Catches a per-type Clear or line offered while the whole value is not a dictionary. No entry
-  /// can be read then, so neither applies.
-  func testAWholeValueThatIsNotADictionaryOffersNoClearAndNoLine() throws {
-    defaults.set("garbage", forKey: key)
+  // MARK: A whole value that is not a dictionary
 
-    let alert = try alert()
-    XCTAssertEqual(alert.buttons.map(\.title), ["Open", "Cancel"])
-    assertLine(alert, shown: false, "a whole value that is not a dictionary")
+  /// Every kind of value UserDefaults stores, apart from a dictionary.
+  private static let wholeValues: [(String, Any)] = [
+    ("a string", "garbage"), ("a number", 42), ("a list", ["public.json", "data"]),
+    ("data", Data([0, 255, 7])), ("a bool", true),
+    ("a date", Date(timeIntervalSinceReferenceDate: 12_345.678)),
+  ]
+
+  /// The stored value as a serialized property list, so `true` and `1` compare unequal.
+  private func storedBytes() throws -> Data {
+    let value = try XCTUnwrap(defaults.object(forKey: key))
+
+    return try PropertyListSerialization.data(
+      fromPropertyList: [key: value], format: .binary, options: 0)
+  }
+
+  /// Catches a save that replaces a whole value this build cannot read with a one-entry
+  /// dictionary, or that reports such a save as done. The value may be a newer build's or a
+  /// damaged one, and a build cannot tell which.
+  func testASaveLeavesAWholeValueThatIsNotADictionaryExactlyAsStored() throws {
+    for (label, value) in Self.wholeValues {
+      defaults.set(value, forKey: key)
+      let before = try storedBytes()
+
+      let chooser = try model()
+      chooser.selection = "data"
+      chooser.alwaysUse = true
+
+      XCTAssertEqual(chooser.confirm(), .open(appletTypeID: "data", save: .wroteNothing), label)
+      XCTAssertEqual(try storedBytes(), before, label)
+      XCTAssertNil(chooser.savedAppletTypeID, label)
+    }
+  }
+
+  /// Catches a save that trusts what the store held when the chooser opened. Another process
+  /// writes a value this build cannot read while the chooser is up, with the checkbox on. Open
+  /// leaves that value and reports nothing saved.
+  func testAValueThatBecomesUnreadableAfterTheChooserOpensIsNotReportedAsSaved() throws {
+    defaults.set(["public.json": "data"], forKey: key)
+
+    let model = try model()
+    let chooser = OpenWithChooser(model: model)
+    let alert = chooser.makeAlert()
+    let checkbox = try XCTUnwrap((alert.accessoryView as? NSStackView)?.views.last as? NSButton)
+    XCTAssertTrue(checkbox.isEnabled)
+    checkbox.state = .on
+
+    defaults.set("garbage", forKey: key)
+    let before = try storedBytes()
+
+    XCTAssertEqual(
+      chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map", save: .wroteNothing))
+    XCTAssertEqual(try storedBytes(), before)
+    XCTAssertNil(model.savedAppletTypeID)
+  }
+
+  /// Catches a per-type Clear or line offered while the whole value is not a dictionary, a
+  /// checkbox left on or enabled, and a missing or wrong whole-value line. No entry can be read
+  /// then, so no per-type action applies, and the line names no build that could read the value.
+  func testAWholeValueThatIsNotADictionaryTurnsOffSavingAndSaysSo() throws {
+    for (label, value) in Self.wholeValues {
+      defaults.set(value, forKey: key)
+
+      let model = try model()
+      model.alwaysUse = true
+      XCTAssertEqual(model.storedChoice, .wholeValueUnreadable, label)
+      XCTAssertFalse(model.canSaveChoice, label)
+
+      let alert = OpenWithChooser(model: model).makeAlert()
+      XCTAssertEqual(alert.buttons.map(\.title), ["Open", "Cancel"], label)
+      assertLine(alert, shown: false, label)
+
+      let checkbox = try XCTUnwrap(
+        (alert.accessoryView as? NSStackView)?.views.last as? NSButton, label)
+      XCTAssertEqual(checkbox.state, .off, label)
+      XCTAssertFalse(checkbox.isEnabled, label)
+
+      let text = alert.informativeText
+      let sentences = [
+        "This version of uniterm cannot read what is stored for saved Open With choices.",
+        "It is kept as it is.",
+        "No choice can be saved while it is there.",
+      ]
+
+      for sentence in sentences {
+        XCTAssertTrue(text.contains(sentence), "\(label): \(sentence) missing from \(text)")
+      }
+
+      for word in ["newer", "older", "other version", "defaults"] {
+        XCTAssertFalse(text.localizedCaseInsensitiveContains(word), "\(label): \(word) in \(text)")
+      }
+    }
+  }
+
+  /// Catches a whole-value line or a disabled checkbox shown for a dictionary, which this build
+  /// can still save into.
+  func testADictionaryStillSavesAndShowsNoWholeValueLine() throws {
+    defaults.set(["public.json": "data"], forKey: key)
+
+    let model = try model()
+    XCTAssertTrue(model.canSaveChoice)
+    XCTAssertEqual(model.storedChoice, .none)
+
+    let alert = OpenWithChooser(model: model).makeAlert()
+    XCTAssertFalse(alert.informativeText.contains("cannot read what is stored"))
+
+    model.selection = "data"
+    model.alwaysUse = true
+    XCTAssertEqual(model.confirm(), .open(appletTypeID: "data", save: .saved))
+    XCTAssertEqual(model.savedAppletTypeID, "data")
+    XCTAssertEqual(store.choices(), ["public.json": "data", type: "data"])
   }
 
   func testSettlingMapsEachButtonToItsOutcome() throws {
@@ -343,7 +448,8 @@ final class OpenWithTests: XCTestCase {
     let chooser = OpenWithChooser(model: model)
 
     XCTAssertEqual(chooser.settle(.alertSecondButtonReturn), .cancelled)
-    XCTAssertEqual(chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map"))
+    XCTAssertEqual(
+      chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map", save: .notRequested))
 
     defaults.set([type: "map"], forKey: key)
     XCTAssertEqual(chooser.settle(.alertThirdButtonReturn), .clearedSavedChoice)

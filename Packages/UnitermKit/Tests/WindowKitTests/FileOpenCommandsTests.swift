@@ -252,7 +252,7 @@ final class FileOpenCommandsTests: XCTestCase {
       fixture, script: script,
       present: { model, _ in
         listed = model.candidates.map(\.typeID)
-        return .open(appletTypeID: "terminal")
+        return .open(appletTypeID: "terminal", save: .notRequested)
       }
     ).openWith(from: anchor)
 
@@ -276,7 +276,7 @@ final class FileOpenCommandsTests: XCTestCase {
       present: { model, _ in
         model.selection = "terminal"
         model.alwaysUse = true
-        return .open(appletTypeID: model.confirm())
+        return model.confirm()
       })
 
     await saving.openWith(from: nil)

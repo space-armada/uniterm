@@ -1,10 +1,22 @@
 import AppKit
 import AppletKit
 
+/// What became of the request to save the pick for the file's exact type.
+public enum OpenWithSave: Sendable, Equatable {
+  /// The user did not ask, or the type is dynamic and takes no saved choice.
+  case notRequested
+
+  case saved
+
+  /// The user asked, and the store wrote nothing. The whole stored value is one this build cannot
+  /// read. It can become so after the chooser opened, when another process writes the value.
+  case wroteNothing
+}
+
 /// How the user left the "Open With" chooser.
 public enum OpenWithOutcome: Sendable, Equatable {
   /// Open the file in this applet type.
-  case open(appletTypeID: String)
+  case open(appletTypeID: String, save: OpenWithSave)
 
   /// The user cleared the saved choice. The caller routes the file again by rank.
   case clearedSavedChoice
@@ -41,29 +53,39 @@ public final class OpenWithChooser: NSObject {
     checkbox.isEnabled = model.canSaveChoice
   }
 
-  /// The alert the chooser shows. The buttons are Open, Cancel, and, when anything is stored for
+  /// The alert the chooser shows. The buttons are Open, Cancel, and, when an entry is stored for
   /// the type, Clear Saved Choice.
   ///
   /// When the stored choice is one this build will not use, the informative text says so below the
   /// prompt. The alert wraps that text to its own width, which a fixed accessory frame would not.
   ///
-  /// The line never says which build wrote the choice. A build cannot tell a newer build's value
-  /// from a damaged one.
+  /// When the whole stored value cannot be read, no entry can be, so there is no Clear and no
+  /// per-type line. The checkbox is off and disabled, and a line says why.
+  ///
+  /// Neither line says which build wrote the value. A build cannot tell a newer build's value from
+  /// a damaged one.
   public func makeAlert() -> NSAlert {
     let stored = model.storedChoice
+
+    if stored == .wholeValueUnreadable {
+      checkbox.state = .off
+      checkbox.isEnabled = false
+    }
 
     let alert = NSAlert()
     alert.messageText = "Open \u{201C}\(model.file.lastPathComponent)\u{201D} with"
     alert.informativeText = "Pick the applet that opens this file."
 
-    if stored == .unused {
-      alert.informativeText += "\n\n" + unusedChoiceLine
+    switch stored {
+    case .unused: alert.informativeText += "\n\n" + unusedChoiceLine
+    case .wholeValueUnreadable: alert.informativeText += "\n\n" + Self.unreadableWholeValueLine
+    case .none, .used: break
     }
 
     alert.addButton(withTitle: "Open")
     alert.addButton(withTitle: "Cancel")
 
-    if stored != .none {
+    if stored == .used || stored == .unused {
       alert.addButton(withTitle: "Clear Saved Choice")
     }
 
@@ -89,8 +111,16 @@ public final class OpenWithChooser: NSObject {
       + "It is kept as it is until you change it. " + removal
   }
 
+  /// Says the whole stored value cannot be read, that it is kept, and that nothing can be saved.
+  /// It names no way to remove the value. No uniterm build writes one, and the way out is a
+  /// destructive step outside uniterm.
+  static let unreadableWholeValueLine =
+    "This version of uniterm cannot read what is stored for saved Open With choices. "
+    + "It is kept as it is. No choice can be saved while it is there."
+
   /// Shows the chooser over `window`, or on its own when there is none, and returns what the user
-  /// did. Choosing Open saves the pick when the checkbox is on.
+  /// did. Choosing Open asks to save the pick when the checkbox is on, and the outcome says whether
+  /// the save wrote anything.
   public func present(in window: NSWindow?) async -> OpenWithOutcome {
     let alert = makeAlert()
 
@@ -112,7 +142,7 @@ public final class OpenWithChooser: NSObject {
       }
 
       model.alwaysUse = checkbox.state == .on
-      return .open(appletTypeID: model.confirm())
+      return model.confirm()
 
     case .alertThirdButtonReturn:
       model.clearSavedChoice()

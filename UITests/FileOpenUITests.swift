@@ -673,4 +673,60 @@ final class FileOpenUITests: UnitermUITestCase {
     sheet.buttons["Cancel"].click()
     XCTAssertTrue(waitUntilGone(sheet, timeout: 10), "the chooser stayed after Cancel")
   }
+
+  /// Catches an Open With chooser that offers to save over a whole stored value this build cannot
+  /// read, or hides why it cannot. A string is stored in place of the saved choices, so the
+  /// checkbox is off and disabled, there is no Clear, and the line says so. The screenshots show
+  /// the line at the alert's width for a person to judge.
+  func testOpenWithCannotSaveWhileTheSavedChoicesCannotBeReadLight() throws {
+    try checkTheChooserShowsAnUnreadableWholeValue(appearance: "light")
+  }
+
+  /// Catches the same regressions as `testOpenWithCannotSaveWhileTheSavedChoicesCannotBeReadLight`,
+  /// with the screenshot in Dark.
+  func testOpenWithCannotSaveWhileTheSavedChoicesCannotBeReadDark() throws {
+    try checkTheChooserShowsAnUnreadableWholeValue(appearance: "dark")
+  }
+
+  private func checkTheChooserShowsAnUnreadableWholeValue(appearance: String) throws {
+    let folder = try makeFolder()
+    let parks = try writeGeoJSON("09-parks.geojson", in: folder)
+
+    let stored: [String: Any] = ["openWithChoices": "garbage"]
+    let seed = try PropertyListSerialization.data(
+      fromPropertyList: stored, format: .xml, options: 0)
+
+    let app = launchApp(
+      environment: ["UNITERM_DEFAULTS_SEED_PLIST": String(decoding: seed, as: UTF8.self)],
+      settings: ["appearance": appearance])
+    let window = mainWindow(in: app)
+    _ = waitForTerminal(in: app)
+
+    app.menuBars.menuBarItems["File"].click()
+    app.menuBars.menuItems["Open With\u{2026}"].click()
+    choose(parks, in: app, window: window)
+
+    let sheet = window.sheets.firstMatch
+    XCTAssertTrue(sheet.appears(timeout: 15), "Open With showed no chooser on the window")
+
+    let sentence = "No choice can be saved while it is there."
+    let line = sheet.staticTexts.matching(
+      NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", sentence, sentence)
+    ).firstMatch
+    XCTAssertTrue(line.exists, "the chooser does not say the saved choices cannot be read")
+    XCTAssertFalse(sheet.buttons["Clear Saved Choice"].exists, "no entry can be cleared")
+
+    let checkbox = sheet.checkBoxes["Always use this for public.geojson files"]
+    XCTAssertTrue(checkbox.exists, "wrong checkbox")
+    XCTAssertFalse(checkbox.isEnabled, "the checkbox can still ask for a save")
+    XCTAssertEqual(checkbox.value as? Int, 0, "the checkbox is on")
+
+    let attachment = XCTAttachment(screenshot: sheet.screenshot())
+    attachment.name = "open-with-unreadable-saved-choices-\(appearance)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+
+    sheet.buttons["Cancel"].click()
+    XCTAssertTrue(waitUntilGone(sheet, timeout: 10), "the chooser stayed after Cancel")
+  }
 }

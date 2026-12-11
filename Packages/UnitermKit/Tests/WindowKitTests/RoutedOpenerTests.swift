@@ -502,6 +502,47 @@ final class RoutedOpenerTests: XCTestCase {
     XCTAssertEqual(used.buttons.map(\.title).last, "Clear Saved Choice")
   }
 
+  /// Catches an Open With that refuses the file, or reports a save as done, when the whole stored
+  /// value cannot be read. When the value is unreadable from the start the chooser already says
+  /// so, and nothing is posted. When it becomes unreadable while the chooser is up, one notice
+  /// says the choice was not saved. Either way the file opens and the value stays as stored.
+  func testOpenWithOpensTheFileAndNeverReportsASaveThatWroteNothing() async throws {
+    let key = SavedChoiceStore.defaultsKey
+
+    for late in [false, true] {
+      let fixture = try makeFixture()
+      let anchor = try fixture.anchoredWindow()
+      let file = try fixture.textFile("a.txt")
+      fixture.defaults.set(late ? ["public.json": "data"] : ["garbage"], forKey: key)
+
+      let before = anchor.controller.statusCenter.history.count
+      var saved: String?
+
+      let report = await fixture.opener.openWithChoice(file, from: anchor) { model, _ in
+        // The user ticks the checkbox whenever the chooser enables it.
+        model.alwaysUse = model.canSaveChoice
+
+        if late {
+          fixture.defaults.set(["garbage"], forKey: key)
+        }
+
+        let outcome = model.confirm()
+        saved = model.savedAppletTypeID
+        return outcome
+      }
+
+      XCTAssertEqual(report.opened.count, 1, "late: \(late)")
+      XCTAssertTrue(report.failures.isEmpty, "late: \(late)")
+      XCTAssertNil(saved, "late: \(late)")
+      XCTAssertEqual(fixture.defaults.array(forKey: key) as? [String], ["garbage"], "late: \(late)")
+
+      let posted = anchor.controller.statusCenter.history.dropFirst(before).map(\.text)
+      XCTAssertEqual(
+        posted, late ? [RoutedOpener.choiceNotSavedNotice(forType: "public.plain-text")] : [],
+        "late: \(late)")
+    }
+  }
+
   /// Catches a window opened by the routed path that borrows the active window's directory.
   func testWindowSetOpensARoutedWindowWithoutADirectory() throws {
     let fixture = try makeFixture()

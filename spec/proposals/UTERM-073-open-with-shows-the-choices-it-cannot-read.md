@@ -201,7 +201,7 @@ None.
 
 ### M2: A save never replaces a whole value it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - With a value under the key that is not a dictionary, confirming the chooser with "Always use this" on leaves the
   value exactly as stored
@@ -213,6 +213,25 @@ None.
   saved while it is there. It names no other build
 - The line's final wording settles whether it names removing the key outside uniterm as the way out
 - The store's doc comment states the writers' rule: the key holds a dictionary, and a new shape takes a new key
+
+**As built:**
+
+- The store checks the whole value when it saves, not when the chooser opens. A value written by another process
+  while the chooser is up is left alone too. The chooser's outcome says whether the save was not asked for, saved, or
+  wrote nothing, and the saved pick is recorded only when the save wrote
+- The whole-value line reads "This version of uniterm cannot read what is stored for saved Open With choices. It is
+  kept as it is. No choice can be saved while it is there." It does not name removing the key outside uniterm as the
+  way out. See the Decision Log
+- When the value becomes unreadable after the chooser opened, the file still opens, and a status notice says the
+  choice was not saved. When it was unreadable from the start, the checkbox is off, so no notice appears. See the
+  Decision Log
+- The writers' rule is a doc comment, so no test can check it. A reviewer reads it
+- The save test covers a string, a number, a list, data, a bool, and a date, compared as serialized property lists.
+  It failed for all six on the code before this milestone. The late-change, alert, and opener tests use the new
+  outcome, so they could not compile there
+- The UI test seeds a string through the launch seed M1 added. It compiles, and it has not run in this milestone
+- The chooser model's "anything stored" flag had no caller outside tests, and is gone. Its tests assert the
+  stored-choice state instead
 
 ## Decision Log
 
@@ -260,6 +279,14 @@ None.
 - 2026-12-11: M1's UI test seeds a non-string value through a new debug-only `UNITERM_DEFAULTS_SEED_PLIST` launch
   variable that the app writes itself. The existing seed takes strings only, and the runner must not write the suite.
   The shared UI test helpers are unchanged. (run best guess)
+- 2026-12-11: M2's whole-value line reads "This version of uniterm cannot read what is stored for saved Open With
+  choices. It is kept as it is. No choice can be saved while it is there." It does not name removing the key outside
+  uniterm. Naming a `defaults delete` would hand the user a destructive command for a value no uniterm build wrote.
+  The decision's Leaves undone already records that way out. (run best guess)
+- 2026-12-11: M2 tells the user about a save that wrote nothing through a warning in the window's status area: "Your
+  choice for <type> files was not saved. This version of uniterm cannot read what is stored for saved Open With
+  choices." The opener said nothing about saves before, so a late failure would otherwise go unseen. The file still
+  opens, and the notice is not counted as a failure to open. (run best guess)
 
 ## References
 
