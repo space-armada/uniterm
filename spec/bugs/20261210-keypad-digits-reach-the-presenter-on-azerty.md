@@ -70,3 +70,8 @@ event's contents need a real keypad.
   need care. It also takes away a route that works.
 
 UTERM-029's `**Revisit:**` line at 229 ties the digit row to a later layout-aware key kind. That stays as it is.
+
+## Hand check, 2026-12-10
+
+The hand-check bundle holds `uterm-029-m1-azerty-keypad-digits`, which drives a real keypad under the French input
+source. It has not been run.

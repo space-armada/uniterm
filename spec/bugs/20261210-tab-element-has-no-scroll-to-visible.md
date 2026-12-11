@@ -81,3 +81,9 @@ a bar of many tabs in a narrow frame. Take the element of a tab past the trailin
 either `accessibilityPerformAction(.scrollToVisible)` or `setAccessibilityFocused(true)`. Assert that `bar.scrollOffset`
 rises and that the tab's `stripFrame` falls inside the viewport. Before the fix the offset stays 0, so the test fails
 for the reason the bug gives. `AppletTabBarTests.swift` lines 157-165 already assert `scrollOffset` in the same style.
+
+## Hand check, 2026-12-10
+
+The VoiceOver session in "Repro" is in the hand-check bundle. The check `uterm-053-m1-many-tabs-voiceover` gained a
+last expected item: whether the bar scrolls to show `Tab 300` when the VoiceOver cursor lands on it. Its result is the
+evidence the design call waits on.

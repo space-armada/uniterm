@@ -71,3 +71,12 @@ out of reach of `make test-package-select`. A reword has no test. A guard for th
 a UI test that sends `osascript -e 'tell application "uniterm" to quit'` while a read is held, in `LayoutUITests`. That
 test fails before the fix only if the probe shows the hole. A logout has no test. A sweep cannot land this fix with a
 failing test.
+
+## Hand checks, 2026-12-10
+
+Both probes are in the hand-check bundle. Neither has been run.
+
+- `uterm-051-m2-quit-event-after-held-quit` sends a quit Apple event as the second quit, from the Dock's **Quit**. Its
+  helper prints a `ROUTE` line that says whether the guard dropped it. The Dock is assumed to send the same event
+  `osascript` does.
+- `uterm-051-m2-logout-after-held-quit` does the same with a real logout. It was in the bundle already.
