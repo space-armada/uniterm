@@ -1,6 +1,6 @@
 # A leading braille blank lets a pane title read as uniterm on the status bar
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Estimate:** small for U+2800 and U+FFFC alone, medium with the same-class bypasses. Two non-trivial decisions:
 whether a leading right-to-left letter that reorders the bar line joins this fix and how, and whether Cyrillic
 look-alike letters join it and how. Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see
@@ -85,6 +85,32 @@ Still open, and each needs the user:
 
 - A leading right-to-left letter that reorders the bar line.
 - Cyrillic look-alike letters.
+
+## Fixed, 2026-12-10
+
+The user settled the two open decisions: follow the Unicode standard for a right-to-left title, and add a look-alike
+map by best practice.
+
+- Right-to-left titles. A label with a right-to-left letter is wrapped in a first-strong isolate, U+2068 to U+2069,
+  as UAX #9 gives for text of unknown direction. The bar's line and each history row take the interface's direction,
+  not the first letter's. So a Hebrew or Arabic title keeps its label, reads in its own direction, and leaves the
+  colon and the text in place. The check reads such a title from its left edge, where the name would draw. So
+  `א uniterm` shows as the pane's kind.
+- Look-alikes. The check compares skeletons, as UTS #39 does. `HostLookAlikes.swift` holds the part of Unicode's
+  confusables table, version 18.0.0, that can bear on the word: 474 characters. `scripts/make-host-look-alikes.py`
+  writes it from `confusables.txt`. `rn` for `m`, a capital `I` drawn as `l`, and the Cyrillic and Greek letters are
+  all covered. Either case reads as the name, as before.
+- Tests. `StatusCenterTests/testReadsAsHostThroughLookAlikeLetters` and
+  `testReadsAsHostWhenARightToLeftTitleDrawsTheNameFirst` failed before the fix, eight cases in all.
+  `StatusBarContentTests/testARightToLeftTitleIsIsolatedInTheBarAndTheHistory` pins the isolate.
+  `StatusBarUITests/testARightToLeftTitleKeepsItsPlaceAndALookAlikeTitleShowsAsTheKind` sets the three titles from a
+  real terminal and keeps a screenshot of each bar for review.
+
+Limits. The right-to-left ranges are the default ones of UAX #9, not the full bidirectional class of each character.
+The check judges a right-to-left title by the words after its last right-to-left letter, which is where a
+left-to-right run draws in such a label. It does not run the whole bidirectional algorithm. A history row's drawing
+with a right-to-left title was not looked at on screen. Nobody who reads a right-to-left script has reviewed the
+screenshots.
 
 ## Sweep critique
 

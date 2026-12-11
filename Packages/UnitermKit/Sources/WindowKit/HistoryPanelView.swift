@@ -570,6 +570,12 @@ final class HistoryCellView: NSTableCellView {
     label.font = .systemFont(ofSize: 11)
     label.lineBreakMode = .byTruncatingTail
     label.maximumNumberOfLines = 1
+
+    // The line follows the interface's direction, never the first letter of a title. A title sets
+    // only its own direction, inside its isolate.
+    label.baseWritingDirection =
+      label.userInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+
     label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     label.translatesAutoresizingMaskIntoConstraints = false
 

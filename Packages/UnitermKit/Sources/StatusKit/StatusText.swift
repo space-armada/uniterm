@@ -42,6 +42,42 @@ public enum StatusText {
     return kept + ellipsis
   }
 
+  /// A label as a line of the bar or the history holds it. A label with a right-to-left letter is
+  /// wrapped in a first-strong isolate, so it draws in its own direction and cannot reorder the
+  /// colon and the text beside it. UAX #9 gives the isolate for text of unknown direction set into
+  /// a line. A label with no such letter draws the same either way in a left-to-right line, so it
+  /// is left as it is.
+  ///
+  /// The label was bounded first, which took out any isolate or override of its own.
+  public static func isolated(_ label: String) -> String {
+    guard label.unicodeScalars.contains(where: isRightToLeftLetter) else { return label }
+
+    return "\u{2068}\(label)\u{2069}"
+  }
+
+  /// Whether the first letter with a direction is right-to-left, which is how a first-strong
+  /// isolate picks the direction of what it holds.
+  static func drawsRightToLeft(_ scalars: String.UnicodeScalarView) -> Bool {
+    guard let first = scalars.first(where: { $0.properties.isAlphabetic }) else { return false }
+
+    return isRightToLeftLetter(first)
+  }
+
+  /// A letter of a right-to-left script. The ranges are the ones UAX #9 gives the classes R and AL
+  /// by default: Hebrew, Arabic, Syriac, Thaana, NKo, and their neighbors, the Hebrew and Arabic
+  /// presentation forms, and the two right-to-left ranges of the supplementary plane. A digit or a
+  /// mark in those ranges has no strong direction, so only letters count.
+  static func isRightToLeftLetter(_ scalar: Unicode.Scalar) -> Bool {
+    guard scalar.properties.isAlphabetic else { return false }
+
+    switch scalar.value {
+    case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF:
+      return true
+    default:
+      return false
+    }
+  }
+
   private static func isBidirectionalControl(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x202A...0x202E, 0x2066...0x2069, 0x200E, 0x200F, 0x061C: return true

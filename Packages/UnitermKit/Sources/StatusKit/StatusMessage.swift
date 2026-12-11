@@ -72,7 +72,8 @@ public enum StatusSource: Sendable, Equatable {
   /// title that starts with `uniterm` before a separator reads as uniterm speaking.
   ///
   /// The title is compared as it draws. Compatibility decomposition folds width variants and other
-  /// look-alike forms, and splits an accented letter from its mark. Case is folded. Combining marks
+  /// compatibility forms, and splits an accented letter from its mark. Either case reads as the
+  /// name. Combining marks
   /// and default-ignorable code points draw nothing of their own, so they are dropped. A
   /// default-ignorable letter, such as a Hangul filler, draws blank and so separates words, as
   /// whitespace does.
@@ -80,6 +81,15 @@ public enum StatusSource: Sendable, Equatable {
   /// Two symbols draw no ink and no Unicode property says so. The braille blank has an advance, so
   /// it separates words. The object replacement character has none, so it is dropped. Measuring
   /// glyph ink in the bar's font found only these two.
+  ///
+  /// A letter of another script can draw like a Latin one, and `rn` can draw like `m`. Unicode's
+  /// confusables table says which characters do, and `HostLookAlikes` holds its part for this word.
+  /// The title reads as the host when its start has the same skeleton as the name, as UTS #39
+  /// compares two strings.
+  ///
+  /// The bar draws a label in the label's own direction. So a title whose first strong letter is
+  /// right-to-left draws its last left-to-right words at the left edge, where the name would be.
+  /// Those words are what is compared then.
   public static func readsAsHost(_ name: String) -> Bool {
     var drawn = String.UnicodeScalarView()
 
@@ -109,30 +119,65 @@ public enum StatusSource: Sendable, Equatable {
       drawn.append(properties.isWhitespace || scalar == Self.brailleBlank ? " " : scalar)
     }
 
-    let text = String(drawn).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let host = "uniterm"
+    let leading = StatusText.drawsRightToLeft(drawn) ? leftEdgeOfRightToLeft(drawn) : drawn[...]
+    let text = Array(
+      String(leading).trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars)
 
-    guard text.hasPrefix(host) else { return false }
+    return HostLookAlikes.hostSkeletons.contains { starts(text, withSkeleton: $0) }
+  }
 
-    guard let next = text.dropFirst(host.count).first else { return true }
+  /// The words a right-to-left label draws at its left edge: what follows its last right-to-left
+  /// letter. They are left-to-right, so they draw in the order they are stored.
+  private static func leftEdgeOfRightToLeft(
+    _ drawn: String.UnicodeScalarView
+  ) -> String.UnicodeScalarView.SubSequence {
+    guard let last = drawn.lastIndex(where: StatusText.isRightToLeftLetter) else {
+      return drawn[...]
+    }
 
-    return !(next.isLetter || next.isNumber)
+    return drawn[drawn.index(after: last)...]
+  }
+
+  /// Whether `text` starts with characters whose skeleton is `skeleton`, and then ends or goes on
+  /// with something that is not a letter or a number. The character after the name is judged as
+  /// written, so a separator that draws like a letter still separates.
+  private static func starts(_ text: [Unicode.Scalar], withSkeleton skeleton: [Unicode.Scalar])
+    -> Bool
+  {
+    var matched = 0
+
+    for scalar in text {
+      if matched == skeleton.count {
+        let next = Character(scalar)
+
+        return !(next.isLetter || next.isNumber)
+      }
+
+      let prototype = HostLookAlikes.prototypes[scalar] ?? [scalar]
+
+      guard skeleton[matched...].starts(with: prototype) else { return false }
+
+      matched += prototype.count
+    }
+
+    return matched == skeleton.count
   }
 
   /// The source as the history names it in full. Only the host reads as plain `uniterm`. A pane's
   /// stable ID follows its title, and an applet's or a script source's issued ID follows its name,
   /// so two sources never share a full label. A pane whose title would read as the host shows as
-  /// `Pane` and its ID instead.
+  /// `Pane` and its ID instead. A name with a right-to-left letter is isolated, so the ID after it
+  /// stays after it.
   public var historyLabel: String {
     switch self {
     case .pane(let id, let name):
-      return "\(Self.readsAsHost(name) ? "Pane \(id)" : name) (pane \(id))"
+      return "\(Self.readsAsHost(name) ? "Pane \(id)" : StatusText.isolated(name)) (pane \(id))"
 
     case .applet(let id, let name):
-      return "\(name) (applet \(id))"
+      return "\(StatusText.isolated(name)) (applet \(id))"
 
     case .script(let id, let name, _):
-      return "\(name) (source \(id))"
+      return "\(StatusText.isolated(name)) (source \(id))"
 
     case .uniterm:
       return "uniterm"

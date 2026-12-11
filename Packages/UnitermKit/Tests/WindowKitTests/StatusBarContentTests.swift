@@ -230,6 +230,28 @@ final class StatusBarContentTests: XCTestCase {
     XCTAssertEqual(StatusBarContent.historyLine(message), "warning  vim (pane 3): swap file")
   }
 
+  /// Catches a right-to-left title set into a line with nothing around it, which lets it reorder
+  /// the colon, the ID, and the text beside it. The title is wrapped in a first-strong isolate, and
+  /// the ID and the text stay outside it. A title with no right-to-left letter is not wrapped.
+  ///
+  /// It cannot prove how the line draws. A screenshot of the bar does.
+  func testARightToLeftTitleIsIsolatedInTheBarAndTheHistory() {
+    let title = "\u{05E9}\u{05DC}\u{05D5}\u{05DD}"
+    let isolated = "\u{2068}\(title)\u{2069}"
+    let source = StatusSource.pane(id: 3, name: title)
+
+    XCTAssertEqual(StatusBarContent.sourceLabel(source, includesPaneID: false), isolated)
+    XCTAssertEqual(StatusBarContent.sourceLabel(source), "\(isolated) (pane 3)")
+    XCTAssertEqual(
+      StatusBarContent.sourceLabel(.applet(id: 4, name: title)), "\(isolated) (applet 4)")
+    XCTAssertEqual(
+      StatusBarContent.sourceLabel(.pane(id: 3, name: "vim \u{05D0}"), includesPaneID: false),
+      "\u{2068}vim \u{05D0}\u{2069}")
+    XCTAssertEqual(
+      StatusBarContent.sourceLabel(.pane(id: 3, name: "caf\u{00E9}"), includesPaneID: false),
+      "caf\u{00E9}")
+  }
+
   // MARK: Regions
 
   /// Catches a region that lands on the wrong edge's list.
