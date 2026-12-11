@@ -203,7 +203,7 @@ jobs:
         timeout-minutes: 38
         env:
           GIT_ALLOW_PROTOCOL: file
-        run: make test-app-shard SHARD=${{ strategy.job-index }} SHARDS=${{ strategy.job-total }} UI_CRASH_RISK=1
+        run: make test-app-shard SHARD=${{ strategy.job-index }} SHARDS=${{ strategy.job-total }}
 
       # Runs after a passing shard too, since the crashes seen locally followed passing runs.
       - name: Report crash reports from this shard

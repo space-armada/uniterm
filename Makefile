@@ -56,12 +56,6 @@ SHARD ?=
 SHARDS ?=
 # Space-separated swift test filters, for test-package-select.
 PACKAGE_TESTS ?=
-# Set to 1 to run the UI classes that are opt-in on a local machine, for the test-app targets. Runs
-# that held PaneInspectorUITests ended with other apps on the machine crashed. CI sets it, since a
-# runner has no other apps to lose. xcodebuild hands a TEST_RUNNER_ variable to the test runner
-# with the prefix taken off.
-UI_CRASH_RISK ?=
-export TEST_RUNNER_UNITERM_UI_CRASH_RISK := $(UI_CRASH_RISK)
 # Start of the window ci-first-try-report measures, in UTC, such as 2026-12-05T19:08:00Z.
 SINCE ?=
 # End of that window, in UTC. Empty means now.

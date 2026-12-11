@@ -80,8 +80,6 @@ session. Runs crashed Finder, WezTerm, and Chrome this way. See
   thread, and go on with the UI runs.
 - A session that cannot read that folder says so after the first UI run. It does not go on as if the folder were
   clean.
-- `PaneInspectorUITests` is opt-in on a local machine. A local run skips the class unless the make target gets
-  `UI_CRASH_RISK=1`. CI sets it, so CI still runs the class. Pass it locally only when the user asks for that run.
 - No test drives Finder. A test that needs another app in front brings Calculator forward, through
   `UITests/OtherAppForeground.swift`.
 
