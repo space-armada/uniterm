@@ -1,6 +1,6 @@
 # UTERM-071: The Layout File Keeps the Windows and Nodes It Cannot Read
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
 **Updated:** 2026-12-11
 
@@ -669,6 +669,8 @@ None.
 - 2026-12-11: Corrected M3's As built line on the order of copies. A rename that fails and succeeds later lands above
   a newer copy. It said before: "A copy takes the index above every copy of either name, so the copies stay in the
   order they were made." (run best guess)
+- 2026-12-11: Implemented. M1 to M3 are built and reviewed. The UI classes for the row did not run, and stay a check
+  left to the user.
 
 ## References
 
