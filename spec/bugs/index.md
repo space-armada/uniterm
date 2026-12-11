@@ -142,3 +142,4 @@
 | [20261210-proposal-text-stale-after-later-changes](20261210-proposal-text-stale-after-later-changes.md) | Four proposals still state hand checks and behavior that later work changed | fixed |
 | [20261210-quit-writes-every-tabs-scrollback-on-main-thread](20261210-quit-writes-every-tabs-scrollback-on-main-thread.md) | Quitting writes every shell tab's scrollback on the main thread | open, not confirmed |
 | [20261210-debugger-deadline-test-fails-in-a-full-package-run](20261210-debugger-deadline-test-fails-in-a-full-package-run.md) | The debugger's deadline test fails in a full package run, and passes alone | open, not confirmed |
+| [20261211-prompt-click-writes-cursor-keys-while-input-is-off](20261211-prompt-click-writes-cursor-keys-while-input-is-off.md) | A click on a shell prompt may write cursor keys while the terminal's input is off | open, not confirmed |
