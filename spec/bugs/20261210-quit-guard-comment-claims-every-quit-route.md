@@ -86,3 +86,21 @@ Both probes are in the hand-check bundle. Neither has been run.
 The user picked on 2026-12-10: probe the quit Apple event with a UI test, then act on the result. If the guard
 misses the event, guard it where the event is handled. The comment names a logout as assumed until the logout hand
 check is run. If the test runner may not send the event, the hand check in the bundle stands in.
+
+## Partial fix, 2026-12-10
+
+The comment now says what is proved. The Quit menu item comes through `terminate(_:)`. A quit Apple event is named as
+assumed.
+
+The probe by UI test could not run. `NSRunningApplication.terminate()` returned false from the test runner, so the
+runner may not send the event. The test was dropped. It aimed at the build under test by its bundle path, so it could
+not have reached another uniterm.
+
+What the attempt left behind is kept. The guard now tells the debug test hook when it drops a quit, and the hook
+writes `<release file>.dropped-N`. `LayoutUITests/testARepeatedQuitKeyDuringTheHeldReadStillEndsInTheFirstQuit` waits
+for that file. So it now proves the guard dropped the second Cmd-Q, where before it only saw the app outlive the key.
+
+Still open: whether a quit Apple event and a logout pass through the guard. The hand checks
+`uterm-051-m2-quit-event-after-held-quit` and `uterm-051-m2-logout-after-held-quit` answer that. If either shows the
+process ending, guard the event where it is handled. If both show the drop, state it in the comment and close this
+bug.

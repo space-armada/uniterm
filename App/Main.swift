@@ -19,6 +19,13 @@ enum UnitermMain {
     (application as? UnitermApplication)?.holdsQuit = { [weak delegate] in
       delegate?.isHoldingQuit == true
     }
+
+    #if DEBUG
+      (application as? UnitermApplication)?.droppedQuit = {
+        LayoutReadHoldTestHook.noteDroppedQuit(environment: debugEnvironment)
+      }
+    #endif
+
     application.setActivationPolicy(.regular)
     application.run()
   }
