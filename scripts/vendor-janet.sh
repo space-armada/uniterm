@@ -74,7 +74,12 @@ trap 'rm -rf "$work"' EXIT
 
 tar -xzf "$tarball" -C "$work" --strip-components=1
 
-if ! (cd "$work" && make build/c/janet.c build/c/shell.c >"$work/build.log" 2>&1); then
+# Janet's make stamps the build with `git log` of the folder it runs in. The tarball has no git, and
+# the work folder sits inside this repo, so that would be this repo's HEAD, and the output would
+# differ at every commit. The build is given Janet's own commit, as a build in Janet's repo has.
+build_id="\"\\\"${JANET_COMMIT:0:7}\\\"\""
+
+if ! (cd "$work" && make JANET_BUILD="$build_id" build/c/janet.c build/c/shell.c >"$work/build.log" 2>&1); then
   cat "$work/build.log" >&2
   die "Janet's make failed."
 fi
