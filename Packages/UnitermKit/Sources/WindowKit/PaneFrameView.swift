@@ -50,6 +50,9 @@ struct PaneControlMark: Equatable {
   /// The control the pane had when the layout was saved. It is inactive until the user enables it.
   var savedIntent: PaneAccessMode?
 
+  /// The pane holds a saved control this build cannot read. It is inert and kept as it was.
+  var holdsUnreadControl = false
+
   var enableAvailable: Bool
   var revokeAvailable: Bool
 
@@ -157,7 +160,7 @@ struct PaneControlMark: Equatable {
   /// disconnects the pane.
   var isShown: Bool {
     access != .disconnected || driver != .none || owner != nil || inUnownedGroup
-      || !controllers.isEmpty || savedIntent != nil || !adoptionLines.isEmpty
+      || !controllers.isEmpty || savedIntent != nil || !adoptionLines.isEmpty || holdsUnreadControl
   }
 
   /// The lines the badge's tooltip shows: the mode, the owner, the driver, and the keys the controller
@@ -221,6 +224,10 @@ struct PaneControlMark: Equatable {
       lines.append("Saved as \(savedIntent.rawValue). Enable it again to resume.")
     }
 
+    if holdsUnreadControl {
+      lines.append("Holds control this build cannot read. It is kept as it was.")
+    }
+
     return lines
   }
 
@@ -229,6 +236,7 @@ struct PaneControlMark: Equatable {
     [
       access.rawValue, owner.map { "owned by \($0)" },
       keys == nil ? nil : "controller taking keys",
+      holdsUnreadControl ? "holds unread control" : nil,
     ].compactMap { $0 }.joined(separator: ", ")
   }
 }

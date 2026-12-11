@@ -212,6 +212,53 @@ final class PlaceholderPaneReviewUITests: UnitermUITestCase {
     XCTAssertEqual(app.state, .runningForeground, "the app did not survive the close")
   }
 
+  /// Keeps a shell whose saved control this build cannot read, with its badge's menu open, in Light
+  /// and Dark for a person to judge. It also catches an unread control that shows no badge, or a
+  /// badge that does not say what the pane holds.
+  func testUnreadControlMarkerForReview() throws {
+    let check = "uterm-071-m2-unread-control-look"
+
+    try plantLayout(
+      """
+      {"version":6,"windows":[{"frame":{"x":120,"y":120,"width":900,"height":600},"highWaterMark":1,
+      "focusedPane":1,"tree":{"kind":"pane","id":1,"control":{"access" : "synthetic-future-mode"},
+      "applet":\(Self.shell)}}]}
+      """)
+
+    let app = launchApp(settings: ["appearance": "light"])
+    let window = mainWindow(in: app)
+    _ = waitForTerminal(in: app)
+
+    let badge = window.buttons["pane-control-1"]
+    XCTAssertTrue(badge.appears(timeout: 10), "a pane holding an unread control shows no badge")
+    XCTAssertEqual(badge.value as? String, "disconnected, holds unread control")
+
+    let line = "Holds control this build cannot read. It is kept as it was."
+
+    func capture(_ appearance: String) {
+      settleForScreenshot()
+      keepForReview(window, check: check, name: "\(appearance)-badge")
+
+      badge.click()
+
+      let item = app.menuItems.matching(NSPredicate(format: "title == %@", line)).firstMatch
+      XCTAssertTrue(item.appears(timeout: 5), "the badge's menu does not say what the pane holds")
+
+      let menu = app.menus.containing(.menuItem, identifier: "pane-control-disconnect").firstMatch
+      settleForScreenshot()
+      keepForReview(menu, check: check, name: "\(appearance)-menu")
+
+      app.typeKey(.escape, modifierFlags: [])
+    }
+
+    capture("light")
+
+    chooseAppearance("Dark", in: app)
+    capture("dark")
+
+    chooseAppearance("Light", in: app)
+  }
+
   /// The pane holds a placeholder with its heading, its reason, and the type it was saved as.
   private func assertPlaceholder(in pane: XCUIElement, reason: String, type: String) {
     let placeholder = pane.descendants(matching: .any)["placeholder-pane"]

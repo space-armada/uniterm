@@ -385,6 +385,22 @@ final class LayoutKeptNodeTests: XCTestCase {
       XCTAssertTrue(Set(members.keys).isSubset(of: known), "\(object): \(members.keys.sorted())")
     }
 
+    // A control or record this build wrote must read back in full, or it would be kept unread.
+    func entry(_ value: Any, as object: String) {
+      guard let members = value as? [String: Any] else { return XCTFail("\(object) is no object") }
+
+      let known = LayoutCodec.entryMembers[object] ?? []
+      XCTAssertTrue(Set(members.keys).isSubset(of: known), "\(object): \(members.keys.sorted())")
+    }
+
+    guard case .split(_, _, let children) = decoded.windows[0].tree,
+      case .group(_, _, _, let readRecord, .pane(_, _, let readControl)) = children[0].node
+    else { return XCTFail("the tree did not read back as written") }
+
+    XCTAssertTrue(readControl.isReadable)
+    XCTAssertEqual(readControl.withoutBytes, control)
+    XCTAssertEqual(readRecord?.isReadable, true)
+
     let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     check(root, as: "file")
 
@@ -398,6 +414,14 @@ final class LayoutKeptNodeTests: XCTestCase {
       check(node, as: kind)
 
       if let description = node["applet"] { check(description, as: "description") }
+
+      if let control = node["control"] as? [String: Any] {
+        entry(control, as: "control")
+
+        if let exec = control["exec"] { entry(exec, as: "exec") }
+      }
+
+      if let record = node["controller"] { entry(record, as: "record") }
       if let inner = node["node"] as? [String: Any] { walk(inner) }
 
       for child in node["children"] as? [[String: Any]] ?? [] {

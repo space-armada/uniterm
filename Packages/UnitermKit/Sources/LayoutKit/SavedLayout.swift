@@ -6,13 +6,24 @@ import PaneModel
 /// The control a pane had when the layout was saved. It is inert intent: a restored pane starts
 /// disconnected with no driver whatever this says, and the user enables it again by hand.
 ///
-/// An exec declaration saves its argv, its directory, and the names of the environment keys it
-/// needs. It never saves an environment value, an approval, or a process, so a restored exec pane
-/// runs nothing until the user chooses Run.
+/// An exec declaration this build makes saves its argv, its directory, and the names of the
+/// environment keys it needs. It never holds an environment value, an approval, or a process, so a
+/// restored exec pane runs nothing until the user chooses Run.
+///
+/// A control read from a file holds that file's bytes in `verbatim`, and a save writes them back
+/// unchanged until the user or a program changes the control. A control this build cannot read in
+/// full is unread: it reads as disconnected with no declaration, and only its bytes are kept. They
+/// are written back as the file had them, whatever they hold, and nothing in them is acted on.
 public struct SavedPaneControl: Sendable, Equatable {
   public var access: PaneAccessMode
   public var driver: PaneDriverKind
   public var exec: ExecDeclaration?
+
+  /// The control's exact bytes from the file it was read from, or nil for a control made here.
+  public private(set) var verbatim: Data?
+
+  /// False for a control this build could not read in full. Its fields are then empty.
+  public private(set) var isReadable = true
 
   public init(access: PaneAccessMode, driver: PaneDriverKind, exec: ExecDeclaration? = nil) {
     self.access = access
@@ -21,6 +32,29 @@ public struct SavedPaneControl: Sendable, Equatable {
   }
 
   public static let disconnected = SavedPaneControl(access: .disconnected, driver: .none)
+
+  /// The control a file held, read in full, with the bytes it was read from.
+  public static func read(
+    access: PaneAccessMode, driver: PaneDriverKind, exec: ExecDeclaration?, bytes: Data
+  ) -> SavedPaneControl {
+    var control = SavedPaneControl(access: access, driver: driver, exec: exec)
+    control.verbatim = bytes
+    return control
+  }
+
+  /// A control this build cannot read. It grants nothing, declares nothing, and keeps its bytes.
+  public static func unread(_ bytes: Data) -> SavedPaneControl {
+    var control = SavedPaneControl.disconnected
+    control.verbatim = bytes
+    control.isReadable = false
+    return control
+  }
+
+  /// The control without the bytes it was read from, as a change in this build leaves it. An
+  /// unread control has nothing else, so it becomes disconnected.
+  public var withoutBytes: SavedPaneControl {
+    SavedPaneControl(access: access, driver: driver, exec: exec)
+  }
 }
 
 /// The controller a saved group last belonged to, as the strings the layout file holds. It is a
@@ -30,17 +64,45 @@ public struct SavedPaneControl: Sendable, Equatable {
 /// The fields mirror a remembered approval's selector. `artifact` is `package`, `file`, or `driver`.
 /// `kind` is `version` or `identity`. `id` is the controller ID, and a file version has none.
 /// `value` is the version digest or the key fingerprint.
+///
+/// A record read from a file holds that file's bytes in `verbatim`, and a save writes them back
+/// unchanged until the group is given to another controller. A record this build cannot read as
+/// these four strings is unread: its fields are empty, so no selector accepts it, and only its bytes
+/// are kept.
 public struct SavedGroupRecord: Sendable, Equatable {
   public var artifact: String
   public var kind: String
   public var id: String?
   public var value: String
 
+  /// The record's exact bytes from the file it was read from, or nil for a record made here.
+  public private(set) var verbatim: Data?
+
+  /// False for a record this build could not read as its four strings.
+  public private(set) var isReadable = true
+
   public init(artifact: String, kind: String, id: String?, value: String) {
     self.artifact = artifact
     self.kind = kind
     self.id = id
     self.value = value
+  }
+
+  /// The record a file held, read as its strings, with the bytes it was read from.
+  public static func read(
+    artifact: String, kind: String, id: String?, value: String, bytes: Data
+  ) -> SavedGroupRecord {
+    var record = SavedGroupRecord(artifact: artifact, kind: kind, id: id, value: value)
+    record.verbatim = bytes
+    return record
+  }
+
+  /// A record this build cannot read. It names no controller and keeps its bytes.
+  public static func unread(_ bytes: Data) -> SavedGroupRecord {
+    var record = SavedGroupRecord(artifact: "", kind: "", id: nil, value: "")
+    record.verbatim = bytes
+    record.isReadable = false
+    return record
   }
 }
 

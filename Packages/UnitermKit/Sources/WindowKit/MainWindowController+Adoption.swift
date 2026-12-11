@@ -48,7 +48,7 @@ extension MainWindowController {
   /// when it is made, so a run that ends before the layout is saved still leaves its record.
   func recordNewGroups() {
     for group in paneArea.tree.groups where knownGroups.insert(group.id).inserted {
-      groupRecords[group.id] = recordSelector(for: group.owner, source: group.source)
+      groupRecords.set(recordSelector(for: group.owner, source: group.source), for: group.id)
     }
   }
 }
@@ -118,7 +118,7 @@ extension MainWindowController {
       $0.owner == nil && $0.source == source && restoredGroups.contains($0.id)
     }
 
-    let matched = candidates.filter { groupRecords[$0.id]?.matches(identity) == true }
+    let matched = candidates.filter { groupRecords.selector(of: $0.id)?.matches(identity) == true }
 
     return (candidates, matched)
   }
@@ -220,7 +220,7 @@ extension MainWindowController {
       control(of: source).access == .remoteControlled,
       let group = paneArea.tree.groups.first(where: { $0.id == id }),
       group.owner == nil, group.source == source, restoredGroups.contains(id),
-      groupRecords[id]?.matches(facts.identity) == true,
+      groupRecords.selector(of: id)?.matches(facts.identity) == true,
       !paneArea.tree.groups.contains(where: { $0.owner == owner && $0.source == source }),
       adoptionBlock(of: group, source: source) == nil,
       paneArea.adopt(id, by: owner)
@@ -349,7 +349,7 @@ extension MainWindowController {
 
         case .mismatch:
           let recorded =
-            groupRecords[group.id].map { "It belongs to \($0.groupDescription)." }
+            groupRecords.selector(of: group.id).map { "It belongs to \($0.groupDescription)." }
             ?? "It records no controller."
 
           lines.append(

@@ -1,6 +1,51 @@
 import ControllerPackage
 import ControllerTrust
 import LayoutKit
+import PaneModel
+
+/// The controller record of each group of one window: the selector it names, and the record a file
+/// held when the group was restored from one.
+///
+/// A restored record keeps the file's bytes, and a save writes them back until the group's record
+/// is set in this build.
+///
+/// A record counts as read only when a selector accepts it. One no selector accepts is held unread:
+/// it names nothing here, nothing shows its strings, and a newer build may still read its bytes.
+struct GroupRecordTable {
+  private var selectors: [NodeID: ControllerSelector] = [:]
+  private var held: [NodeID: SavedGroupRecord] = [:]
+
+  /// Takes a group's record from a restored layout.
+  mutating func restore(_ record: SavedGroupRecord, for group: NodeID) {
+    let selector = ControllerSelector(record: record)
+
+    selectors[group] = selector
+
+    guard let bytes = record.verbatim else {
+      held[group] = nil
+      return
+    }
+
+    held[group] = selector == nil ? .unread(bytes) : record
+  }
+
+  /// Sets the controller a group's record names in this build, or none. Any held record goes.
+  mutating func set(_ selector: ControllerSelector?, for group: NodeID) {
+    selectors[group] = selector
+    held[group] = nil
+  }
+
+  /// The selector the group's record names, or nil when it names none this build accepts.
+  func selector(of group: NodeID) -> ControllerSelector? {
+    selectors[group]
+  }
+
+  /// What a save writes for the group: the held record as the file had it, or the record of the
+  /// selector set here.
+  func saved(of group: NodeID) -> SavedGroupRecord? {
+    held[group] ?? selectors[group]?.groupRecord
+  }
+}
 
 /// How a saved group's record and a verified selector stand for each other.
 ///

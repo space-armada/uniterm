@@ -10,8 +10,8 @@ its fiber". Every row runs serially in the main checkout. No row branches or wor
 | Row | Milestone | Status |
 |---|---|---|
 | UTERM-071 M1-M3 | M1 | DONE |
-| UTERM-071 M1-M3 | M2 | IN PROGRESS |
-| UTERM-071 M1-M3 | M3 | QUEUED |
+| UTERM-071 M1-M3 | M2 | DONE |
+| UTERM-071 M1-M3 | M3 | IN PROGRESS |
 | UTERM-072 M1 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M2 | QUEUED |
@@ -114,5 +114,61 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
 2026-12-07 log entry), UTERM-017 (line 59 and a 2026-12-06 entry), and UTERM-042 (line 228 and a 2026-12-06 entry).
 
 ## M2: a control and a group record are kept as written
+
+Commit: "Write a pane's control and a group's record back as the layout file had them".
+
+A pane's control, with its exec declaration, and a group's controller record are each held as the exact bytes the file
+had. A save writes them back until the control or the record changes in this build. A control with an unknown mode,
+driver, or member is unread as a whole: the pane runs disconnected, declares nothing, and its badge says it holds
+control this build cannot read. Held bytes travel with a pane through a move and a close and reopen, and stay inert.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`: pass.
+- `caffeinate -dimsu make test-package`, the full suite, after the last edit: pass, 1,009 s.
+- `xcodebuild build-for-testing`: pass after the first round. The UI test file did not change in the fix round.
+- **Not run: `LayoutUITests`, `PlaceholderPaneReviewUITests`, `RestoredGroupAdoptionUITests`, `ExecPaneUITests`.** The
+  daemon guard exited 3 again, with the same ten apps. The new test
+  `PlaceholderPaneReviewUITests/testUnreadControlMarkerForReview` has never run, and nobody has seen the badge or its
+  menu on screen.
+
+Scope: the plan's list, plus `PlaceholderPaneReviewUITests` for the new test. Nothing else widened.
+
+### A contract that changed
+
+A declaration with a member this build does not know used to be declared without that member, and the next save left
+the member out. A hand-added `"environment":{"TOKEN":"secret"}` was scrubbed that way. Now the whole control is unread.
+Nothing is declared, and the bytes are written back as the file had them, the value included. This follows the settled
+decision "A part this build does not hold" and the accepted risk "Keeping bytes holds paths and bookmarks". The ADR
+check found it consistent with ADR-03 and ADR-18 P3 and P4, since nothing unread is acted on.
+
+### Best guesses
+
+Each is in the proposal's Decision Log, dated 2026-12-11.
+
+- Run and a driver's end keep the held bytes, since neither is in the save. If wrong, `set(driver:)` drops them.
+- An adoption the user allows keeps a held record, since the record already names the adopter. Give Group drops it.
+- A control with driver `exec` and no declaration this build can read is unread. Its saved mode no longer shows.
+- A move or a reopen carries what a save would write. A mode the user enabled shows at the destination as saved
+  intent, and is not live.
+
+### Review
+
+- Fixed, confirmed: a record the selector refuses counted as read, and the Pane Inspector printed its strings. The
+  proposal says such a record is kept as bytes. It is now held unread. A test failed before the fix.
+- Fixed: two test helpers skipped where they should fail.
+- Added: a test that pins the order on a move, declare first and carry second. Swapping the order made it fail.
+- Removed: the reader's interpreter-path check, which the members table made unreachable. A test still pins that an
+  interpreter path makes the control unread.
+- Fixed: comments that overpromised about environment values, a comment naming the wrong cause, and doc layout.
+- ADR check: no conflict, no deviation, no candidate.
+- Reviewer notes, not acted on: the guard that drops held bytes on a declaration given in this build has no live
+  caller on a pane with held bytes. `LayoutGroupCodecTests.record(of:)`, older code, still skips where it could fail.
+
+### Left open
+
+- The four UI classes, and a look at the badge captures.
+
+## M3: kept-aside copies stay
 
 In progress.

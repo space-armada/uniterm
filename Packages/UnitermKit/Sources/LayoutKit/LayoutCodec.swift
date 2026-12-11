@@ -136,6 +136,18 @@ public enum LayoutCodec {
     "description": ["type", "version", "payload"],
   ]
 
+  /// The members this build reads in a pane's control, its exec declaration, and a group's
+  /// controller record.
+  ///
+  /// Each of these is one entry the version does not pin. One with a member outside its list is
+  /// kept unread as a whole and written back. A newer member then never moves the version and is
+  /// never dropped.
+  static let entryMembers: [String: Set<String>] = [
+    "control": ["access", "driver", "exec"],
+    "exec": ["package", "argv", "directory", "environmentKeys"],
+    "record": ["artifact", "kind", "id", "value"],
+  ]
+
   /// The node kinds this build reads. Any other kind is kept as a stand-in pane.
   static let nodeKinds: Set<String> = ["pane", "split", "group"]
 
@@ -244,6 +256,8 @@ public enum LayoutCodec {
   }
 
   private static func encode(_ record: SavedGroupRecord) -> JSONOut {
+    if let verbatim = record.verbatim { return .raw(verbatim) }
+
     var fields: [(String, JSONOut)] = [
       ("artifact", .string(record.artifact)), ("kind", .string(record.kind)),
     ]
@@ -272,7 +286,9 @@ public enum LayoutCodec {
         ("kind", .string("pane")), ("id", .unsigned(id.rawValue)),
       ]
 
-      if control != .disconnected {
+      if let verbatim = control.verbatim {
+        members.append(("control", .raw(verbatim)))
+      } else if control != .disconnected {
         var fields: [(String, JSONOut)] = [
           ("access", .string(control.access.rawValue)),
           ("driver", .string(control.driver.rawValue)),
@@ -607,52 +623,78 @@ public enum LayoutCodec {
     return .split(id: id, axis: axisName == "row" ? .row : .column, children: children)
   }
 
-  /// A group's record. One that is missing, damaged, or of an unexpected shape reads as none, so a
-  /// damaged record never makes the layout unreadable and never offers the group to anyone.
+  /// A group's record, or nil when the group has none. A record of any other shape than its four
+  /// strings is kept unread, so a damaged or newer record never makes the layout unreadable, never
+  /// offers the group to anyone, and is written back as it was.
   private static func decodeRecord(_ raw: RawJSON?) -> SavedGroupRecord? {
-    guard let raw, let members = try? Members(raw.members()),
+    guard let raw else { return nil }
+
+    guard let members = try? Members(raw.members(), known: "record", in: entryMembers),
       let artifact = members["artifact"]?.text, let kind = members["kind"]?.text,
       let value = members["value"]?.text
-    else { return nil }
+    else { return .unread(raw.bytes) }
 
     var id: String?
 
     if let idValue = members["id"] {
-      guard let text = idValue.text else { return nil }
+      guard let text = idValue.text else { return .unread(raw.bytes) }
 
       id = text
     }
 
-    return SavedGroupRecord(artifact: artifact, kind: kind, id: id, value: value)
+    return .read(artifact: artifact, kind: kind, id: id, value: value, bytes: raw.bytes)
   }
 
-  /// A pane's saved control. A missing, damaged, or unknown value reads as disconnected, since it
-  /// is only intent and never grants anything.
+  /// A pane's saved control, or disconnected when the pane has none.
+  ///
+  /// One this build cannot read in full is kept unread: an access mode or a driver it does not
+  /// know, a member it does not know, an exec driver with no declaration it can read, or a
+  /// declaration it cannot read.
+  ///
+  /// An unread control is only intent. It grants nothing and declares nothing.
   private static func decodeControl(_ raw: RawJSON?) -> SavedPaneControl {
-    guard let raw, let members = try? Members(raw.members()) else { return .disconnected }
+    guard let raw else { return .disconnected }
 
-    let access = members["access"]?.text.flatMap(PaneAccessMode.init(rawValue:)) ?? .disconnected
-    let exec = members["exec"].flatMap(decodeExec)
-    let driver =
-      exec == nil
-      ? PaneDriverKind.none
-      : members["driver"]?.text.flatMap(PaneDriverKind.init(rawValue:)) ?? PaneDriverKind.none
+    guard let members = try? Members(raw.members(), known: "control", in: entryMembers),
+      let access = members["access"]?.text.flatMap(PaneAccessMode.init(rawValue:))
+    else { return .unread(raw.bytes) }
 
-    return SavedPaneControl(access: access, driver: driver, exec: exec)
+    var driver = PaneDriverKind.none
+
+    if let value = members["driver"] {
+      guard let known = value.text.flatMap(PaneDriverKind.init(rawValue:)) else {
+        return .unread(raw.bytes)
+      }
+
+      driver = known
+    }
+
+    var exec: ExecDeclaration?
+
+    if let value = members["exec"] {
+      guard let declaration = decodeExec(value) else { return .unread(raw.bytes) }
+
+      exec = declaration
+    }
+
+    if driver == .exec, exec == nil { return .unread(raw.bytes) }
+
+    return .read(access: access, driver: driver, exec: exec, bytes: raw.bytes)
   }
 
-  /// A saved exec declaration. One that is damaged, or that the declaration's own checks refuse,
-  /// reads as none, so a damaged file can never name a program to run. Any field beyond these,
-  /// such as an environment value a hand edit added, is not read.
+  /// A saved exec declaration, or nil when it cannot be read.
+  ///
+  /// One that is damaged, holds a member this build does not know, or that the declaration's own
+  /// checks refuse reads as none, so a damaged file can never name a program to run. Its control
+  /// is then kept unread.
+  ///
+  /// An interpreter path is such an unknown member, so a hand edit can never run a trusted package
+  /// under a binary of its own choosing.
   private static func decodeExec(_ raw: RawJSON) -> ExecDeclaration? {
-    guard let members = try? Members(raw.members()),
+    guard let members = try? Members(raw.members(), known: "exec", in: entryMembers),
       let argv = try? members["argv"]?.elements().map({ $0.text }),
       let keys = try? (members["environmentKeys"]?.elements() ?? []).map({ $0.text })
     else { return nil }
-
-    guard !ExecDeclaration.interpreterFieldNames.contains(where: { members[$0] != nil }) else {
-      return nil
-    }
 
     let arguments = argv.compactMap { $0 }
     let names = keys.compactMap { $0 }
@@ -689,8 +731,11 @@ public enum LayoutCodec {
 
     /// The members of an object the version rule pins. A member outside its list throws, so the
     /// object is kept unread instead of saved without it.
-    init(_ members: [(key: String, value: RawJSON)], known object: String) throws {
-      let known = LayoutCodec.knownMembers[object] ?? []
+    init(
+      _ members: [(key: String, value: RawJSON)], known object: String,
+      in table: [String: Set<String>] = LayoutCodec.knownMembers
+    ) throws {
+      let known = table[object] ?? []
 
       guard members.allSatisfy({ known.contains($0.key) }) else { throw KeepUnread() }
 

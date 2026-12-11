@@ -161,7 +161,11 @@ final class LayoutGroupCodecTests: XCTestCase {
 
     let again = try record(of: try LayoutCodec.decode(Data(text.utf8)))
 
-    XCTAssertEqual(again, SavedGroupRecord(artifact: "file", kind: "version", id: nil, value: hex))
+    XCTAssertEqual(
+      again,
+      .read(
+        artifact: "file", kind: "version", id: nil, value: hex,
+        bytes: Data(#"{"artifact":"file","kind":"version","value":"\#(hex)"}"#.utf8)))
 
     let bare = SavedNode.group(
       id: id(3), source: id(1), members: [id(2)],
@@ -181,17 +185,18 @@ final class LayoutGroupCodecTests: XCTestCase {
   }
 
   /// Catches a damaged record that makes the layout unreadable, or one that is half-read into a
-  /// record. Each shape reads as no record, and the group itself still reads.
-  func testAnUnreadableRecordReadsAsNone() throws {
+  /// record. Each shape is kept unread with its bytes and no field, and the group itself still
+  /// reads.
+  func testAnUnreadableRecordIsKeptUnread() throws {
     for bad in [
-      #","controller":"x""#, #","controller":[]"#, #","controller":{}"#,
-      #","controller":{"artifact":"file","kind":"version"}"#,
-      #","controller":{"artifact":1,"kind":"version","value":"a"}"#,
-      #","controller":{"artifact":"file","kind":"version","id":3,"value":"a"}"#,
+      #""x""#, "[]", "{}",
+      #"{"artifact":"file","kind":"version"}"#,
+      #"{"artifact":1,"kind":"version","value":"a"}"#,
+      #"{"artifact":"file","kind":"version","id":3,"value":"a"}"#,
     ] {
-      let layout = try LayoutCodec.decode(recordFile(version: 5, record: bad))
+      let layout = try LayoutCodec.decode(recordFile(version: 5, record: ",\"controller\":\(bad)"))
 
-      XCTAssertNil(try record(of: layout), bad)
+      XCTAssertEqual(try record(of: layout), .unread(Data(bad.utf8)), bad)
 
       guard case .group(_, let source, let members, _, _) = layout.windows[0].tree else {
         return XCTFail("the group did not read for \(bad)")

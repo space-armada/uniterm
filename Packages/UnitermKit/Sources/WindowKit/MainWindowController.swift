@@ -203,9 +203,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// one, so the Pending Requests panel lists them all.
   var adoptionRequests = AdoptionRequests()
 
-  /// The controller each group last belonged to, as the selector uniterm verified for it. It is a
-  /// hint for matching and display, and it grants nothing. A group with no entry has no record.
-  var groupRecords: [NodeID: ControllerSelector] = [:]
+  /// The controller each group last belonged to, as the selector uniterm verified for it, and the
+  /// record a restored group was read with. It is a hint for matching and display, and it grants
+  /// nothing. A group with no entry has no record.
+  var groupRecords = GroupRecordTable()
 
   /// The groups that came back from a saved layout and have had no owner since. Only these are
   /// offered to a run that asks to adopt.
@@ -551,12 +552,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     for (pane, intent) in panes?.intents ?? [:] {
-      paneControls.remember(SavedPaneControl(access: intent.access, driver: .none), for: pane)
+      paneControls.remember(intent, for: pane)
     }
 
     if let panes {
       for (group, record) in panes.records {
-        if let selector = ControllerSelector(record: record) { groupRecords[group] = selector }
+        groupRecords.restore(record, for: group)
       }
 
       restoredGroups = Set(panes.tree.groups.filter { $0.source != nil }.map(\.id))
@@ -592,7 +593,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     syncPaletteTree()
     refreshControlMarks()
 
-    for (pane, intent) in panes?.intents ?? [:] {
+    for (pane, intent) in panes?.intents ?? [:] where intent.isReadable {
       if let exec = intent.exec { try? declareExecDriver(exec, for: pane, restored: true) }
     }
 
@@ -1479,6 +1480,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   ///
   /// The host also binds a connection to the pane it acted from. One that this misses is refused
   /// in the new window, though the same root runs there.
+  ///
+  /// The pane's saved control moves with it, as its exec declaration does. The destination shows
+  /// its mode, gives it no live mode, and writes any bytes it held as they were.
   func releaseMovedPane(_ pane: NodeID, applet: any Applet, to destination: MainWindowController) {
     let sourcedHere = controllerAuthority?.controllers(actingFrom: scriptWindowID, pane: pane)
     if let sourcedHere, !sourcedHere.isEmpty { controllerAuthority?.revokeControllers(sourcedHere) }
@@ -1486,6 +1490,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     (applet as? QuestionsApplet)?.didMoveToAnotherWindow()
 
     let declaration = execAttachments[pane]?.declaration
+    let carried = savedControl(of: pane)
     let refocus: NodeID?
 
     if paneArea.paneCount == 1 {
@@ -1530,6 +1535,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
           level: .warning, text: "The pane\u{2019}s exec driver did not move with it: \(error).")
       }
     }
+
+    destination.carry(carried, to: pane)
 
     if let refocus { paneArea.focus(refocus, keyboard: !isPaletteVisible) }
   }
@@ -1674,7 +1681,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     let closed = ClosedPane(
       stamp: issueCloseStamp(), placement: removed.placement, description: description,
       title: applet.title, preparation: ClosePreparation.start(description, restorers: restorers),
-      exec: execAttachments[pane]?.declaration,
+      exec: execAttachments[pane]?.declaration, control: savedControl(of: pane),
       kept: (applet as? StandInApplet).map { KeptNode(bytes: $0.keptBytes, kind: $0.keptKind) })
 
     started.remove(ObjectIdentifier(applet))
@@ -1780,6 +1787,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   ///
   /// The step ran off the main thread when the pane closed. A reopen typed before it ends blocks
   /// here until it does.
+  ///
+  /// The pane gets back the control it closed with, inert: its mode shows and is not live, and any
+  /// bytes it held are written back as they were.
   private func reopenPane(_ closed: ClosedPane) -> Bool {
     guard paneArea.canInsert(at: closed.placement) else { return false }
 
@@ -1807,6 +1817,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     ledger.remove(stamp: closed.stamp)
 
     if let exec = closed.exec { try? declareExecDriver(exec, for: id, restored: true) }
+
+    if let control = closed.control { carry(control, to: id) }
 
     startPendingApplets()
     paneArea.focus(id)
@@ -2054,7 +2066,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
 
       return .group(
         id: group.id, source: group.source, members: Array(members),
-        record: groupRecords[group.id]?.groupRecord, node: inner)
+        record: groupRecords.saved(of: group.id), node: inner)
 
     case .split(let split):
       var children: [SavedChild] = []

@@ -47,7 +47,8 @@ final class LayoutExecCodecTests: XCTestCase {
   }
 
   /// Catches a damaged declaration that names a program anyway, or a hand-added environment value
-  /// that the reader takes.
+  /// that the reader takes. A declaration with a member this build does not know is unread as a
+  /// whole: it names no program, and its control is written back as the file had it.
   func testADamagedDeclarationReadsAsNoneAndValuesAreNeverRead() throws {
     let damaged = [
       #"{"access":"disconnected","driver":"exec","exec":{"argv":["perl"]}}"#,
@@ -77,17 +78,9 @@ final class LayoutExecCodecTests: XCTestCase {
         .tree
     else { return XCTFail("expected a pane") }
 
-    let resaved = String(
-      decoding: try LayoutCodec.encode(
-        SavedLayout(windows: [
-          window(
-            tree: .pane(id: NodeID(rawValue: 1), applet: fakeDescription("p"), control: saved),
-            mark: 1)
-        ])),
-      as: UTF8.self)
-
-    XCTAssertEqual(saved.exec?.environmentKeys, ["TOKEN"])
-    XCTAssertFalse(resaved.contains("secret"), resaved)
+    XCTAssertNil(saved.exec)
+    XCTAssertFalse(saved.isReadable)
+    XCTAssertEqual(saved.verbatim, Data(withValues.utf8))
   }
 
   /// Catches a version 2 file that does not upgrade, or an upgrade that changes its control.
@@ -98,7 +91,8 @@ final class LayoutExecCodecTests: XCTestCase {
       ).windows[0].tree
     else { return XCTFail("expected a pane") }
 
-    XCTAssertEqual(saved, SavedPaneControl(access: .remoteControlled, driver: .none))
+    XCTAssertEqual(saved.withoutBytes, SavedPaneControl(access: .remoteControlled, driver: .none))
+    XCTAssertTrue(saved.isReadable)
   }
 
   /// Catches a version 3 file that does not upgrade to a version 4 reader, and an upgrade that
@@ -180,6 +174,7 @@ final class LayoutExecCodecTests: XCTestCase {
 
       XCTAssertNil(saved.exec, control)
       XCTAssertEqual(saved.driver, .none, control)
+      XCTAssertFalse(saved.isReadable, control)
     }
   }
 }

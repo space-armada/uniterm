@@ -404,7 +404,7 @@ None.
 
 ### M2: A control and a group record are kept as written
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A pane's control with its declaration, and a group's controller record, are written back byte for byte while this
   build has not changed that control or record
@@ -417,6 +417,29 @@ None.
 - The held bytes travel with the pane to another window and through a close and a reopen, and stay inert. A
   placeholder pane keeps its declaration through both
 - A saved mode carried in held bytes shows on the pane after a move as it does after the next launch
+
+**As built:**
+
+- A saved control and a group record each keep the bytes they were read from, and the writer puts those bytes back in
+  place of its own spelling. The members a control, its declaration, and a record may hold are listed in a table of
+  their own, apart from the members the version pins.
+- A control reads in full only when each of its members is known, its access mode is known, its driver is absent or
+  known, an exec driver has a declaration, and the declaration has only known members and passes its own checks.
+  Anything else is unread: it reads as disconnected with no declaration and keeps only its bytes. A record counts as
+  read only when the controller selector accepts it. Any other record, one of the right shape that the selector refuses
+  included, is held unread with its bytes, and nothing shows its strings.
+- A declaration with a member this build does not know, such as a hand-added environment value, now makes its control
+  unread. Its bytes are written back as read, and nothing in them is declared. Before, the reader dropped that member
+  and declared the rest. An interpreter path is such a member, so the reader's own check for one went.
+- The bytes go when this build changes the control: the user enables or disconnects the pane, an adoption the user
+  allows enables a member, or a program claims a window's only pane. A record's bytes go when the user gives the group
+  to a controller. Run, a driver's end, a move, and a reopen keep them.
+- A moved or reopened pane gets the control a save would have written for it. Its mode shows as a saved mode and is not
+  live, and its bytes are written back.
+- The badge of a pane whose control is unread shows, says that it holds control this build cannot read, and adds
+  "holds unread control" to its accessibility value. The Pane Inspector says such a control or record is kept as
+  written.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
 
 ### M3: Kept-aside copies stay
 
@@ -565,6 +588,14 @@ None.
   inside kept bytes is above the window's stored mark — likelihood: low, impact: low. Only a damaged file holds one.
   This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps that part
   unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread." (run best guess)
+
+- 2026-12-11: M2 built on these guesses, where the design left the mechanism open. Starting a driver with Run and its
+  end keep a held control's bytes, since neither is in the save. An adoption the user allows keeps a held record, since
+  the record already names the controller that adopts. A driver set to exec with no declaration, or a declaration this
+  build cannot read, makes the control unread, since this build cannot declare what it holds. A record the controller
+  selector refuses is held unread, whatever its shape, so nothing shows its strings as a controller. A move and a
+  reopen carry the control a save would write, so a mode the user enabled shows as a saved mode in the new place. (run
+  best guess)
 
 ## References
 

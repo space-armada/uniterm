@@ -179,6 +179,11 @@ extension MainWindowController {
       : "Not running. Choose Run to start it."
 
     execAttachments[pane] = ExecAttachment(declaration: declaration, note: note, pane: pane)
+
+    // A declaration given in this build, not restored, changes the pane's control, so held bytes
+    // are not written. A move's destination takes this path before it carries the pane's control.
+    if !restored { paneControls.dropHeldBytes(of: pane) }
+
     refreshExecStatus(of: pane)
     onLayoutChange?()
   }

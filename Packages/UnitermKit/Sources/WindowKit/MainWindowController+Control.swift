@@ -438,10 +438,18 @@ extension MainWindowController {
     }
   }
 
-  /// What a saved layout keeps of the pane's control: the mode it has now, or the intent it was
-  /// restored with while the user has left it disconnected, and its exec declaration with no
+  /// What a saved layout keeps of the pane's control.
+  ///
+  /// A control read from a file is written back as its bytes, whatever they hold, until the pane's
+  /// control changes in this build. That covers one this build cannot read, and a declaration a
+  /// placeholder could not take.
+  ///
+  /// Any other control is the one made in this build: the mode the pane has now, or the intent it
+  /// was restored with while the user has left it disconnected, and its exec declaration with no
   /// environment value.
   func savedControl(of pane: NodeID) -> SavedPaneControl {
+    if let held = paneControls.intent(of: pane), held.verbatim != nil { return held }
+
     let control = control(of: pane)
     let access =
       control.access == .disconnected
@@ -449,6 +457,15 @@ extension MainWindowController {
 
     return SavedPaneControl(
       access: access, driver: .none, exec: execAttachments[pane]?.declaration)
+  }
+
+  /// Gives a pane that arrived by a move or a reopen the control it was saved with. Its mode shows
+  /// as after a launch and never goes live, and any bytes it held are written back as they were.
+  func carry(_ control: SavedPaneControl, to pane: NodeID) {
+    guard contains(pane: pane) else { return }
+
+    paneControls.remember(control, for: pane)
+    refreshControlMarks()
   }
 
   private func savedIntent(of pane: NodeID) -> PaneAccessMode? {
@@ -497,6 +514,7 @@ extension MainWindowController {
     }
 
     mark.ownerMenuName = owner.map(controllerMenuName)
+    mark.holdsUnreadControl = paneControls.intent(of: pane)?.isReadable == false
 
     mark.controllers = controllers(of: pane).sorted().map(controllerName)
     mark.controllerLines = controllerLines(for: pane)
