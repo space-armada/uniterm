@@ -628,9 +628,9 @@ Amended 2026-12-08; see Decision Log.
     line now says both. "Version skew" is one amended decision, so it carries one marker on its decision line, dated
     today, and its bullets carry none. Two risks said "Amending UTERM-032's sheet line before its M2 ships" and
     "UTERM-030 M2 and UTERM-032 are unbuilt". Both are built, so the risks now say so and carry a marker.
-- 2026-12-10: Correction of fact in "Go to Slide". The text was "On a layout whose digit row needs Shift, such as
-  AZERTY, typed numbers do not reach the presenter, and the index with its highlight is the way to jump." A digit typed
-  on a numeric keypad needs no Shift. The numeric-pad flag is not part of a key's match, so a keypad digit matches a
+- 2026-12-10: Correction of fact in "Go to Slide". The bullet was "- Digits match as UTERM-024 matches keys. On a
+  layout whose digit row needs Shift, such as AZERTY, typed numbers do not reach the presenter, and the index with its
+  highlight is the way to jump." Only its second sentence changed. A digit typed on a numeric keypad needs no Shift. The numeric-pad flag is not part of a key's match, so a keypad digit matches a
   bound digit on every layout. The code was right, and the sentence was too broad. A package test now sends a keypad
   digit. What a real keypad sends on AZERTY is still a hand check. See
   `spec/bugs/20261210-keypad-digits-reach-the-presenter-on-azerty.md`.
