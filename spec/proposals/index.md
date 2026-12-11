@@ -81,6 +81,7 @@
 | [UTERM-077](UTERM-077-reopen-a-closed-pane-when-the-window-fits-it.md) | Cmd-Shift-T reopens a closed pane whenever the window has room for it, even with uneven sibling weights | draft |
 | [UTERM-078](UTERM-078-a-page-may-enter-fullscreen-under-a-bound.md) | A browser page may enter fullscreen on the user's own click, and a controller-driven entry is bounded by UTERM-075's budget | draft |
 | [UTERM-079](UTERM-079-a-tab-can-run-the-uniterm-command.md) | A tab can run `uniterm run` as the examples say, with the install step named and `PATH` settled | draft |
+| [UTERM-080](UTERM-080-accessibility-answers-while-a-page-waits-in-a-dialog.md) | Accessibility queries return while a browser page waits in its own dialog, with the card answering alone | draft |
 
 ## Dependency Graph
 
