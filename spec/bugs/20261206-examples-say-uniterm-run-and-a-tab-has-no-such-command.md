@@ -1,6 +1,6 @@
 # The examples say to run `uniterm run` from a tab, and a tab's `PATH` does not hold the command
 
-**Status:** open
+**Status:** proposed (UTERM-079)
 **Estimate:** small to medium; needs-design. Two non-trivial decisions: how a user who installs the command into the
 default `~/.local/bin` gets it on `PATH`, and whether a pane gets `UNITERM_SOCKET` (see "Sweep critique" and "Triage
 notes (2026-12-10)"). The docs text test pins the fix, not a runtime behavior.
@@ -99,3 +99,7 @@ A design critic checked the triage estimate on 2026-12-07 and disputed it.
   `docs/scripting.md` near lines 563-618, before the first runnable `uniterm run`.
 - A literal string test ties to nothing. Read the menu title from `StandardCommands.swift`, as `ProgramBudgetDocsTests`
   ties its docs to code constants.
+
+## Triage 2026-12-10, interactive run
+
+Still a bug. A search of `docs`, `README.md`, and `examples` finds no mention of Install Command Line Tool. The user chose a proposal over a fix. The open decisions are in UTERM-079.
