@@ -1,0 +1,64 @@
+diff --git i/include/ghostty.h w/include/ghostty.h
+--- i/include/ghostty.h
++++ w/include/ghostty.h
+@@ -163,6 +163,9 @@ typedef enum {
+ // This is a packed struct (see src/input/mouse.zig) but the C standard
+ // afaik doesn't let us reliably define packed structs so we build it up
+ // from scratch.
++//
++// Bit 4 is no_write: the scroll writes nothing to the pty, and still moves
++// the viewport over the scrollback.
+ typedef int ghostty_input_scroll_mods_t;
+ 
+ typedef enum {
+diff --git i/src/Surface.zig w/src/Surface.zig
+--- i/src/Surface.zig
++++ w/src/Surface.zig
+@@ -3733,6 +3733,11 @@ pub fn scrollCallback(
+             self.io.terminal.flags.mouse_event == .none and
+             self.io.terminal.modes.get(.mouse_alternate_scroll))
+         {
++            // A scroll that may not write is dropped here, under the lock that guards the screen
++            // and the modes. An embedder cannot check this state itself and then scroll, since
++            // the read thread may enter the alternate screen between the two calls.
++            if (scroll_mods.no_write) return;
++
+             if (y.delta != 0) {
+                 // When we send mouse events as cursor keys we always
+                 // clear the selection.
+@@ -3765,6 +3770,9 @@ pub fn scrollCallback(
+ 
+         // If we're scrolling up or down, then send a mouse event.
+         if (self.isMouseReporting()) {
++            // A mouse report is a write too.
++            if (scroll_mods.no_write) return;
++
+             for (0..@abs(y.delta)) |_| {
+                 const pos = try self.rt_surface.getCursorPos();
+                 self.mouseReport(switch (y.direction()) {
+diff --git i/src/input/mouse.zig w/src/input/mouse.zig
+--- i/src/input/mouse.zig
++++ w/src/input/mouse.zig
+@@ -96,7 +96,11 @@ pub const ScrollMods = packed struct(u8) {
+     /// This is used to handle "inertial scrolling" (i.e. flicking).
+     momentum: Momentum = .none,
+ 
+-    _padding: u4 = 0,
++    /// True when the scroll must write nothing to the pty. An embedder sets it for a terminal
++    /// that takes no input. The scroll still moves the viewport over the scrollback.
++    no_write: bool = false,
++
++    _padding: u3 = 0,
+ 
+     // For our own understanding
+     test {
+@@ -106,5 +110,9 @@ pub const ScrollMods = packed struct(u8) {
+             @as(u8, @bitCast(ScrollMods{ .precision = true })),
+             @as(u8, 0b0000_0001),
+         );
++        try testing.expectEqual(
++            @as(u8, @bitCast(ScrollMods{ .no_write = true })),
++            @as(u8, 0b0001_0000),
++        );
+     }
+ };

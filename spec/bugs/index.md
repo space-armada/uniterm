@@ -116,7 +116,7 @@
 | [20261206-ev-sleep-returns-at-once-in-scripts](20261206-ev-sleep-returns-at-once-in-scripts.md) | `ev/sleep` in a script returns at once and drops the rest of its function | fixed |
 | [20261207-package-test-window-closes-block-dispatch-workers](20261207-package-test-window-closes-block-dispatch-workers.md) | Window closes in the package tests leave dispatch workers blocked in AppKit's animation loop | open |
 | [20261207-pane-elements-report-disabled-to-accessibility](20261207-pane-elements-report-disabled-to-accessibility.md) | Every element inside a pane may report Disabled to accessibility | open |
-| [20261207-scroll-writes-cursor-keys-while-input-is-off](20261207-scroll-writes-cursor-keys-while-input-is-off.md) | Scrolling a terminal in the alternate screen writes cursor keys while its input is off | open |
+| [20261207-scroll-writes-cursor-keys-while-input-is-off](20261207-scroll-writes-cursor-keys-while-input-is-off.md) | Scrolling a terminal in the alternate screen writes cursor keys while its input is off | fixed |
 | [20261207-palette-hotkey-hint-misses-a-live-remap](20261207-palette-hotkey-hint-misses-a-live-remap.md) | The palette's hotkey hint may stay stale when a remap changes while its window is key | open |
 | [20261207-leading-braille-blank-lets-a-title-read-as-uniterm](20261207-leading-braille-blank-lets-a-title-read-as-uniterm.md) | A leading braille blank lets a pane title read as uniterm on the status bar | fixed |
 | [20261207-empty-objects-say-has-no-rows](20261207-empty-objects-say-has-no-rows.md) | A JSON array of empty objects says it has no rows while the status bar counts them | fixed |
