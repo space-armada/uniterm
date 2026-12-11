@@ -14,15 +14,75 @@ public enum TerminalEngineError: Error {
 
 /// Runs libghostty's one-time global setup. It passes a fixed argv, so command-line flags of
 /// uniterm never reach libghostty.
-private enum GhosttyGlobal {
-  static let initResult: Int32 = {
+///
+/// libghostty starts once per process. The first start decides, and every later call returns its
+/// result.
+///
+/// At its start libghostty copies the process environment, and its own code reads only that copy.
+/// C libraries it links, such as its crash reporter and gettext, may still read the process.
+@MainActor
+enum GhosttyGlobal {
+  private static var result: Int32?
+
+  /// The start's result, 0 for success. It starts libghostty with no options when nothing has
+  /// started it yet.
+  static var initResult: Int32 {
+    if let result { return result }
+
+    let started = withProgramArguments { ghostty_init(1, $0) }
+    result = started
+    return started
+  }
+
+  /// Starts libghostty with the directory of its resources, which wins over an inherited
+  /// `GHOSTTY_RESOURCES_DIR`, and the variables it must never read from the process environment.
+  /// Returns the earlier result when libghostty has already started.
+  static func start(
+    resourcesDirectory: URL?, scrubbedNames: [String], scrubbedPrefixes: [String]
+  ) -> Int32 {
+    if let result { return result }
+
+    var strings: [UnsafeMutablePointer<CChar>] = []
+    defer {
+      for string in strings {
+        free(string)
+      }
+    }
+
+    func copy(_ string: String) -> UnsafePointer<CChar> {
+      let pointer = strdup(string)!
+      strings.append(pointer)
+      return UnsafePointer(pointer)
+    }
+
+    let resources = resourcesDirectory.map { copy($0.path) }
+    let names: [UnsafePointer<CChar>?] = scrubbedNames.map(copy)
+    let prefixes: [UnsafePointer<CChar>?] = scrubbedPrefixes.map(copy)
+
+    let started = names.withUnsafeBufferPointer { names in
+      prefixes.withUnsafeBufferPointer { prefixes in
+        var options = ghostty_init_options_s(
+          resources_dir: resources, scrub_names: names.baseAddress, scrub_name_count: names.count,
+          scrub_prefixes: prefixes.baseAddress, scrub_prefix_count: prefixes.count)
+
+        return withProgramArguments { ghostty_init_with_options(1, $0, &options) }
+      }
+    }
+
+    result = started
+    return started
+  }
+
+  private static func withProgramArguments(
+    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
+  ) -> Int32 {
     var program = Array("uniterm".utf8CString)
 
     return program.withUnsafeMutableBufferPointer { buffer in
       var argv: [UnsafeMutablePointer<CChar>?] = [buffer.baseAddress, nil]
-      return argv.withUnsafeMutableBufferPointer { ghostty_init(1, $0.baseAddress) }
+      return argv.withUnsafeMutableBufferPointer { body($0.baseAddress) }
     }
-  }()
+  }
 }
 
 /// The libghostty implementation of the terminal engine.
@@ -49,6 +109,20 @@ public final class GhosttyTerminalEngine: TerminalEngine {
 
   /// The shell every tab runs, new or restored. It is read once, as the engine starts.
   private let shell = ShellPick.forThisProcess()
+
+  /// What each new session's child starts its environment from.
+  enum ChildBase {
+    /// This process's environment as the session starts. libghostty keeps a copy of the
+    /// environment from its own start, so an edit made after that reaches a child only this way.
+    case process
+
+    /// libghostty's copy of the environment, taken at its start.
+    case libghosttyCopy
+
+    case given([String: String])
+  }
+
+  var childBase = ChildBase.process
 
   /// The search path a shell gets when uniterm itself was started with none.
   static let defaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -145,11 +219,19 @@ public final class GhosttyTerminalEngine: TerminalEngine {
       launch.environment.merge(replay.environment) { $1 }
     }
 
+    let baseEnvironment: [String: String]? =
+      switch childBase {
+      case .process: ProcessInfo.processInfo.environment
+      case .libghosttyCopy: nil
+      case .given(let base): base
+      }
+
     let view: GhosttySurfaceView
     do {
       view = try GhosttySurfaceView(
         app: app, launch: launch, clipboardPolicy: clipboardPolicy, pasteboard: pasteboard,
-        shellCommand: replay?.command ?? ShellPick.command(path: shell), registrar: registrar)
+        shellCommand: replay?.command ?? ShellPick.command(path: shell),
+        baseEnvironment: baseEnvironment, registrar: registrar)
     } catch {
       if let file = replay?.file { try? FileManager.default.removeItem(at: file) }
       throw error

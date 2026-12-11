@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -58,6 +58,8 @@ there, and copies the environment it reads. uniterm calls no `setenv` or `unsete
 The user also kept the check script against `setenv` calls, as its own question.
 
 **Decided by:** user, 2026-12-08
+**Pending override:** the patch is the eighth that uniterm carries, not the seventh. "Scroll without writing" landed
+as the seventh after this decision was made. Recommended by the work-queue run (run best guess).
 
 ### How the patch and the engine divide the work
 
@@ -89,7 +91,8 @@ The review read the pinned libghostty source for this. These facts decided it:
 
 - libghostty has no per-child environment option. A surface's `env_vars` add or replace a variable, and are applied
   last. They cannot remove one. A config line `env = KEY=` only drops `KEY` from that override list.
-- The cause of the test crash is traced to source, and not yet run as a probe. `ghostty_init` slices `environ` and
+- The cause of the test crash is traced to source, and a probe confirmed it on the build without the new patch.
+  `ghostty_init` slices `environ` and
   never re-reads it on macOS. An `unsetenv` of a variable present at launch shifts the array, so the slice ends in a
   null entry. The 2026-12-04 probe in the bug file agrees: scrubbing before the first engine made the test pass.
 - The edits reach further than the two the Motivation names. Three test classes set `SHELL`, `ZDOTDIR`, and
@@ -113,7 +116,9 @@ Options not taken:
   stop.
 - Today's hand restore. The user ruled out a test-side fix on 2026-12-05.
 
-The patch would be the seventh that uniterm carries. Each one is reapplied when the libghostty pin moves.
+The patch is the eighth that uniterm carries. Each one is reapplied when the libghostty pin moves.
+
+Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -179,9 +184,11 @@ None.
 
 ### M1: libghostty takes a child's base environment and owns its copy
 
-**Status:** NOT STARTED
+**Status:** DONE
 
-The seventh patch, with the checks that prove it.
+The eighth patch, with the checks that prove it. Until M2, the engine also hands each new child a snapshot of the
+process environment, taken as its session starts, so the existing tests keep passing. Amended 2026-12-11; see Decision
+Log.
 
 - A surface given a base environment starts its child from that base, not from libghostty's copy of the process.
 - libghostty's own removals still apply to a handed-over base. The base holds libghostty's Xcode marker and the loader
@@ -195,6 +202,59 @@ The seventh patch, with the checks that prove it.
   started from the desktop, and its own copy still holds `LANG`.
 - The As built block lists each variable libghostty still reads from its own copy and not from the base, such as the
   `HOME` its bash integration uses.
+
+**As built:**
+
+- The patch is `008-child-base-environment.patch`. The start is a new `ghostty_init_with_options`, which takes the
+  resources directory and the scrub list. `ghostty_init` stays, as the same start with no options. Both copy the
+  environment. A surface takes its base through three new trailing fields, with a flag that says a base is given, so an
+  empty base is a valid one. See the Decision Log for the choices.
+- The regression test failed on the build without the patch. The probe died while the second engine loaded its config,
+  right after the `unsetenv`. It exited with status 1, and libghostty's own crash handler wrote a report under
+  `~/.local/state/ghostty/crash/`. That confirmed the traced cause, and the settled decision now says so.
+- The checks that need libghostty's start run in an `xctest` process of their own. The test re-runs one probe of its
+  own test bundle with an environment it sets, so no Makefile pass is needed, and a crash ends only the probe. The five
+  probe processes take about 2 seconds together. Each probe keeps libghostty's crash reporter files in its own
+  folder, never the user's.
+- macOS drops every `DYLD_` variable as a child passes through the setuid `login`, so a shell never sees them either
+  way. The test checks that too. The removals check proves itself on `__XCODE_BUILT_PRODUCTS_DIR_PATHS`,
+  `__XPC_DYLD_LIBRARY_PATH`, `LD_LIBRARY_PATH`, `SECURITYSESSIONID`, `XPC_SERVICE_NAME`, and
+  `GHOSTTY_MAC_LAUNCH_SOURCE`. A base without the Xcode marker shows the other four reach a shell. With that base the
+  shell saw `XPC_SERVICE_NAME=0`, not the base's value, so the check reads only its presence.
+- When the process starts with no `LANG`, libghostty sets both `LANG` and `LANGUAGE` in the process from the system's
+  locale. So the "not started from the desktop" check puts its `LANGUAGE` in a base.
+- Until M2, the engine starts each child from a snapshot of the process environment taken as the session starts. See
+  the Decision Log. With it, `testShellSeesTheScrubbedEnvironmentAndUnitermsIdentity` already passes under
+  `make test-package-select` with `MAKEFLAGS` set. M2's check for it still stands.
+- The `LANG` check needs a system locale with both a language and a region.
+- libghostty still reads these from its own copy, not from a base, on the macOS embedded path. Its command-line
+  actions also read `VISUAL`, `EDITOR`, and others, but uniterm never runs them:
+  - At its start: `GHOSTTY_LOG`, `TMPDIR` and `TMP`, `GHOSTTY_RESOURCES_DIR` when no directory is given, and the crash
+    reporter's `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `HOME`. The locale step reads `LANG` from the process itself,
+    before the copy, and may set `LANG` and `LANGUAGE` there.
+  - At each config load: `GHOSTTY_MAC_LAUNCH_SOURCE` and `TERM_PROGRAM`, which decide whether the process came from a
+    terminal, `SHELL` when it did and no command is set, and `HOME` and `XDG_CONFIG_HOME` for `~/` paths and theme
+    folders.
+  - At each new surface: `GHOSTTY_MAC_LAUNCH_SOURCE`, which decides whether `LANGUAGE` is removed from the base, and the
+    `HOME` the bash integration uses for `HISTFILE` when the base has none.
+  - In the child after the fork: `PATH`, to find a command named without a slash. libghostty always runs
+    `/usr/bin/login`, so this goes unused today.
+  - In Zig's I/O layer: `PATH`, `TERM`, `NO_COLOR`, `CLICOLOR_FORCE`, and `ZIG_PROGRESS`. A process libghostty spawns
+    through it, such as the opener of a clicked link, gets libghostty's copy as its environment.
+- Two C libraries libghostty links read the process environment with `getenv`, not the copy. So the scrub list cannot
+  keep a variable from them:
+  - The crash reporter reads `SENTRY_DSN`, `SENTRY_DEBUG`, `SENTRY_RELEASE`, and `SENTRY_ENVIRONMENT`, on the thread
+    libghostty's start spawns. uniterm reaches this at every start.
+  - gettext reads `LANGUAGE` and `OUTPUT_CHARSET` on each translation. It is reached through `ghostty_translate` and
+    the command palette's entries, which uniterm does not call today.
+- When a surface's base runs out of memory, the result depends on the step:
+  - Copying the base into the surface fails the surface. `ghostty_surface_new` returns null, and the Swift side throws
+    `surfaceCreateFailed`.
+  - Cloning that copy for the child falls back to libghostty's own copy, as it already did when reading its
+    environment failed. The patch leaves that path alone.
+- The interim snapshot reads the process through Foundation, which holds values as strings. A probe found that a value
+  that is not valid UTF-8 still arrives, but each bad byte becomes U+FFFD. libghostty's own copy keeps the exact bytes.
+  M2's snapshot inherits the same difference if it reads through Foundation.
 
 ### M2: The engine leaves the process environment alone
 
@@ -259,6 +319,32 @@ The seventh patch, with the checks that prove it.
 - 2026-12-08: The user accepted the proposal. No decision earns an ADR. The one rule that reaches past the engine is
   that uniterm never edits its process environment, and the check script guards it.
 - 2026-12-09: Scheduled as UTERM-074 M1-M2 in queue.md.
+- 2026-12-11: (run best guess) The patch is the eighth, since "Scroll without writing" landed as the seventh after the
+  review. "How the patch and the engine divide the work" said "The patch would be the seventh that uniterm carries."
+  M1 said "The seventh patch, with the checks that prove it." Both now say eighth.
+- 2026-12-11: (run best guess, override pending) "How the engine shapes the environment its children see" says "a
+  seventh libghostty patch". The patch is the eighth. The user's text stays until the user answers.
+- 2026-12-11: (run best guess) The start is a second entry, `ghostty_init_with_options`, beside `ghostty_init`, which
+  stays as the start with no options. Both copy the environment, so the copy needs no caller change. The copy is taken
+  before libghostty reads anything, and again after its locale step, so it holds the `LANG` libghostty chose. The
+  first copy is kept until libghostty ends, since the temporary folder's path points into it.
+- 2026-12-11: (run best guess) A surface's base is marked by its own flag, not by a null pointer, so an empty base is
+  valid. A base variable with an empty name or a name holding `=` is skipped with a warning, since Zig's environment
+  map asserts on one.
+- 2026-12-11: (run best guess, override pending) Until M2, the engine hands each child a snapshot of the process
+  environment, taken as the session starts. This crosses the user's 2026-12-08 split, which kept the engine, app, and
+  test work in M2 and made M1 the libghostty patch alone. It was needed because the patch makes libghostty keep its own
+  copy from its start. A `SHELL`, `ZDOTDIR`, or scrub that a test sets after that would no longer reach a shell, and
+  the scrubbed environment test failed, while M1 must leave the suite passing. An internal switch lets a test pick
+  libghostty's copy or a base it builds. M2 replaces the snapshot with the filtered one taken once after the start. M1's
+  goal line said "The eighth patch, with the checks that prove it." It now names the snapshot. The user rules on
+  whether this engine change may ship with M1.
+- 2026-12-11: (run best guess) "How the patch and the engine divide the work" said "The cause of the test crash is
+  traced to source, and not yet run as a probe." M1's regression probe ran it: on the build without the new patch,
+  the process died as its second engine loaded its config, right after the `unsetenv`. The sentence now says so.
+- 2026-12-11: (run best guess) The checks of libghostty's start run each probe in a fresh `xctest` process of the same
+  test bundle, started by the test with the environment it needs. A Makefile pass, as the log store tests use, would
+  need the environment set in the Makefile and would not run under `make test-package-select`.
 
 ## References
 
