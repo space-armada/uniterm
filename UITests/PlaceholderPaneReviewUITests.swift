@@ -134,6 +134,84 @@ final class PlaceholderPaneReviewUITests: UnitermUITestCase {
     XCTAssertEqual(panes.count, 3)
   }
 
+  /// Keeps a stand-in pane and a stand-in window in Light and Dark for a person to judge. It also
+  /// catches a stand-in that does not say what it holds, a stand-in window that does not say that
+  /// closing it discards it, and a launch that loses the readable pane beside the stand-in.
+  ///
+  /// The layout's first window holds a shell beside a node of a kind no uniterm knows. Its second
+  /// window has no tree, so it opens as a stand-in window.
+  func testStandInPaneAndWindowForReview() throws {
+    let check = "uterm-071-m1-stand-in-look"
+    let future = #"{"kind":"synthetic-future-node","id":2,"tabs":[{"n":12345678901234567890}]}"#
+    let keptWindow = #"{"frame":{"x":300,"y":300,"width":500,"height":300},"highWaterMark":7}"#
+
+    try plantLayout(
+      """
+      {"version":6,"windows":[{"frame":{"x":120,"y":120,"width":1000,"height":600},"highWaterMark":3,
+      "focusedPane":1,"tree":{"kind":"split","id":3,"axis":"row","children":[
+      {"weight":0.5,"node":{"kind":"pane","id":1,"applet":\(Self.shell)}},
+      {"weight":0.5,"node":\(future)}]}},\(keptWindow)]}
+      """)
+
+    let app = launchApp(settings: ["appearance": "light"])
+    let window = mainWindow(in: app)
+    _ = waitForTerminal(in: app)
+
+    let standIn = window.descendants(matching: .any)["stand-in-pane"]
+    XCTAssertTrue(standIn.appears(timeout: 10), "the unknown node shows no stand-in pane")
+
+    for text in [
+      "This part of the layout could not be read",
+      "Saved as a \u{201C}synthetic-future-node\u{201D} node",
+    ] {
+      let shown = window.staticTexts.matching(
+        NSPredicate(format: "value == %@ OR label == %@", text, text))
+      XCTAssertTrue(shown.firstMatch.exists, "the stand-in pane does not show '\(text)'")
+    }
+
+    let kept = app.windows.matching(NSPredicate(format: "identifier BEGINSWITH 'kept-window'"))
+      .firstMatch
+    XCTAssertTrue(kept.appears(timeout: 10), "the window with no tree opened no stand-in window")
+
+    let warning = "Closing this window discards it. Nothing can reopen it."
+    XCTAssertTrue(
+      kept.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", warning, warning))
+        .firstMatch.exists, "the stand-in window does not say that closing it discards it")
+    XCTAssertTrue(kept.buttons["kept-window-close"].exists, "the stand-in window has no Close")
+
+    // The stand-in window opens inside the main window's frame, so a click into one hides the
+    // other. Each capture raises its own window first. The pane's window comes forward with a click
+    // on the stand-in pane. The stand-in window comes forward through the Window menu, which lists
+    // it, since a click aimed at it could land on the main window over it.
+    func raiseKept() {
+      app.menuBars.menuBarItems["Window"].click()
+      app.menuBars.menuItems["Unread window"].click()
+    }
+
+    func capture(_ appearance: String) {
+      standIn.click()
+      settleForScreenshot()
+      keepForReview(window, check: check, name: "\(appearance)-pane")
+
+      raiseKept()
+      settleForScreenshot()
+      keepForReview(kept, check: check, name: "\(appearance)-window")
+    }
+
+    capture("light")
+
+    chooseAppearance("Dark", in: app)
+    capture("dark")
+
+    chooseAppearance("Light", in: app)
+
+    raiseKept()
+    kept.buttons["kept-window-close"].click()
+    XCTAssertTrue(waitUntilGone(kept, timeout: 10), "Close Window left the stand-in window open")
+    XCTAssertTrue(window.exists, "closing the stand-in window closed the main window too")
+    XCTAssertEqual(app.state, .runningForeground, "the app did not survive the close")
+  }
+
   /// The pane holds a placeholder with its heading, its reason, and the type it was saved as.
   private func assertPlaceholder(in pane: XCUIElement, reason: String, type: String) {
     let placeholder = pane.descendants(matching: .any)["placeholder-pane"]

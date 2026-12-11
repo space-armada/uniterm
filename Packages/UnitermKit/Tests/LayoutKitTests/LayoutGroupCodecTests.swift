@@ -32,7 +32,7 @@ final class LayoutGroupCodecTests: XCTestCase {
       + #""applet":{"type":"fake","version":1,"payload":"p2"}}}]}}"#
 
     XCTAssertTrue(text.contains(expected), text)
-    XCTAssertTrue(text.hasPrefix(#"{"version":5,"#))
+    XCTAssertTrue(text.hasPrefix(#"{"version":6,"#))
 
     let decoded = try LayoutCodec.decode(Data(text.utf8))
 
@@ -68,8 +68,9 @@ final class LayoutGroupCodecTests: XCTestCase {
   }
 
   /// Catches a damaged member list that adds a pane to a group. A member outside the group's own
-  /// node, and a repeated one, are dropped. A member that is not an ID makes the file unreadable.
-  func testMembersOutsideTheGroupAreDroppedAndBadOnesAreUnreadable() throws {
+  /// node, and a repeated one, are dropped. A member that is not an ID keeps the group as bytes,
+  /// and its sibling pane still reads.
+  func testMembersOutsideTheGroupAreDroppedAndBadOnesKeepTheGroup() throws {
     func file(members: String) -> Data {
       Data(
         """
@@ -91,7 +92,12 @@ final class LayoutGroupCodecTests: XCTestCase {
     XCTAssertEqual(members, [id(2)])
 
     for bad in [#"["2"]"#, "[0]", "7", "null"] {
-      XCTAssertThrowsError(try LayoutCodec.decode(file(members: bad)), bad)
+      let kept = try LayoutCodec.decode(file(members: bad))
+
+      guard case .split(_, _, let children) = kept.windows[0].tree, case .kept = children[1].node
+      else { return XCTFail("the group should be kept as bytes: \(bad)") }
+
+      XCTAssertEqual(kept.windows[0].tree.paneIDs, [id(1)], bad)
     }
   }
 
@@ -147,7 +153,7 @@ final class LayoutGroupCodecTests: XCTestCase {
       decoding: try LayoutCodec.encode(SavedLayout(windows: [window(tree: tree, mark: 4)])),
       as: UTF8.self)
 
-    XCTAssertTrue(text.hasPrefix(#"{"version":5,"#))
+    XCTAssertTrue(text.hasPrefix(#"{"version":6,"#))
     XCTAssertTrue(
       text.contains(
         #""members":[2],"controller":{"artifact":"file","kind":"version","value":"\#(hex)"},"node""#

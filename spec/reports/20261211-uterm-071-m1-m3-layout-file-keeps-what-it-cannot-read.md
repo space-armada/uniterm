@@ -1,0 +1,118 @@
+# Work-queue run: UTERM-071 M1-M3, the layout file keeps what it cannot read
+
+First row of the `/work-queue next 4` run started 2026-12-11. This report carries the run state.
+
+## Run state
+
+Run base: the snip commit on `develop` at the start of the run, after "File a bug for a task table entry that outlives
+its fiber". Every row runs serially in the main checkout. No row branches or worktrees.
+
+| Row | Milestone | Status |
+|---|---|---|
+| UTERM-071 M1-M3 | M1 | DONE |
+| UTERM-071 M1-M3 | M2 | IN PROGRESS |
+| UTERM-071 M1-M3 | M3 | QUEUED |
+| UTERM-072 M1 | M1 | QUEUED |
+| UTERM-073 M1-M2 | M1 | QUEUED |
+| UTERM-073 M1-M2 | M2 | QUEUED |
+| UTERM-074 M1-M2 | M1 | QUEUED |
+| UTERM-074 M1-M2 | M2 | QUEUED |
+| UTERM-062 M6 | M6 | HELD |
+
+Held: UTERM-062 M6 is the user's own hands-on check of tabs in the four viewers. Its queue note says it advances when
+the user reports the check, so the run held it and took UTERM-074 M1-M2 as the fourth row.
+
+Another session works in this checkout on `develop` and has rewritten its own commits during planning. The run commits
+by path and checks each review's base for ancestry.
+
+Task T1, the second first-try CI measurement, runs after the last row, since `make ci-waiting-evidence` reported its
+check as fired.
+
+## Check scope
+
+The project's CLAUDE.md "Test Scope" rule applies. Each milestone runs `make fmt`, `make lint`, `make check`, and the
+full `make test-package`, plus the UI classes that test the changed behavior. Every milestone in this run changes a
+persisted store, so each counts as a reach and requires tests. The local package suite took 2 to 5 minutes in cg's
+history through 2026-11-28. This row's UI classes: `LayoutUITests` and `PlaceholderPaneReviewUITests` for M1;
+`LayoutUITests`, `RestoredGroupAdoptionUITests`, and `ExecPaneUITests` for M2; none for M3.
+
+## Best guesses from the plan
+
+- The version list lives in the doc comment on `LayoutMigrations` and `LayoutCodec.currentVersion`. The pinned-members
+  test's failure text points to it. No docs page covers layout versioning.
+- The stand-in pane is its own applet type beside `PlaceholderApplet`, since it holds node bytes, not a description.
+- M3's new copy names are `layout.kept-N.json` and `policy.kept-N.json`.
+
+## M1: the reader keeps what it cannot read
+
+Commit: "Keep the windows and nodes of a layout file that this build cannot read".
+
+The reader no longer throws for one node or one window. A node it cannot read becomes a stand-in pane that holds the
+node's bytes, with a fresh ID. A window with no tree or an unknown member becomes a stand-in window. Unknown top-level
+members are written back. The file is version 6. The restore step has no failure path, and the copy kept aside for a
+window that did not reopen is gone with its notice. `LayoutSaver.runBeforeSaves` went with it, since that path was its
+only caller.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`: pass.
+- `caffeinate -dimsu make test-package`, the full suite, after the last edit: pass, 1,006 s. Three full runs this
+  milestone took 1,010, 1,002, and 1,006 s. cg's history through 2026-11-28 held 2 to 5 minutes, so the suite has grown
+  about fourfold.
+- `xcodebuild build-for-testing`: pass. The UI test bundle compiles.
+- **Not run: `LayoutUITests` and `PlaceholderPaneReviewUITests`.** `scripts/ui-run-daemon-guard.sh` exited 3 twice. It
+  named Control Center, 1Password 7, Preview, Music, Calendar, Messages, Home, Mattermost, Finder, and WezTerm as
+  holding a session from an earlier `testmanagerd`. The run did not pass `UI_NEW_DAEMON_OK=1`. The new test
+  `PlaceholderPaneReviewUITests/testStandInPaneAndWindowForReview` has never run, and nobody has seen the stand-in
+  pane or window on screen.
+
+Scope: the plan's list. Nothing widened. The change also touched `PaneModel` and `AppletKit`, which the full package
+suite covers.
+
+### Best guesses
+
+Each is in the proposal's Decision Log, dated 2026-12-11.
+
+- Focus inside kept bytes goes to the stand-in only when the reader met the focused ID before it stopped reading that
+  node. It never scans kept bytes. Otherwise the window focuses its first pane, and a save writes that pane's ID. If
+  wrong: a focused pane under a node that failed early loses focus at restore. Nothing is lost from the file.
+- IDs inside a kept node do not count as taken for the rest of the tree. A readable node that repeats an ID met inside
+  kept bytes keeps its ID, and the file keeps its duplicate. M1's repeated-ID check is amended to say so.
+- The window's mark is raised to the largest ID the reader met, kept nodes included. The risk about an ID inside kept
+  bytes now covers only IDs the reader never reached.
+- A stand-in window opens at a default size, cascaded from the active window. Reading a frame from its bytes would
+  read what it keeps unread.
+- A program sees a stand-in pane as type `stand-in` with a null payload.
+- `WindowSet` with no restore factory stops on a precondition. That is a wiring error, not a file fault.
+
+### Review
+
+- Fixed, confirmed: a stand-in could take the ID inside its own bytes when the window's mark was missing or the wrong
+  type. Later splits would then write duplicate IDs. The ADR check raised the same point against ADR-02 P3.
+  `testAStandInNeverTakesAnIDTheReaderMetInItsBytes` failed before the fix.
+- Fixed, traced and confirmed: the UI test's stand-in window capture could shoot the main window, since the stand-in
+  window opens inside the main window's frame. The test now raises it through the Window menu first. Not run.
+- Fixed: a focus naming a readable split was kept. It is dropped again, and a test failed before the fix.
+- Fixed: the Decision Log lacked the kept-ID guess, and the focus check overstated what a save keeps.
+- Added: tests that run a program's commands on a stand-in pane beside a real placeholder, and that show a stand-in
+  window is neither listed nor a target.
+- Fixed: four comment findings and a stale test name.
+- ADR check: no conflict. ADR-18 is `proposed`, so its notes are advisory. Advisory: the weight and frame repair is
+  also an ADR-18 P4 case, and the proposal's deviation names only P2. No ADR candidate passes the bar.
+- Reviewer notes, not acted on: a group whose source is a stand-in names nothing after the next launch, since the
+  stand-in takes a new ID. `PaneRestoration` and `PaneTree` both replace zero or repeated IDs. `decodeNode` copies its
+  ID set at each node.
+
+### Left open
+
+- The two UI classes, and a look at the stand-in captures.
+- Whether Cmd-backtick reaches a covered stand-in window. The Window menu lists it by title, "Unread window".
+
+### For the user, not acted on
+
+`proposals.py freeze` reports edits this run did not make, all with origin `other`: UTERM-003 (lines 269-270 and a
+2026-12-07 log entry), UTERM-017 (line 59 and a 2026-12-06 entry), and UTERM-042 (line 228 and a 2026-12-06 entry).
+
+## M2: a control and a group record are kept as written
+
+In progress.

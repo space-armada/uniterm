@@ -420,28 +420,6 @@ final class LaunchReadTests: XCTestCase {
     XCTAssertEqual(keptAside().count, 1)
   }
 
-  /// Catches a copy kept aside that races the first save, or that the quit's wait skips. The copy
-  /// is queued ahead of every save, so a save that follows at once cannot change what it holds.
-  func testTheKeptAsideCopyHoldsTheFileBeforeTheFirstSaveReplacesIt() async throws {
-    try plant(
-      SavedLayout(windows: [
-        savedWindow(tree: savedPane(1, "a")), savedWindow(tree: savedPane(1, "b")),
-      ]))
-
-    let original = try Data(contentsOf: layoutFile)
-    let launch = fixture()
-    launch.controls.failingWindow = 2
-
-    _ = try await launch.launched()
-    launch.persistence.saveForQuit()
-
-    let copies = keptAside()
-
-    XCTAssertEqual(copies.count, 1)
-    XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(copies[0])), original)
-    XCTAssertNotEqual(try Data(contentsOf: layoutFile), original, "the quit's save replaced it")
-  }
-
   /// Catches a completion that runs a turn after the windows open. A task queued while the first
   /// restored window builds runs after the completion only when both happen in one main-actor
   /// turn, and so no event reaches the new window's app commands before the launch finishes.

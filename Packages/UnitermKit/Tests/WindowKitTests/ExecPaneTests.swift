@@ -80,9 +80,9 @@ final class ExecPaneFixture {
     windows = WindowSet(
       visibleFrame: { _ in NSRect(x: 0, y: 0, width: 4000, height: 3000) },
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
+        MainWindowController(
           appearance: appearance, settings: store, identifier: identifier,
-          appletTypes: ExecPaneFixture.declarations, restoring: restored,
+          appletTypes: ExecPaneFixture.declarations, content: .restored(restored),
           restorers: AppletRestorers(AppletFixtures.restorations),
           paletteExecutor: InlinePaletteExecutor.make(), directories: .testing(),
           makeApplet: { choice, directory in try factory(choice, directory) }
@@ -569,7 +569,7 @@ final class ExecPaneTests: XCTestCase {
     XCTAssertTrue(text.contains("SYNTHETIC_TOKEN"), text)
     XCTAssertFalse(text.contains("secret-value"), "the layout holds an environment value")
 
-    let restored = try fixture.windows.open(
+    let restored = fixture.windows.open(
       restoring: RestoredWindow(saved: try LayoutCodec.decode(Data(text.utf8)).windows[0]))
     fixture.prepare(restored)
 
@@ -616,7 +616,7 @@ final class ExecPaneTests: XCTestCase {
 
     first.openPane(.terminalShell, axis: .row)
 
-    let restored = try fixture.windows.open(
+    let restored = fixture.windows.open(
       restoring: RestoredWindow(saved: try XCTUnwrap(first.savedWindow())))
     fixture.prepare(restored)
 
@@ -650,6 +650,9 @@ final class ExecPaneTests: XCTestCase {
 
     case .group(_, _, _, _, let inner):
       return savedExecDeclarations(inner)
+
+    case .kept:
+      return []
     }
   }
 

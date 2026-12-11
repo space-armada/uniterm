@@ -36,8 +36,9 @@ final class PendingRequestsTests: XCTestCase {
     windows = WindowSet(
       visibleFrame: { _ in NSRect(x: 0, y: 0, width: 4000, height: 3000) },
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
-          appearance: appearance, settings: store, identifier: identifier, restoring: restored,
+        MainWindowController(
+          appearance: appearance, settings: store, identifier: identifier,
+          content: .restored(restored),
           restorers: .testing { _ in FakeApplet() }, directories: .testing(),
           makeApplet: { _, _ in FakeApplet() }
         ).detachFromRealScreen()

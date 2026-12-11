@@ -326,9 +326,11 @@ None.
 - **Closing a stand-in window discards a window the user cannot see into** — likelihood: low, impact: medium. No list
   of closed windows exists, so the close has no undo. Mitigation: the stand-in says that closing it discards the kept
   window.
-- **An ID inside kept bytes is above the window's stored mark** — likelihood: low, impact: low. Only a damaged file
-  holds one. This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps
-  that part unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread.
+- **An ID inside kept bytes that the reader never met is above the window's stored mark** — likelihood: low, impact:
+  low. Only a damaged file holds one. The mark rises to every ID the reader met, inside kept nodes too, so only an ID
+  under a node the reader stopped on before it got there is left. This build could then hand out that ID, and a build
+  that reads the bytes later finds it twice and keeps that part unread. Accepted: nothing is lost, and a scan of kept
+  bytes would read what ADR-18 P4 keeps unread. Amended 2026-12-11; see Decision Log.
 - **Scrollback text is gone when a kept part is read again** — likelihood: medium, impact: low. Scrollback files older
   than 30 days are swept. A stand-in or a kept-aside copy read after that restores its terminal tabs without their
   text. Accepted: the scrollback store promises its text only from a quit to the next launch.
@@ -339,7 +341,7 @@ None.
 
 ### M1: The reader keeps what it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A node of an unknown kind, a node with no valid ID, and a split with a bad child each cost only that node. Its
   sibling panes and every other window restore
@@ -361,10 +363,13 @@ None.
 - A stand-in window is absent from what a program can list, is never the target of a pane move or a drop, and offers
   no window action but Close
 - A known member whose value this build cannot read makes its node a stand-in, apart from a weight and a frame
-- A repeated ID costs only the later node
+- A repeated ID costs only the later node. When the earlier holder sits inside kept bytes, the later readable node
+  keeps the ID, and the file keeps its duplicate. Amended 2026-12-11; see Decision Log
 - A member this build does not know at the top of the file is written back as read
 - A bad weight reads as an equal share, and an unusable frame as the default frame
-- A focused pane inside kept bytes puts the focus on its stand-in, and a save with no change keeps the file's focus
+- A focused pane inside kept bytes puts the focus on its stand-in when the reader met the pane's ID before it stopped
+  reading that node. A save with no change then keeps the file's focus. Otherwise the window focuses its first pane,
+  and a save writes that pane's ID. Amended 2026-12-11; see Decision Log
 - A program's command on a stand-in pane acts as on a placeholder pane, and never on the kept bytes
 - A launch whose every window is a stand-in also opens a usable default window
 - The stand-in pane and the stand-in window say what they hold, and the window says that closing it discards it
@@ -377,6 +382,25 @@ None.
 - The list of changes that move the version is written where an author of a layout change reads it, and names a new
   range for every value the reader repairs or leaves out
 - A file with a node kind this build does not know, at this build's version, restores every other pane and window
+
+**As built:**
+
+- The version list is the doc comment on the shipped migration steps, and the current version points to it. The
+  pinned-members test names that list in its failure. A second test checks that the writer puts only pinned members in
+  a file, so this build's own files never read back as stand-ins.
+- The stand-in pane is an applet type of its own beside the placeholder. A program sees its type and an empty
+  description, never the kept bytes. A closed stand-in goes on the reopen list as its bytes, apart from the
+  description path, so no description in a file can become a stand-in.
+- A focus inside kept bytes finds its stand-in through the IDs the reader met, not by a scan of the bytes. A focus
+  under a node the reader stopped on before it reached the focused pane is left out. The focus bullet is narrowed to
+  match.
+- A window's mark covers every ID the reader met, kept nodes included, so a stand-in's fresh ID is never one its bytes
+  name.
+- A stand-in window opens at a default size, cascaded from the active window, and counts apart from the main windows.
+- The restore step has no failure path left. A tree built outside the reader with a zero or repeated ID restores with
+  a fresh ID in its place. A window set wired with no restore factory stops on a precondition.
+- The save queue's job path went with the copy aside, since nothing else used it.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
 
 ### M2: A control and a group record are kept as written
 
@@ -516,6 +540,31 @@ None.
   review chose. "A saved control travels with its pane" and "A member at the top of the file is written back" hold the
   two points the user chose inside "A part this build does not hold". No rule changed. (autonomous)
 - 2026-12-09: Scheduled as UTERM-071 M1-M3 in queue.md.
+- 2026-12-11: M1 built on these guesses, where the design left the mechanism open. The version list lives on
+  `LayoutMigrations.standard`, since no docs page covers layout versioning. The stand-in pane is its own applet type,
+  since it holds node bytes, not a description. A focus inside kept bytes is placed by the IDs the reader met before it
+  stopped, since the Risks section turns down a scan of kept bytes. A stand-in window opens at a default size, since
+  reading its frame would read what it keeps unread. A tree with a zero or repeated ID that reaches the restore step
+  from outside the reader takes a fresh ID, so the step has no failure path. (run best guess)
+- 2026-12-11: Narrowed M1's focus check to a focused pane whose ID the reader met before it stopped reading the node
+  that holds it. It said before: "A focused pane inside kept bytes puts the focus on its stand-in, and a save with no
+  change keeps the file's focus". A node can fail before its children are read, such as a split with a bad axis or a
+  node of an unknown kind. Finding a focus under it would need a scan of the kept bytes, which the Risks section turns
+  down. The focus is then left out, and the window focuses its first pane. (run best guess)
+- 2026-12-11: Scoped M1's focus check again. The 2026-12-11 text said: "A focused pane inside kept bytes puts the focus
+  on its stand-in when the reader met the pane's ID before it stopped reading that node, and a save with no change
+  keeps the file's focus". A save keeps the file's focus only when the reader met that ID. Otherwise the window
+  focuses its first pane, and a save writes that pane's ID. (run best guess)
+- 2026-12-11: The IDs inside a kept node do not count as taken for the rest of the tree. The reader rolls them back,
+  so a stand-in is opaque. This narrows M1's repeated-ID check. It said before: "A repeated ID costs only the later
+  node". When the earlier holder sits inside kept bytes, the later readable node keeps its ID, and the file keeps the
+  duplicate. Counting the kept IDs would make a readable node pay for bytes this build does not read. (run best guess)
+- 2026-12-11: A window's mark now rises to every ID the reader met, inside kept nodes too, so a stand-in never takes an
+  ID its own bytes name. Review found a stand-in that took one when the stored mark was missing or of the wrong type,
+  against ADR-02 P3. The risk on IDs inside kept bytes now covers only IDs the reader never met. It said before: "An ID
+  inside kept bytes is above the window's stored mark — likelihood: low, impact: low. Only a damaged file holds one.
+  This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps that part
+  unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread." (run best guess)
 
 ## References
 

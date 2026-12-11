@@ -28,7 +28,8 @@ public final class PlaceholderApplet: Applet {
     self.reason = reason
     publishedTabs = AppletTabList(first: AppletTab(id: .make(), title: "Unavailable pane"))
 
-    let panel = PlaceholderView(reason: reason, detail: Self.detail(of: kept))
+    let panel = PlaceholderView(
+      heading: "This pane could not be restored", reason: reason, detail: Self.detail(of: kept))
     self.panel = panel
     view = panel
 
@@ -76,15 +77,17 @@ public final class PlaceholderApplet: Applet {
   }
 }
 
+/// The panel of a pane that keeps saved bytes it cannot use: a heading, why, what it holds, and a
+/// button that closes the pane.
 @MainActor
-private final class PlaceholderView: NSView {
+final class PlaceholderView: NSView {
   /// The most lines the saved type may take. The type is whatever the layout file held, so a very
   /// long one is cut here and never pushes the rest out of the pane.
   private static let detailLineLimit = 3
 
   var onClose: (() -> Void)?
 
-  private let heading = NSTextField(wrappingLabelWithString: "This pane could not be restored")
+  private let heading: NSTextField
   private let reasonLabel: NSTextField
   private let detailLabel: NSTextField
   private let closeButton = NSButton(title: "Close Pane", target: nil, action: nil)
@@ -94,7 +97,8 @@ private final class PlaceholderView: NSView {
 
   override var acceptsFirstResponder: Bool { true }
 
-  init(reason: String, detail: String) {
+  init(heading text: String, reason: String, detail: String) {
+    heading = NSTextField(wrappingLabelWithString: text)
     reasonLabel = NSTextField(wrappingLabelWithString: reason)
     detailLabel = NSTextField(wrappingLabelWithString: detail)
 

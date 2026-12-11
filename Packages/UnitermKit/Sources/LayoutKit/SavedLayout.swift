@@ -44,13 +44,39 @@ public struct SavedGroupRecord: Sendable, Equatable {
   }
 }
 
+/// A node or a window that this build cannot read, held as the exact bytes the file had. A save
+/// writes the bytes back in the same slot, unchanged, so a build that reads them finds what it
+/// wrote.
+///
+/// Nothing in the bytes is acted on. `seenIDs` are the node IDs the reader met in them before it
+/// stopped. They place the window's focus on the stand-in and nothing else. They never name a node
+/// of this build's tree.
+public struct KeptNode: Sendable, Equatable {
+  public let bytes: Data
+  public let seenIDs: [NodeID]
+
+  /// The kind the bytes name, when the reader found one as text. A stand-in shows it, and nothing
+  /// acts on it. The reader reads it once, so the main thread never scans kept bytes.
+  public let kind: String?
+
+  public init(bytes: Data, seenIDs: [NodeID] = [], kind: String? = nil) {
+    self.bytes = bytes
+    self.seenIDs = seenIDs
+    self.kind = kind
+  }
+}
+
 /// A pane, a split, or a group, as the layout file holds it.
 ///
 /// A group keeps its structure, its source, and its members as placement metadata. It has no
 /// owner, since an owner is a live connection that a file cannot hold. Its record names the
 /// controller that held it last, as a hint.
+///
+/// A kept node is one the reader could not read. It has no ID in this build. A window gives its
+/// stand-in pane a fresh ID when it opens.
 public indirect enum SavedNode: Sendable, Equatable {
   case pane(id: NodeID, applet: AppletDescription, control: SavedPaneControl)
+  case kept(KeptNode)
   case split(id: NodeID, axis: Axis, children: [SavedChild])
   case group(
     id: NodeID, source: NodeID?, members: [NodeID], record: SavedGroupRecord?, node: SavedNode)
@@ -68,7 +94,7 @@ public indirect enum SavedNode: Sendable, Equatable {
   }
 
   /// The IDs of every node under this one, in file order.
-  var allIDs: [NodeID] {
+  public var allIDs: [NodeID] {
     switch self {
     case .pane(let id, _, _):
       return [id]
@@ -78,6 +104,9 @@ public indirect enum SavedNode: Sendable, Equatable {
 
     case .group(let id, _, _, _, let node):
       return [id] + node.allIDs
+
+    case .kept:
+      return []
     }
   }
 
@@ -87,6 +116,37 @@ public indirect enum SavedNode: Sendable, Equatable {
     case .pane(let id, _, _): return [id]
     case .split(_, _, let children): return children.flatMap { $0.node.paneIDs }
     case .group(_, _, _, _, let node): return node.paneIDs
+    case .kept: return []
+    }
+  }
+
+  /// Whether a kept node sits under this one, this node included.
+  public var holdsKeptNode: Bool {
+    switch self {
+    case .pane: return false
+    case .kept: return true
+    case .split(_, _, let children): return children.contains { $0.node.holdsKeptNode }
+    case .group(_, _, _, _, let node): return node.holdsKeptNode
+    }
+  }
+
+  /// The IDs the reader met inside the kept nodes under this one.
+  var keptIDs: [NodeID] {
+    switch self {
+    case .pane: return []
+    case .kept(let kept): return kept.seenIDs
+    case .split(_, _, let children): return children.flatMap { $0.node.keptIDs }
+    case .group(_, _, _, _, let node): return node.keptIDs
+    }
+  }
+
+  /// The IDs the reader met under this node, readable or inside kept bytes.
+  var seenIDs: [NodeID] {
+    switch self {
+    case .pane(let id, _, _): return [id]
+    case .kept(let kept): return kept.seenIDs
+    case .split(let id, _, let children): return [id] + children.flatMap { $0.node.seenIDs }
+    case .group(let id, _, _, _, let node): return [id] + node.seenIDs
     }
   }
 }
@@ -111,12 +171,16 @@ public struct SavedWindow: Sendable, Equatable {
 
   public var tree: SavedNode
 
-  /// The pane that had focus, when it is a pane of the tree.
+  /// The pane that had focus, as the file names it. It is a pane of the tree, or an ID the reader
+  /// met inside a kept node, which puts the focus on that node's stand-in.
   public var focusedPane: NodeID?
 
   /// The largest node ID the window's tree ever handed out. A restored tree starts its allocator
   /// from it, so an ID that was retired before the quit is never issued again. A closed pane is not
   /// in the file, and its ID stays below the mark. Each window has its own tree and so its own mark.
+  ///
+  /// The mark is at least every ID the reader met, inside kept nodes too, so a stand-in's fresh ID
+  /// is never one its own bytes name.
   public var highWaterMark: UInt64
 
   public init(
@@ -126,15 +190,48 @@ public struct SavedWindow: Sendable, Equatable {
     self.screen = screen
     self.tree = tree
     self.focusedPane = focusedPane
-    self.highWaterMark = max(highWaterMark, tree.allIDs.map(\.rawValue).max() ?? 0)
+    self.highWaterMark = max(highWaterMark, tree.seenIDs.map(\.rawValue).max() ?? 0)
   }
 }
 
-/// Everything the layout file holds: the windows.
+/// One entry of the file's windows list: a window this build reads, or one it keeps as bytes.
+public enum SavedLayoutEntry: Sendable, Equatable {
+  case window(SavedWindow)
+  case kept(KeptNode)
+}
+
+/// A member of the file's top level that this build does not know, as its exact bytes.
+public struct KeptMember: Sendable, Equatable {
+  public let key: String
+  public let bytes: Data
+
+  public init(key: String, bytes: Data) {
+    self.key = key
+    self.bytes = bytes
+  }
+}
+
+/// Everything the layout file holds: the windows, in file order, and any top-level member this
+/// build does not know.
 public struct SavedLayout: Sendable, Equatable {
-  public var windows: [SavedWindow]
+  public var entries: [SavedLayoutEntry]
+  public var keptMembers: [KeptMember]
+
+  public init(entries: [SavedLayoutEntry], keptMembers: [KeptMember] = []) {
+    self.entries = entries
+    self.keptMembers = keptMembers
+  }
 
   public init(windows: [SavedWindow]) {
-    self.windows = windows
+    self.init(entries: windows.map { .window($0) })
+  }
+
+  /// The windows this build reads, in file order.
+  public var windows: [SavedWindow] {
+    entries.compactMap {
+      guard case .window(let window) = $0 else { return nil }
+
+      return window
+    }
   }
 }

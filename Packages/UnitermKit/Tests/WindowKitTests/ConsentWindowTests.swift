@@ -715,7 +715,7 @@ final class ConsentWindowTests: XCTestCase {
     let member = try await ownedExecPane(fixture, controller)
     let declaration = try XCTUnwrap(controller.execAttachments[member]?.declaration)
     let saved = try XCTUnwrap(controller.savedWindow())
-    let restored = try fixture.windows.open(restoring: RestoredWindow(saved: saved))
+    let restored = fixture.windows.open(restoring: RestoredWindow(saved: saved))
     let authority = FakeControllerAuthority()
 
     fixture.prepare(restored)

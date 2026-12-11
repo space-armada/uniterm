@@ -400,7 +400,7 @@ final class ControllerCommandPaletteTests: XCTestCase {
   func testARestoredLayoutHasNoControllerCommands() async throws {
     let rig = try await makeRig()
     let saved = try XCTUnwrap(rig.window.savedWindow())
-    let restored = try rig.fixture.windows.open(restoring: RestoredWindow(saved: saved))
+    let restored = rig.fixture.windows.open(restoring: RestoredWindow(saved: saved))
 
     restored.window?.contentView?.layoutSubtreeIfNeeded()
     restored.controllerAuthority = rig.authority

@@ -33,6 +33,17 @@ final class CheckLog: @unchecked Sendable {
 @MainActor
 final class RestoredAppletBox {
   var make: @MainActor () -> FakeApplet = { FakeApplet() }
+
+  /// Applet types whose restore fails, so their panes restore as placeholders.
+  var refused: Set<String> = []
+
+  func restore(_ description: AppletDescription) throws -> any Applet {
+    guard !refused.contains(description.type) else {
+      throw AppletRestoreError.unsupported("a test refuses \(description.type)")
+    }
+
+    return make()
+  }
 }
 
 @MainActor
@@ -106,10 +117,10 @@ final class ScriptingFixture {
     windows = WindowSet(
       visibleFrame: { _ in NSRect(x: 0, y: 0, width: 4000, height: 3000) },
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
+        MainWindowController(
           appearance: appearance, settings: store, identifier: identifier,
-          appletTypes: declarations, restoring: restored,
-          restorers: .testing { _ in restoredBox.make() },
+          appletTypes: declarations, content: .restored(restored),
+          restorers: .testing { description in try restoredBox.restore(description) },
           paletteExecutor: InlinePaletteExecutor.make(), directories: directories,
           makeApplet: { choice, directory in try factory(choice, directory) }
         ).detachFromRealScreen()
@@ -675,8 +686,8 @@ final class WindowScriptingTests: XCTestCase {
     XCTAssertNil(notesSource, "the notes group saved a source")
     XCTAssertEqual(notesMembers, [owned])
 
-    let restoredSource = try fixture.windows.open(restoring: RestoredWindow(saved: saved[0]))
-    let restoredNotes = try fixture.windows.open(restoring: RestoredWindow(saved: saved[1]))
+    let restoredSource = fixture.windows.open(restoring: RestoredWindow(saved: saved[0]))
+    let restoredNotes = fixture.windows.open(restoring: RestoredWindow(saved: saved[1]))
 
     XCTAssertEqual(restoredSource.paneArea.tree.groups.map(\.owner), [nil])
     XCTAssertEqual(restoredNotes.paneArea.tree.groups.map(\.owner), [nil])

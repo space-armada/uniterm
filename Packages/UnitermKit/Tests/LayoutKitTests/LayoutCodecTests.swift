@@ -20,7 +20,7 @@ final class LayoutCodecTests: XCTestCase {
     let text = try encoded(saved)
 
     let expected =
-      #"{"version":5,"windows":[{"frame":{"x":100.0,"y":200.0,"width":900.0,"height":600.0},"#
+      #"{"version":6,"windows":[{"frame":{"x":100.0,"y":200.0,"width":900.0,"height":600.0},"#
       + #""screen":{"x":0.0,"y":0.0,"width":1440.0,"height":900.0},"focusedPane":5,"highWaterMark":9,"#
       + #""tree":{"kind":"split","id":3,"axis":"row","children":["#
       + #"{"weight":0.25,"node":{"kind":"pane","id":1,"applet":{"type":"fake","version":1,"payload":"p1"}}},"#
@@ -90,7 +90,7 @@ final class LayoutCodecTests: XCTestCase {
   }
 
   func testGarbageIsUnreadable() {
-    for text in ["", "not json", "{\"version\":1,", "{\"version\":1,\"windows\":[{}]}"] {
+    for text in ["", "not json", "{\"version\":1,", "{\"version\":1,\"windows\":{}}"] {
       XCTAssertThrowsError(try LayoutCodec.decode(Data(text.utf8)), text)
     }
   }
@@ -126,13 +126,6 @@ final class LayoutCodecTests: XCTestCase {
 
   // MARK: Structure
 
-  func testARepeatedIDWithinAWindowIsUnreadable() {
-    let tree = split(1, .row, [(pane(2), 0.5), (pane(2), 0.5)])
-
-    XCTAssertThrowsError(
-      try LayoutCodec.decode(try LayoutCodec.encode(SavedLayout(windows: [window(tree: tree)]))))
-  }
-
   /// Two windows are separate trees, so the same ID in each is not a collision.
   func testTheSameIDInTwoWindowsIsFine() throws {
     let data = try LayoutCodec.encode(
@@ -141,11 +134,14 @@ final class LayoutCodecTests: XCTestCase {
     XCTAssertEqual(try LayoutCodec.decode(data).windows.count, 2)
   }
 
-  func testASplitWithOneChildIsUnreadable() {
+  /// Catches a split with one child that costs the file. The split is kept as its bytes.
+  func testASplitWithOneChildIsKept() throws {
     let tree = split(1, .row, [(pane(2), 1)])
+    let data = try LayoutCodec.encode(SavedLayout(windows: [window(tree: tree)]))
 
-    XCTAssertThrowsError(
-      try LayoutCodec.decode(try LayoutCodec.encode(SavedLayout(windows: [window(tree: tree)]))))
+    guard case .kept = try LayoutCodec.decode(data).windows[0].tree else {
+      return XCTFail("a split with one child should be kept as bytes")
+    }
   }
 
   func testAFocusOutsideTheTreeIsDropped() throws {
@@ -181,8 +177,8 @@ final class LayoutCodecTests: XCTestCase {
   }
 
   /// Catches a hand-edited mark that makes the allocator overflow on the next ID. The mark is
-  /// lowered to the largest the codec allows. An ID above it makes the file unreadable.
-  func testAnImplausibleMarkIsLoweredAndAnImplausibleIDIsRefused() throws {
+  /// lowered to the largest the codec allows. A node with an ID above it is kept as its bytes.
+  func testAnImplausibleMarkIsLoweredAndAnImplausibleIDIsKept() throws {
     let text = #"""
       {"version":1,"windows":[{"frame":{"x":0,"y":0,"width":9,"height":9},
        "highWaterMark":18446744073709551615,
@@ -194,7 +190,9 @@ final class LayoutCodecTests: XCTestCase {
 
     let huge = text.replacingOccurrences(of: "\"id\":7", with: "\"id\":18446744073709551615")
 
-    XCTAssertThrowsError(try LayoutCodec.decode(Data(huge.utf8)))
+    guard case .kept = try LayoutCodec.decode(Data(huge.utf8)).windows[0].tree else {
+      return XCTFail("a node with an implausible ID should be kept as bytes")
+    }
   }
 
   // MARK: Descriptions

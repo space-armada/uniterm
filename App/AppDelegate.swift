@@ -683,9 +683,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let windows = WindowSet(
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
+        MainWindowController(
           appearance: appearance, settings: settings, identifier: identifier,
-          commands: commands, appletTypes: declarations, restoring: restored,
+          commands: commands, appletTypes: declarations, content: .restored(restored),
           restorers: restorers,
           places: places, directories: directories, makeApplet: makeApplet)
       },

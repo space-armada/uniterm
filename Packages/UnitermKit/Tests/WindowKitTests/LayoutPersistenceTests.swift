@@ -14,10 +14,7 @@ import XCTest
 final class LaunchControls {
   var finishers: [@MainActor () -> Void] = []
 
-  /// The number of the restored window whose controller fails to build. Counts from 1.
-  var failingWindow: Int?
-
-  /// Makes the default window fail to build as well, so the launch throws.
+  /// Makes the default window fail to build, so a launch that opens one throws.
   var failingDefault = false
   var restoredWindows = 0
 
@@ -88,13 +85,10 @@ final class LaunchFixture {
         controls.restoredWindows += 1
         controls.onRestoredWindow?()
 
-        if controls.restoredWindows == controls.failingWindow {
-          throw AppletRestoreError.unsupported("test failure")
-        }
-
-        return try MainWindowController(
+        return MainWindowController(
           appearance: appearance, settings: settings, identifier: identifier,
-          restoring: restored, restorers: restore, directories: .testing(), makeApplet: make
+          content: .restored(restored), restorers: restore, directories: .testing(),
+          makeApplet: make
         ).detachFromRealScreen()
       },
       makeController: { identifier, _ in
@@ -135,6 +129,7 @@ final class LaunchFixture {
 
   func cleanUp() {
     for controller in windows.controllers { controller.window?.close() }
+    for kept in windows.keptWindows { kept.window?.close() }
 
     store.release()
     testDefaults.discard()
@@ -396,39 +391,18 @@ final class LayoutPersistenceTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
   }
 
-  /// A saved window that cannot open is replaced by nothing silently. The file is copied aside
-  /// before the next save can overwrite it, and the user is told.
-  func testAWindowThatFailsToRestoreKeepsACopyOfTheFile() async throws {
-    try plant(
-      SavedLayout(windows: [
-        savedWindow(tree: savedPane(1, "a")), savedWindow(tree: savedPane(1, "b")),
-      ]))
-    let original = try Data(contentsOf: layoutFile)
-
-    let fixture = LaunchFixture(directory: directory)
-    addTeardownBlock { @MainActor in fixture.cleanUp() }
-    fixture.controls.failingWindow = 2
-
-    let restoredOutcome = try await fixture.launched()
-    XCTAssertEqual(restoredOutcome, .restored(windows: 1))
-    XCTAssertEqual(fixture.windows.controllers.count, 1)
-
-    fixture.persistence.waitForWrites()
-    await mainQueueTurn()
-
-    XCTAssertEqual(try Data(contentsOf: keptAsideFiles()[0]), original)
-    XCTAssertTrue(
-      fixture.messages(of: fixture.first).contains { $0.contains("did not reopen") })
-  }
-
   /// Catches a launch that throws after the marker was set. The app quits, and three such
   /// launches in a row would move a valid layout aside as if the app had crashed.
+  ///
+  /// The planted layout's only window has no tree, so it opens as a stand-in window and the launch
+  /// must also open a default one, which fails here.
   func testALaunchThatCannotOpenAnyWindowLeavesNoMarker() async throws {
-    try plant(SavedLayout(windows: [savedWindow(tree: savedPane(1, "a"))]))
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try Data(#"{"version":6,"windows":[{"frame":{"x":0,"y":0,"width":9,"height":9}}]}"#.utf8)
+      .write(to: layoutFile)
 
     let fixture = LaunchFixture(directory: directory)
     addTeardownBlock { @MainActor in fixture.cleanUp() }
-    fixture.controls.failingWindow = 1
     fixture.controls.failingDefault = true
 
     do {

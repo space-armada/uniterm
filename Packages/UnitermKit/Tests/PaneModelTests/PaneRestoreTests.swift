@@ -24,7 +24,7 @@ final class PaneRestoreTests: XCTestCase {
   /// Catches a restore that rebuilds the tree with different IDs or weights.
   func testARestoredTreeKeepsItsShapeAndIDs() throws {
     let root = row(5, [(pane(1), 0.25), (pane(2), 0.75)])
-    let tree = try PaneTree(restoring: root, highWaterMark: 5, metrics: flat)
+    let tree = PaneTree(restoring: root, highWaterMark: 5, metrics: flat)
 
     XCTAssertEqual(tree.paneIDs, [id(1), id(2)])
     XCTAssertEqual(tree.root, root)
@@ -38,7 +38,7 @@ final class PaneRestoreTests: XCTestCase {
   /// 2 and a split 5, and the saved mark is 9, since IDs up to 9 were handed out and closed. The
   /// next split must use 10 for the pane and 11 for the split.
   func testNewIDsStartAboveTheSavedMark() throws {
-    var tree = try PaneTree(
+    var tree = PaneTree(
       restoring: row(5, [(pane(1), 0.5), (pane(2), 0.5)]), highWaterMark: 9, metrics: flat)
 
     let created = try tree.split(id(2), axis: .column, in: wide)
@@ -50,7 +50,7 @@ final class PaneRestoreTests: XCTestCase {
   /// A mark lower than the tree's own largest ID cannot be trusted. The allocator starts above
   /// the largest ID in the tree instead, so a new node never collides with a restored one.
   func testAMarkBelowTheLargestIDIsRaised() throws {
-    var tree = try PaneTree(
+    var tree = PaneTree(
       restoring: row(5, [(pane(1), 0.5), (pane(2), 0.5)]), highWaterMark: 0, metrics: flat)
 
     XCTAssertEqual(tree.highWaterMark, 5)
@@ -60,7 +60,7 @@ final class PaneRestoreTests: XCTestCase {
   /// Catches a restore that reissues the ID of a pane closed before the quit. IDs 3 and 4 were
   /// handed out and are not in the tree. Both are retired, and the next node gets 10.
   func testIDsRetiredBeforeTheQuitStayRetired() throws {
-    var tree = try PaneTree(
+    var tree = PaneTree(
       restoring: row(5, [(pane(1), 0.5), (pane(2), 0.5)]), highWaterMark: 9, metrics: flat)
 
     for retired in [3, 4, 9] as [UInt64] {
@@ -81,7 +81,7 @@ final class PaneRestoreTests: XCTestCase {
   /// Catches an allocator that traps on overflow. A mark of the largest integer would crash the
   /// next split. The mark is lowered, so a split still gets an ID.
   func testAnImplausibleMarkNeverTrapsTheAllocator() throws {
-    var tree = try PaneTree(
+    var tree = PaneTree(
       restoring: row(5, [(pane(1), 0.5), (pane(2), 0.5)]), highWaterMark: UInt64.max, metrics: flat)
 
     XCTAssertEqual(tree.highWaterMark, NodeIDAllocator.maximumMark)
@@ -91,17 +91,18 @@ final class PaneRestoreTests: XCTestCase {
     XCTAssertEqual(created.rawValue, NodeIDAllocator.maximumMark + 1)
   }
 
-  func testARepeatedOrZeroIDIsRefused() {
-    XCTAssertThrowsError(
-      try PaneTree(
-        restoring: row(5, [(pane(1), 0.5), (pane(1), 0.5)]), highWaterMark: 5, metrics: flat)
-    ) {
-      guard case .invalidRestore? = $0 as? PaneTreeError else {
-        return XCTFail("expected invalidRestore, got \($0)")
-      }
-    }
+  /// Catches a restore that fails, or keeps two nodes under one ID. A repeated ID and an ID of 0
+  /// each take a fresh ID above the mark, and the first node to hold an ID keeps it.
+  func testARepeatedOrZeroIDTakesAFreshID() {
+    let repeated = PaneTree(
+      restoring: row(5, [(pane(1), 0.5), (pane(1), 0.5)]), highWaterMark: 5, metrics: flat)
 
-    XCTAssertThrowsError(try PaneTree(restoring: pane(0), highWaterMark: 5, metrics: flat))
+    XCTAssertEqual(repeated.paneIDs, [id(1), id(6)])
+    XCTAssertEqual(repeated.highWaterMark, 6)
+
+    let zero = PaneTree(restoring: pane(0), highWaterMark: 5, metrics: flat)
+
+    XCTAssertEqual(zero.paneIDs, [id(6)])
   }
 
   /// A hand-edited file can hold a split with one child, or a split inside a split of the same
@@ -110,7 +111,7 @@ final class PaneRestoreTests: XCTestCase {
     let inner = row(6, [(pane(2), 0.5), (pane(3), 0.5)])
     let root = row(5, [(pane(1), 0.5), (inner, 0.5)])
 
-    let tree = try PaneTree(restoring: root, highWaterMark: 6, metrics: flat)
+    let tree = PaneTree(restoring: root, highWaterMark: 6, metrics: flat)
 
     XCTAssertEqual(
       tree.root, row(5, [(pane(1), 0.5), (pane(2), 0.25), (pane(3), 0.25)]))

@@ -293,24 +293,6 @@ public final class LayoutStore: @unchecked Sendable {
     try writeAtomically(try LayoutCodec.encode(layout), to: layoutURL)
   }
 
-  /// Keeps a copy of the current file beside it, for a launch that could not restore everything.
-  @discardableResult
-  public func keepCopyAside() throws -> URL? {
-    guard FileManager.default.fileExists(atPath: layoutURL.path) else { return nil }
-
-    let target = nextAsideURL()
-
-    do {
-      try FileManager.default.copyItem(at: layoutURL, to: target)
-    } catch {
-      throw LayoutStoreError.keepAside(layoutURL.path, error)
-    }
-
-    chmod(target.path, 0o600)
-    pruneKeptAside()
-    return target
-  }
-
   // MARK: Kept-aside files
 
   private static let asidePrefix = "layout.aside-"

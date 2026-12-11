@@ -105,7 +105,7 @@ final class AdoptGroupTests: XCTestCase {
       """
 
     let layout = try LayoutCodec.decode(Data(text.utf8))
-    let restored = try fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[0]))
+    let restored = fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[0]))
     let rig = Rig(fixture: fixture, restored: restored)
 
     restored.window?.contentView?.layoutSubtreeIfNeeded()

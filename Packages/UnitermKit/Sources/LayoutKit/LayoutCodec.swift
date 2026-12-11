@@ -3,8 +3,11 @@ import CoreGraphics
 import Foundation
 import PaneModel
 
-/// Why a layout file could not be read as a whole. A single applet description that is unknown,
-/// newer, or corrupt is not one of these. It becomes a placeholder pane.
+/// Why a layout file could not be read as a whole.
+///
+/// An applet description that is unknown, newer, or corrupt is not one of these. It becomes a
+/// placeholder pane. A window or a node the reader cannot read is not one either. It is kept as
+/// bytes and opens as a stand-in.
 public enum LayoutReadError: Error, Equatable, CustomStringConvertible {
   /// The bytes are not a JSON document with the expected top level.
   case unreadable(String)
@@ -42,6 +45,20 @@ public struct LayoutMigrations: Sendable {
 
   /// The steps this build ships.
   ///
+  /// The version moves only for a change a reader at the earlier version cannot keep unread:
+  ///
+  /// - a member added to a window, a pane, a split, a group, a split's child entry, a window's frame
+  ///   or screen, or the wrapper around a description
+  /// - an existing kind or value that changes meaning
+  /// - a new valid range for any value the reader repairs or leaves out: a split weight, a window's
+  ///   frame, its screen, its focused pane, its high-water mark, or a node ID
+  /// - a change to the top-level `version` or `windows`
+  /// - a new node kind that is not valid wherever a pane is
+  ///
+  /// Nothing else moves it. A new node kind becomes a stand-in pane in a build that does not know
+  /// it, and a change inside a pane's control or a group's record is that entry's own. Each is kept
+  /// unread and written back. `LayoutCodec.knownMembers` lists the members the version pins.
+  ///
   /// Version 2 adds the group node and a pane's saved control. A version 1 file holds neither, so
   /// its windows read as they are, and every pane comes back disconnected with no group.
   ///
@@ -56,9 +73,15 @@ public struct LayoutMigrations: Sendable {
   /// Version 5 lets a group name the controller it last belonged to. A version 4 reader would drop
   /// the record on its next save, so the version moves. A version 4 file holds none, so its groups
   /// read with no record.
+  ///
+  /// Version 6 keeps what it cannot read. A node, a window, or a top-level member it cannot read is
+  /// kept as bytes and written back, where a reader at version 5 or below would drop a member it
+  /// does not know and save the entry without it. A version 5 file holds nothing a version 6
+  /// reader keeps unread that it did not write, so its windows read as they are.
   public static let standard = LayoutMigrations(steps: [
     1: LayoutCodec.upgradeFromVersion1, 2: LayoutCodec.upgradeFromVersion2,
     3: LayoutCodec.upgradeFromVersion3, 4: LayoutCodec.upgradeFromVersion4,
+    5: LayoutCodec.upgradeFromVersion5,
   ])
 
   /// Upgrades `document` from `version` to `target`, applying each step in turn. A missing step
@@ -80,7 +103,7 @@ public struct LayoutMigrations: Sendable {
 
 /// Reads and writes the layout file's JSON.
 ///
-/// The top level is `{"version": 5, "windows": [...]}`.
+/// The top level is `{"version": 6, "windows": [...]}`.
 ///
 /// A window holds its frame, its screen, its focused pane, the high-water mark of its node IDs,
 /// and a tree. A tree node is a pane with an applet description, a split with an axis and
@@ -93,8 +116,31 @@ public enum LayoutCodec {
   /// this build. A hand-edited one could make the allocator run out of IDs.
   public static let maximumNodeID: UInt64 = 1 << 48
 
-  /// The schema version this build writes.
-  public static let currentVersion = 5
+  /// The schema version this build writes. `LayoutMigrations.standard` lists the changes that move
+  /// it. Any other change leaves it where it is.
+  public static let currentVersion = 6
+
+  /// The members of each object the version rule pins, by object. A member outside its object's
+  /// list makes the object unread. Adding one moves the version, per `LayoutMigrations.standard`.
+  ///
+  /// A pane's control and a group's controller record are absent: each is one entry of its own,
+  /// and a change inside it moves nothing.
+  public static let knownMembers: [String: Set<String>] = [
+    "file": ["version", "windows"],
+    "window": ["frame", "screen", "focusedPane", "highWaterMark", "tree"],
+    "rect": ["x", "y", "width", "height"],
+    "pane": ["kind", "id", "control", "applet"],
+    "split": ["kind", "id", "axis", "children"],
+    "group": ["kind", "id", "source", "members", "controller", "node"],
+    "child": ["weight", "node"],
+    "description": ["type", "version", "payload"],
+  ]
+
+  /// The node kinds this build reads. Any other kind is kept as a stand-in pane.
+  static let nodeKinds: Set<String> = ["pane", "split", "group"]
+
+  /// The frame a window takes when its saved one is missing or not usable.
+  public static let defaultFrame = CGRect(x: 0, y: 0, width: 960, height: 640)
 
   /// A version 1 document carries over unchanged under the version 2 number. Only the windows
   /// list is kept, byte for byte, so no applet description is rewritten.
@@ -137,25 +183,48 @@ public enum LayoutCodec {
     return Data(#"{"version":5,"windows":"#.utf8) + windows.bytes + Data("}".utf8)
   }
 
+  /// A version 5 document carries over unchanged under the version 6 number, the same way.
+  @Sendable
+  static func upgradeFromVersion5(_ document: Data) throws -> Data {
+    guard let windows = try RawJSON(document).member("windows") else {
+      throw LayoutReadError.unreadable("the windows list is missing")
+    }
+
+    return Data(#"{"version":6,"windows":"#.utf8) + windows.bytes + Data("}".utf8)
+  }
+
   // MARK: Writing
 
   /// Writes the layout. A weight that is not a positive finite number is replaced by an equal
   /// share, and a frame that is not usable by a default one, so one bad number can never make the
   /// next launch reject the whole file.
+  ///
+  /// A kept window, node, or top-level member is written as its exact bytes, in its own slot.
   public static func encode(_ layout: SavedLayout) throws -> Data {
-    let document = JSONOut.object([
+    var members: [(String, JSONOut)] = [
       ("version", .integer(Int64(currentVersion))),
-      ("windows", .array(try layout.windows.map(encode))),
-    ])
+      ("windows", .array(try layout.entries.map(encode))),
+    ]
 
-    return document.serialized()
+    for kept in layout.keptMembers {
+      members.append((kept.key, .raw(kept.bytes)))
+    }
+
+    return JSONOut.object(members).serialized()
+  }
+
+  private static func encode(_ entry: SavedLayoutEntry) throws -> JSONOut {
+    switch entry {
+    case .window(let window): return try encode(window)
+    case .kept(let kept): return .raw(kept.bytes)
+    }
   }
 
   private static func encode(_ window: SavedWindow) throws -> JSONOut {
     let usable =
       window.frame.minX.isFinite && window.frame.minY.isFinite && window.frame.width.isFinite
       && window.frame.height.isFinite && window.frame.width > 0 && window.frame.height > 0
-    let frame = usable ? window.frame : CGRect(x: 0, y: 0, width: 960, height: 640)
+    let frame = usable ? window.frame : defaultFrame
 
     var members: [(String, JSONOut)] = [("frame", encode(frame))]
 
@@ -195,6 +264,9 @@ public enum LayoutCodec {
 
   private static func encode(_ node: SavedNode) throws -> JSONOut {
     switch node {
+    case .kept(let kept):
+      return .raw(kept.bytes)
+
     case .pane(let id, let applet, let control):
       var members: [(String, JSONOut)] = [
         ("kind", .string("pane")), ("id", .unsigned(id.rawValue)),
@@ -271,9 +343,12 @@ public enum LayoutCodec {
 
   // MARK: Reading
 
-  /// Reads a layout file. Throws when the file as a whole cannot be used. An applet description
-  /// that cannot be read comes back as a description with its bytes in `verbatim`, and the applet
-  /// type ID `unreadable` when it has no type.
+  /// Reads a layout file. Throws only when the file as a whole cannot be used: it is not JSON, it
+  /// has no version or windows list, or its version is newer or cannot be upgraded.
+  ///
+  /// A window, a node, or a top-level member that cannot be read is kept as its bytes. An applet
+  /// description that cannot be read comes back as a description with its bytes in `verbatim`, and
+  /// the applet type ID `unreadable` when it has no type.
   public static func decode(
     _ data: Data, migrations: LayoutMigrations = .standard
   ) throws -> SavedLayout {
@@ -303,11 +378,25 @@ public enum LayoutCodec {
 
   private static func decodeCurrent(_ root: RawJSON) throws -> SavedLayout {
     do {
-      guard let windowList = try root.member("windows") else {
+      let top = try root.members()
+
+      guard let windowList = top.last(where: { $0.key == "windows" })?.value else {
         throw LayoutReadError.unreadable("the windows list is missing")
       }
 
-      return SavedLayout(windows: try windowList.elements().map(decodeWindow))
+      let topKeys = knownMembers["file"] ?? []
+      var kept: [KeptMember] = []
+      var keptKeys = Set<String>()
+
+      // A repeated unknown key is kept once, as its last value, as JSON reads a repeated key.
+      for member in top.reversed() where !topKeys.contains(member.key) {
+        if keptKeys.insert(member.key).inserted {
+          kept.insert(KeptMember(key: member.key, bytes: member.value.bytes), at: 0)
+        }
+      }
+
+      return SavedLayout(
+        entries: try windowList.elements().map(decodeWindow), keptMembers: kept)
     } catch let error as LayoutReadError {
       throw error
     } catch {
@@ -315,29 +404,42 @@ public enum LayoutCodec {
     }
   }
 
-  private static func decodeWindow(_ raw: RawJSON) throws -> SavedWindow {
-    let members = Members(try raw.members())
+  /// Why one window or node is kept as bytes. It never leaves the reader.
+  private struct KeepUnread: Error {}
 
-    guard let frameValue = members["frame"], let frame = try decodeRect(frameValue) else {
-      throw LayoutReadError.unreadable("a window has no frame")
+  /// A window. One with no tree, or with a member this build does not know on it, its frame, or its
+  /// screen, is kept whole. A frame or screen that is not usable, and a focus or mark of the wrong
+  /// type, are repaired or left out instead.
+  private static func decodeWindow(_ raw: RawJSON) -> SavedLayoutEntry {
+    guard let window = try? readWindow(raw) else { return .kept(KeptNode(bytes: raw.bytes)) }
+
+    return .window(window)
+  }
+
+  private static func readWindow(_ raw: RawJSON) throws -> SavedWindow {
+    let members = try Members(raw.members(), known: "window")
+
+    var frame = defaultFrame
+    if let value = members["frame"], let rect = try decodeRect(value) {
+      frame = rect
     }
 
     var screen: CGRect?
-    if let screenValue = members["screen"] {
-      screen = try decodeRect(screenValue)
+    if let value = members["screen"] {
+      screen = try decodeRect(value)
     }
 
-    guard let treeValue = members["tree"] else {
-      throw LayoutReadError.unreadable("a window has no tree")
-    }
+    guard let treeValue = members["tree"] else { throw KeepUnread() }
 
     var seen = Set<NodeID>()
-    let tree = try decodeNode(treeValue, seen: &seen)
+    var met = Set<NodeID>()
+    let tree = decodeNode(treeValue, seen: &seen, met: &met)
 
     var focused: NodeID?
     if let value = members["focusedPane"]?.unsignedInteger {
       let candidate = NodeID(rawValue: value)
-      focused = tree.paneIDs.contains(candidate) ? candidate : nil
+      let named = tree.paneIDs.contains(candidate) || tree.keptIDs.contains(candidate)
+      focused = named ? candidate : nil
     }
 
     let stored = members["highWaterMark"]?.unsignedInteger ?? 0
@@ -347,8 +449,12 @@ public enum LayoutCodec {
       frame: frame, screen: screen, tree: tree, focusedPane: focused, highWaterMark: mark)
   }
 
+  /// A frame or a screen. One that is not an object, or not a usable rectangle, reads as nil. A
+  /// member this build does not know throws, so its window is kept whole.
   private static func decodeRect(_ raw: RawJSON) throws -> CGRect? {
-    let members = Members(try raw.members())
+    guard let all = try? raw.members() else { return nil }
+
+    let members = try Members(all, known: "rect")
 
     guard let x = members["x"]?.number, let y = members["y"]?.number,
       let width = members["width"]?.number, let height = members["height"]?.number,
@@ -358,97 +464,147 @@ public enum LayoutCodec {
     return CGRect(x: x, y: y, width: width, height: height)
   }
 
-  private static func decodeNode(_ raw: RawJSON, seen: inout Set<NodeID>) throws -> SavedNode {
-    let members = Members(try raw.members())
+  /// A node, or a kept node in its place. A node this build cannot read costs only itself.
+  ///
+  /// `seen` holds the IDs the readable tree takes. The IDs a kept node held never enter it, so a
+  /// stand-in is opaque to the rest of the tree. `met` holds every valid ID the reader met, kept
+  /// nodes included, and is never rolled back. A kept node records the ones met inside it, so the
+  /// window's focus can find its stand-in.
+  private static func decodeNode(
+    _ raw: RawJSON, seen: inout Set<NodeID>, met: inout Set<NodeID>
+  ) -> SavedNode {
+    var trial = seen
+    let before = met
 
-    guard let kind = members["kind"]?.text else {
-      throw LayoutReadError.unreadable("a node has no kind")
+    do {
+      let node = try readNode(raw, seen: &trial, met: &met)
+      seen = trial
+      return node
+    } catch {
+      return .kept(
+        KeptNode(
+          bytes: raw.bytes, seenIDs: met.subtracting(before).sorted(),
+          kind: (try? raw.member("kind"))?.text))
     }
+  }
 
-    guard let value = members["id"]?.unsignedInteger, value > 0, value <= maximumNodeID
-    else {
-      throw LayoutReadError.unreadable("a node has no valid ID")
-    }
+  private static func readNode(
+    _ raw: RawJSON, seen: inout Set<NodeID>, met: inout Set<NodeID>
+  ) throws -> SavedNode {
+    let all = try raw.members()
+    let id = try noteID(in: all, seen: &seen, met: &met)
 
-    let id = NodeID(rawValue: value)
+    guard let kind = all.last(where: { $0.key == "kind" })?.value.text, nodeKinds.contains(kind)
+    else { throw KeepUnread() }
 
-    guard seen.insert(id).inserted else {
-      throw LayoutReadError.unreadable("node \(id) appears more than once")
-    }
+    let members = try Members(all, known: kind)
 
     switch kind {
     case "pane":
-      guard let applet = members["applet"] else {
-        throw LayoutReadError.unreadable("pane \(id) has no applet")
-      }
+      guard let applet = members["applet"] else { throw KeepUnread() }
 
       return .pane(
         id: id, applet: decodeDescription(applet), control: decodeControl(members["control"]))
 
     case "group":
-      guard let nodeValue = members["node"] else {
-        throw LayoutReadError.unreadable("group \(id) has no node")
-      }
-
-      let inner = try decodeNode(nodeValue, seen: &seen)
-      let panes = Set(inner.paneIDs)
-
-      var source: NodeID?
-      if let value = members["source"] {
-        guard let raw = value.unsignedInteger, raw > 0, raw <= maximumNodeID else {
-          throw LayoutReadError.unreadable("group \(id) has no valid source")
-        }
-
-        source = NodeID(rawValue: raw)
-      }
-
-      guard let list = try members["members"]?.elements() else {
-        throw LayoutReadError.unreadable("group \(id) has no members list")
-      }
-
-      var listed: [NodeID] = []
-
-      for item in list {
-        guard let raw = item.unsignedInteger, raw > 0, raw <= maximumNodeID else {
-          throw LayoutReadError.unreadable("group \(id) has a member without a valid ID")
-        }
-
-        // A member outside the group's own node names nothing the group holds. It is dropped,
-        // so a damaged list can only shrink a group.
-        let member = NodeID(rawValue: raw)
-
-        if panes.contains(member), !listed.contains(member) { listed.append(member) }
-      }
-
-      return .group(
-        id: id, source: source, members: listed, record: decodeRecord(members["controller"]),
-        node: inner)
-
-    case "split":
-      guard let axisName = members["axis"]?.text, axisName == "row" || axisName == "column"
-      else { throw LayoutReadError.unreadable("split \(id) has no valid axis") }
-
-      guard let list = try members["children"]?.elements(), list.count >= 2 else {
-        throw LayoutReadError.unreadable("split \(id) has fewer than two children")
-      }
-
-      var children: [SavedChild] = []
-
-      for item in list {
-        let childMembers = Members(try item.members())
-
-        guard let weight = childMembers["weight"]?.number, weight > 0,
-          let nodeValue = childMembers["node"]
-        else { throw LayoutReadError.unreadable("split \(id) has a child without a valid weight") }
-
-        children.append(SavedChild(node: try decodeNode(nodeValue, seen: &seen), weight: weight))
-      }
-
-      return .split(id: id, axis: axisName == "row" ? .row : .column, children: children)
+      return try readGroup(id: id, members: members, seen: &seen, met: &met)
 
     default:
-      throw LayoutReadError.unreadable("node \(id) has the unknown kind \(kind)")
+      return try readSplit(id: id, members: members, seen: &seen, met: &met)
     }
+  }
+
+  /// The node's ID, entered in `seen` and `met`. It is noted before any other check, so a node kept
+  /// for its kind or a member still lets the focus find its stand-in. It throws when the ID is
+  /// missing, out of range, or repeated.
+  private static func noteID(
+    in members: [(key: String, value: RawJSON)], seen: inout Set<NodeID>, met: inout Set<NodeID>
+  ) throws -> NodeID {
+    guard let value = members.last(where: { $0.key == "id" })?.value.unsignedInteger, value > 0,
+      value <= maximumNodeID
+    else { throw KeepUnread() }
+
+    let id = NodeID(rawValue: value)
+    met.insert(id)
+
+    guard seen.insert(id).inserted else { throw KeepUnread() }
+
+    return id
+  }
+
+  /// A group. One that holds a kept node, and whose member list names an ID that is not a readable
+  /// pane under it, is kept whole, since the name may be a pane inside the kept bytes. Read without
+  /// it, the group would be saved smaller. A group with no kept node drops such a member, so a
+  /// damaged list can only shrink it.
+  private static func readGroup(
+    id: NodeID, members: Members, seen: inout Set<NodeID>, met: inout Set<NodeID>
+  ) throws -> SavedNode {
+    guard let nodeValue = members["node"] else { throw KeepUnread() }
+
+    let inner = decodeNode(nodeValue, seen: &seen, met: &met)
+    let panes = Set(inner.paneIDs)
+
+    var source: NodeID?
+    if let value = members["source"] {
+      guard let raw = value.unsignedInteger, raw > 0, raw <= maximumNodeID else {
+        throw KeepUnread()
+      }
+
+      source = NodeID(rawValue: raw)
+    }
+
+    guard let list = try? members["members"]?.elements() else { throw KeepUnread() }
+
+    var listed: [NodeID] = []
+
+    for item in list {
+      guard let raw = item.unsignedInteger, raw > 0, raw <= maximumNodeID else {
+        throw KeepUnread()
+      }
+
+      let member = NodeID(rawValue: raw)
+
+      guard panes.contains(member) else {
+        if inner.holdsKeptNode { throw KeepUnread() }
+
+        continue
+      }
+
+      if !listed.contains(member) { listed.append(member) }
+    }
+
+    return .group(
+      id: id, source: source, members: listed, record: decodeRecord(members["controller"]),
+      node: inner)
+  }
+
+  /// A split. A weight that is not a positive number reads as an equal share. A child entry that is
+  /// not an object, has no node, or holds a member this build does not know keeps the split.
+  private static func readSplit(
+    id: NodeID, members: Members, seen: inout Set<NodeID>, met: inout Set<NodeID>
+  ) throws -> SavedNode {
+    guard let axisName = members["axis"]?.text, axisName == "row" || axisName == "column"
+    else { throw KeepUnread() }
+
+    guard let list = try? members["children"]?.elements(), list.count >= 2 else {
+      throw KeepUnread()
+    }
+
+    var children: [SavedChild] = []
+
+    for item in list {
+      let entry = try Members(item.members(), known: "child")
+
+      guard let nodeValue = entry["node"] else { throw KeepUnread() }
+
+      let share = 1 / Double(list.count)
+      let weight = entry["weight"]?.number.flatMap { $0 > 0 ? $0 : nil } ?? share
+
+      children.append(
+        SavedChild(node: decodeNode(nodeValue, seen: &seen, met: &met), weight: weight))
+    }
+
+    return .split(id: id, axis: axisName == "row" ? .row : .column, children: children)
   }
 
   /// A group's record. One that is missing, damaged, or of an unexpected shape reads as none, so a
@@ -531,13 +687,28 @@ public enum LayoutCodec {
       values = Dictionary(members.map { ($0.key, $0.value) }, uniquingKeysWith: { $1 })
     }
 
+    /// The members of an object the version rule pins. A member outside its list throws, so the
+    /// object is kept unread instead of saved without it.
+    init(_ members: [(key: String, value: RawJSON)], known object: String) throws {
+      let known = LayoutCodec.knownMembers[object] ?? []
+
+      guard members.allSatisfy({ known.contains($0.key) }) else { throw KeepUnread() }
+
+      self.init(members)
+    }
+
     subscript(key: String) -> RawJSON? { values[key] }
   }
 
   /// Reads a description, and keeps its bytes whether or not it parses. The bytes are what a save
   /// writes back for an applet that could not be restored.
+  ///
+  /// A member beside the type, the version, and the payload makes the description unreadable, so
+  /// its pane is a placeholder. A restored applet would save it without that member.
   static func decodeDescription(_ raw: RawJSON) -> AppletDescription {
-    guard let members = try? raw.members(),
+    let known = knownMembers["description"] ?? []
+
+    guard let members = try? raw.members(), members.allSatisfy({ known.contains($0.key) }),
       let type = members.last(where: { $0.key == "type" })?.value.text,
       let version = members.last(where: { $0.key == "version" })?.value.integer,
       let payloadBytes = members.last(where: { $0.key == "payload" })?.value.bytes,

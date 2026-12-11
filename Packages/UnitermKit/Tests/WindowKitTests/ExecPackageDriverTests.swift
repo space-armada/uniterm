@@ -818,7 +818,7 @@ final class ExecPackageDriverTests: XCTestCase {
 
     XCTAssertTrue(text.contains(#""package""#), text)
 
-    let restored = try fixture.windows.open(
+    let restored = fixture.windows.open(
       restoring: RestoredWindow(saved: try LayoutCodec.decode(Data(text.utf8)).windows[0]))
 
     fixture.prepare(restored)

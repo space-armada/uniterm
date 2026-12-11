@@ -322,21 +322,6 @@ final class LayoutStoreTests: XCTestCase {
     guard case .fresh = try second.beginLaunch() else { return XCTFail("one crash is the bound") }
   }
 
-  func testACopyKeptAsideLeavesTheLayoutInPlace() throws {
-    let directory = try makeScratch(self)
-    let store = makeStore(directory)
-    XCTAssertTrue(try store.acquire())
-    _ = try store.beginLaunch()
-    try store.save(sample)
-
-    let kept = try store.keepCopyAside()
-
-    XCTAssertNotNil(kept)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: store.layoutURL.path))
-    XCTAssertEqual(try Data(contentsOf: kept!), try Data(contentsOf: store.layoutURL))
-    XCTAssertEqual(try permissions(of: kept!), 0o600)
-  }
-
   // MARK: The two halves of a launch
 
   /// Catches a read that moves the file. The read of an unusable file, and of a launch at the

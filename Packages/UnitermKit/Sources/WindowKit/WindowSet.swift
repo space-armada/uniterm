@@ -43,14 +43,13 @@ protocol ForwardableWindow {
 extension NSWindow: ForwardableWindow {}
 
 public enum WindowSetError: Error, Equatable, LocalizedError {
-  case cannotRestore
   case cannotRoute
   case cannotPopOut
 
   public var errorDescription: String? {
     switch self {
     case .cannotPopOut: return "This build cannot open a window for the pane."
-    case .cannotRestore, .cannotRoute: return nil
+    case .cannotRoute: return nil
     }
   }
 }
@@ -91,10 +90,29 @@ public final class WindowSet {
   /// The open windows' controllers, oldest first. A window leaves the list the moment it closes.
   public private(set) var controllers: [MainWindowController] = []
 
+  /// The windows of the saved layout that this build cannot read, oldest first. They are not main
+  /// windows. No program lists them, and no pane moves into them.
+  public private(set) var keptWindows: [KeptWindowController] = []
+
+  /// Kept windows that closed in this turn, held until it ends.
+  private var closingKept: [KeptWindowController] = []
+
+  /// The number of the last kept window opened. Kept windows count apart from main windows, so a
+  /// kept window never takes a main window's name.
+  private var keptSerial = 0
+
+  /// Every open window a save writes, main and kept, in the order they opened.
+  private var layoutOrder: [ObjectIdentifier] = []
+
+  /// The members of the layout file's top level that this build does not know. A save writes them
+  /// back as read.
+  public var keptMembers: [KeptMember] = []
+
   /// Makes the controller for a window of a saved layout. The controller restores its panes from
-  /// the saved window.
+  /// the saved window. It cannot fail, since the reader is the one check of whether this build can
+  /// use a window.
   public typealias RestoringFactory =
-    @MainActor (_ identifier: String, _ restored: RestoredWindow) throws -> MainWindowController
+    @MainActor (_ identifier: String, _ restored: RestoredWindow) -> MainWindowController
 
   /// Makes the controller for a window that holds one routed pane. The pane is the window's only
   /// pane. No shell starts beside it, and no directory comes from another window.
@@ -462,16 +480,16 @@ public final class WindowSet {
     return controller
   }
 
-  /// Opens a window of a saved layout where it was, moved onto a screen that exists now. When the
-  /// factory throws, nothing opens and no number is used.
+  /// Opens a window of a saved layout where it was, moved onto a screen that exists now. It cannot
+  /// fail. A set made without `makeRestoredController` is not wired to restore, and stops here.
   @discardableResult
-  public func open(restoring restored: RestoredWindow) throws -> MainWindowController {
+  public func open(restoring restored: RestoredWindow) -> MainWindowController {
     guard let makeRestoredController else {
-      throw WindowSetError.cannotRestore
+      preconditionFailure("a window set that restores a layout needs makeRestoredController")
     }
 
     let number = serial + 1
-    let controller = try makeRestoredController(Self.identifier(forSerial: number), restored)
+    let controller = makeRestoredController(Self.identifier(forSerial: number), restored)
     serial = number
 
     register(controller)
@@ -490,6 +508,46 @@ public final class WindowSet {
     }
 
     show(controller)
+    return controller
+  }
+
+  /// Opens a window of a saved layout that this build cannot read. It holds the window's bytes and
+  /// nothing else, and a save writes them back in its place.
+  @discardableResult
+  public func open(keeping kept: KeptNode) -> KeptWindowController {
+    keptSerial += 1
+
+    let controller = KeptWindowController(keeping: kept, identifier: "kept-window-\(keptSerial)")
+
+    if let anchor = activeController?.window ?? keptWindows.last?.window,
+      let window = controller.window
+    {
+      let corner = WindowCascade.topLeft(
+        after: anchor.frame, size: window.frame.size, in: visibleFrame(anchor))
+      window.setFrameTopLeftPoint(corner)
+    }
+
+    controller.onClose = { [weak self] closed in
+      guard let self else { return }
+
+      keptWindows.removeAll { $0 === closed }
+      layoutOrder.removeAll { $0 == ObjectIdentifier(closed) }
+      onLayoutChange?()
+
+      // The close runs inside the window's own notification. The controller stays alive until
+      // that turn ends, as a closing main window's does.
+      closingKept.append(closed)
+
+      Task { @MainActor [weak self] in
+        self?.closingKept.removeAll { $0 === closed }
+      }
+    }
+
+    keptWindows.append(controller)
+    layoutOrder.append(ObjectIdentifier(controller))
+    controller.showWindow(nil)
+    onLayoutChange?()
+
     return controller
   }
 
@@ -799,6 +857,7 @@ public final class WindowSet {
     controller.windowStates = windowStates
     controller.refreshMinimumSize()
     controllers.append(controller)
+    layoutOrder.append(ObjectIdentifier(controller))
   }
 
   private func show(_ controller: MainWindowController, makeKey: Bool = true) {
@@ -829,9 +888,20 @@ public final class WindowSet {
     for controller in controllers { controller.prepareLayoutForQuit() }
   }
 
-  /// The layout as a file holds it. Windows are listed oldest first.
+  /// The layout as a file holds it. Windows are listed oldest first, a kept window in its place
+  /// among them.
   func savedLayout() -> SavedLayout {
-    SavedLayout(windows: controllers.compactMap { $0.savedWindow() })
+    var entries: [SavedLayoutEntry] = []
+
+    for id in layoutOrder {
+      if let controller = controllers.first(where: { ObjectIdentifier($0) == id }) {
+        if let window = controller.savedWindow() { entries.append(.window(window)) }
+      } else if let kept = keptWindows.first(where: { ObjectIdentifier($0) == id }) {
+        entries.append(.kept(kept.kept))
+      }
+    }
+
+    return SavedLayout(entries: entries, keptMembers: keptMembers)
   }
 
   /// Opens a window when no main window is open, and says whether it did. A Dock click calls it.
@@ -1018,6 +1088,7 @@ public final class WindowSet {
 
   private func windowDidClose(_ controller: MainWindowController) {
     controllers.removeAll { $0 === controller }
+    layoutOrder.removeAll { $0 == ObjectIdentifier(controller) }
     refreshSuspendedSlot()
     let sourcedHere = Set(
       presenterWindows.compactMap { owner, windows in

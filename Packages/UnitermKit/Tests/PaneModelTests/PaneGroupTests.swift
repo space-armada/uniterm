@@ -209,7 +209,7 @@ final class PaneGroupTests: XCTestCase {
     let root: Node = .group(
       Group(id: id(3), owner: nil, source: id(1), members: [id(2), id(9)], content: content))
 
-    let tree = try PaneTree(restoring: root, highWaterMark: 9, metrics: flat)
+    let tree = PaneTree(restoring: root, highWaterMark: 9, metrics: flat)
 
     XCTAssertEqual(tree.groups.first?.members, [id(2)])
     XCTAssertNil(tree.groups.first?.owner)
@@ -217,7 +217,7 @@ final class PaneGroupTests: XCTestCase {
     let empty: Node = .group(
       Group(id: id(3), owner: nil, source: nil, members: [id(9)], content: content))
 
-    XCTAssertTrue(try PaneTree(restoring: empty, highWaterMark: 9, metrics: flat).groups.isEmpty)
+    XCTAssertTrue(PaneTree(restoring: empty, highWaterMark: 9, metrics: flat).groups.isEmpty)
   }
 
   // MARK: A program with no pane of its own
