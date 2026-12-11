@@ -1,8 +1,12 @@
 # The docs say typed numbers miss the presenter on AZERTY, and keypad digits reach it
 
-**Status:** open
+**Status:** fixed 2026-12-10
+**Fixed:** 2026-12-10. `docs/scripting.md`, UTERM-029, and `examples/presenter/presenter.janet` now say that only the
+digit row is out on such a layout, and that keypad digits reach the presenter. UTERM-029 carries a Correction of fact
+entry. `ControllerKeyRouteTests/testADigitFromTheNumericKeypadReachesTheControllerAsThePlainDigit` pins uniterm's
+half. It passed before the fix, since the code was right, so it pins the claim and not a defect.
 **Validation:** not confirmed; traced through the code. No real keypad on an AZERTY layout was driven, and what a
-keypad key event carries is AppKit's.
+keypad key event carries is AppKit's. That part is a hand check.
 **Found:** 2026-12-10, while writing hand-check guides
 **Estimate:** small; no open design decisions. The docs-versus-code choice is settled by UTERM-024's rule (implemented,
 line 863), which the code follows. The fix narrows the docs to the digit row and adds a keypad test. It touches

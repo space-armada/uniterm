@@ -26,8 +26,9 @@
 # Page Up, Page Down, and Space turn the page. Return jumps to the highlighted slide, and Escape
 # closes the index. With a notes window open, the index and the typed number show there, where the
 # audience does not see them. Without one, the index shows in the slide pane. On a layout whose
-# digits need Shift, such as AZERTY, typed numbers do not reach the presenter, and the index is the
-# way to jump.
+# digit row needs Shift, such as AZERTY, numbers typed on the digit row do not reach the presenter.
+# Digits on a numeric keypad need no Shift and do reach it. Without a keypad, the index is the way
+# to jump.
 #
 # The deck is one Markdown file. A line of exactly `---` ends a slide when a blank line comes before
 # it, or it starts the deck. It never ends one when it sits right under a line of text, inside a

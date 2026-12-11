@@ -292,6 +292,22 @@ final class ControllerKeyRouteTests: XCTestCase {
     XCTAssertEqual(rig.body.content.received, [], "a key reached the view and the controller")
   }
 
+  /// Catches a digit from the numeric keypad that stops matching a bound digit. The keypad sends
+  /// the numeric-pad flag, which is not part of a key's match. The docs promise that keypad digits
+  /// reach a controller on a layout whose digit row needs Shift. This sends the event as built here.
+  /// What a real keypad sends on such a layout is AppKit's, and this cannot prove it.
+  func testADigitFromTheNumericKeypadReachesTheControllerAsThePlainDigit() async throws {
+    let rig = try await makeRig(commands: [
+      DeclaredCommand(name: "digit", title: "Digit", keys: [try ControllerKey(spelling: "5")])
+    ])
+
+    rig.press(try rig.make("5", [.numericPad]))
+
+    XCTAssertEqual(rig.recordedCommands, ["digit"])
+    XCTAssertEqual(rig.authority.recorded.map(\.input.text), ["5"])
+    XCTAssertEqual(rig.body.content.received, [], "the keypad digit reached the view too")
+  }
+
   /// Catches a key pressed in a second window that records under the first window's identity, or
   /// under none. The window layer names the window beside the pane, since a pane's node ID is
   /// unique only within its window. The fake host keeps what it is told, so a call that drops the
