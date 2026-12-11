@@ -137,7 +137,7 @@
 | [20261210-image-zoom-ceiling-not-checked-on-a-display-move](20261210-image-zoom-ceiling-not-checked-on-a-display-move.md) | An image zoomed to its ceiling passes it on a sharper display, and Zoom In then zooms out | fixed |
 | [20261210-keypad-digits-reach-the-presenter-on-azerty](20261210-keypad-digits-reach-the-presenter-on-azerty.md) | The docs say typed numbers miss the presenter on AZERTY, and keypad digits reach it | fixed |
 | [20261210-scripting-doc-limits-a-pdf-page-to-the-files-own-folder](20261210-scripting-doc-limits-a-pdf-page-to-the-files-own-folder.md) | The scripting doc says a PDF page shows only from the file's own folder, and one above it shows too | fixed |
-| [20261210-tab-element-has-no-scroll-to-visible](20261210-tab-element-has-no-scroll-to-visible.md) | A tab's accessibility element cannot scroll the tab bar, against UTERM-053's settled decision | open |
+| [20261210-tab-element-has-no-scroll-to-visible](20261210-tab-element-has-no-scroll-to-visible.md) | A tab's accessibility element cannot scroll the tab bar, against UTERM-053's settled decision | fixed |
 | [20261210-quit-guard-comment-claims-every-quit-route](20261210-quit-guard-comment-claims-every-quit-route.md) | The quit guard's comment says every route to quit passes through it, which is not known for a logout | open |
 | [20261210-proposal-text-stale-after-later-changes](20261210-proposal-text-stale-after-later-changes.md) | Four proposals still state hand checks and behavior that later work changed | fixed |
 | [20261210-quit-writes-every-tabs-scrollback-on-main-thread](20261210-quit-writes-every-tabs-scrollback-on-main-thread.md) | Quitting writes every shell tab's scrollback on the main thread | open, not confirmed |

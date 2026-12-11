@@ -102,6 +102,68 @@ final class AppletTabBarAccessibilityTests: XCTestCase {
     XCTAssertTrue(bar.element(at: 2) === element)
   }
 
+  /// Catches a tab element that cannot bring its own tab into view. A tab past the bar's trailing
+  /// edge names the scroll-to-visible action, and performing it scrolls the bar until the tab
+  /// shows. Without it, VoiceOver can land on a tab that is off screen, with its close button and
+  /// markers out of reach.
+  ///
+  /// It cannot prove that VoiceOver sends the action. Only a VoiceOver session shows that.
+  func testScrollToVisibleBringsAnOffScreenTabIntoView() throws {
+    let (bar, store) = makeBar(40, width: 400)
+    defer { withExtendedLifetime(store) {} }
+
+    let element = try XCTUnwrap(
+      bar.accessibilityArrayAttributeValues(.children, index: 39, maxCount: 1).first
+        as? AppletTabElement)
+    let action = NSAccessibility.Action(rawValue: "AXScrollToVisible")
+
+    XCTAssertEqual(bar.scrollOffset, 0)
+    XCTAssertTrue(element.accessibilityActionNames().contains(action))
+    XCTAssertTrue(element.accessibilityActionNames().contains(.press), "the press action was lost")
+
+    element.accessibilityPerformAction(action)
+
+    assertShows(tab: 39, in: bar)
+  }
+
+  /// Catches a bar that stays put when accessibility focus lands on an off-screen tab. This is the
+  /// second route to the same scroll, for a client that moves focus and sends no action. Losing
+  /// focus scrolls nothing.
+  func testTakingAccessibilityFocusBringsAnOffScreenTabIntoView() throws {
+    let (bar, store) = makeBar(40, width: 400)
+    defer { withExtendedLifetime(store) {} }
+
+    let element = try XCTUnwrap(
+      bar.accessibilityArrayAttributeValues(.children, index: 39, maxCount: 1).first
+        as? AppletTabElement)
+
+    element.setAccessibilityFocused(false)
+
+    XCTAssertEqual(bar.scrollOffset, 0)
+
+    element.setAccessibilityFocused(true)
+
+    assertShows(tab: 39, in: bar)
+  }
+
+  /// The bar scrolled forward for the last tab, a repeat moves nothing, and the first tab's own
+  /// scroll brings the bar back to its start.
+  private func assertShows(
+    tab position: Int, in bar: AppletTabBar, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let shown = bar.scrollOffset
+
+    XCTAssertGreaterThan(shown, 0, file: file, line: line)
+
+    bar.scrollTabIntoView(at: position)
+
+    XCTAssertEqual(bar.scrollOffset, shown, file: file, line: line)
+
+    bar.scrollTabIntoView(at: 0)
+
+    XCTAssertEqual(bar.scrollOffset, 0, file: file, line: line)
+  }
+
   /// Catches a press that acts on a position. The close child presses by ID, so a close after the
   /// list shifted still closes the tab the element was built for.
   func testAPressActsOnTheTabByID() throws {

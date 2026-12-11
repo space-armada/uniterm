@@ -1,6 +1,6 @@
 # A tab's accessibility element cannot scroll the tab bar, against UTERM-053's settled decision
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Found:** 2026-12-10, while writing hand-check guides
 **Estimate:** small to medium; one non-trivial decision: which mechanism gives the element its scroll, or whether the
 settled decision changes
@@ -93,3 +93,24 @@ evidence the design call waits on.
 The user picked on 2026-12-10: build both routes. The element gets the scroll-to-visible action, and the bar also
 scrolls when the element takes accessibility focus. If Swift 6 refuses the action override, the focus route ships
 alone. The hand check then confirms which route VoiceOver uses.
+
+## Fixed, 2026-12-10
+
+Both routes are built in `AppletTabElement`.
+
+- The element overrides the older `accessibilityActionNames`, `accessibilityActionDescription(_:)`, and
+  `accessibilityPerformAction(_:)`. It lists press, show-menu, and `AXScrollToVisible`. Swift 6 does allow the
+  override, so the As built claim was wrong.
+- `setAccessibilityFocused(true)` scrolls the bar too.
+- Both call `scrollTabIntoView(at:)`, which now has its callers.
+
+`AppletTabBarAccessibilityTests/testScrollToVisibleBringsAnOffScreenTabIntoView` and
+`testTakingAccessibilityFocusBringsAnOffScreenTabIntoView` failed before the fix. The first failed with an
+unrecognized selector, the second with an offset of 0. `MarkerUITests` and `CommandPaletteUITests` pass, 40 of 40, so
+XCUI still reads the tabs.
+
+Not proved: that an assistive app sees the action, and that VoiceOver sends it or sets the focus. A UI test that
+performed the action through the accessibility client API was written and dropped. The test runner may not use that
+API, and neither may this session's tools, so the test only skipped. The hand check
+`uterm-053-m1-many-tabs-voiceover` is the proof that is left. If it shows that the bar does not scroll, reopen this
+bug.
