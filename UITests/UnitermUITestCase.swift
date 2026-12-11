@@ -56,6 +56,20 @@ class UnitermUITestCase: XCTestCase {
     logger.log("Test end: \(self.name, privacy: .public)")
   }
 
+  /// Skips a test whose class is opt-in on a local machine. The Makefile's `UI_CRASH_RISK` reaches
+  /// the runner as `UNITERM_UI_CRASH_RISK`. The message names the value seen, so a run shows
+  /// whether the variable arrived.
+  func skipUnlessOtherAppsMayCrash() throws {
+    let value = ProcessInfo.processInfo.environment["UNITERM_UI_CRASH_RISK"]
+
+    guard value != "1" else { return }
+
+    throw XCTSkip(
+      "This class is opt-in on a local machine, since its runs have crashed other apps. "
+        + "Pass UI_CRASH_RISK=1 to the make target to run it. UNITERM_UI_CRASH_RISK is "
+        + "\(value.map { "\"\($0)\"" } ?? "unset").")
+  }
+
   override func setUpWithError() throws {
     continueAfterFailure = false
     scratch = NSTemporaryDirectory() + "uniterm-ui-\(UUID().uuidString)"

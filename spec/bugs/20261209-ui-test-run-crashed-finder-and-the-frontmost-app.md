@@ -293,6 +293,11 @@ Calculator the user had open before the run is still exposed, since the helper l
 
   One gap stays open. A daemon that restarts in the middle of a run can still crash an app that the run reached
   before the restart.
+- **Make the suspect class opt-in on a local machine.** Done on 2026-12-10. `PaneInspectorUITests` skips in its
+  set-up, before the app launches, unless the make target gets `UI_CRASH_RISK=1`. CI passes it on every shard, so
+  CI's coverage is unchanged. A local run that names the class without the variable reports its tests as skipped.
+  This removes the three-for-three class from local runs. It does not prove the class is the cause, and the
+  frontmost app is still read by every other class.
 - **Drive a test-owned app in place of Finder.** Done, with Calculator as the app. `TextViewerUITests.swift:1506` and
   `MenuBarUITests.swift:642` already did the same. A small helper app built with the UI test bundle would also cover
   a Calculator the user left open.

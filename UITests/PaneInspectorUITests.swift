@@ -12,6 +12,15 @@ import XCTest
 /// A remap uses the `-NSUserKeyEquivalents` launch argument, as `ShortcutOwnershipUITests` does.
 @MainActor
 final class PaneInspectorUITests: UnitermUITestCase {
+  /// Every local run that held this class ended with another app on the machine crashed, inside
+  /// Apple's automation support. So the class runs only where that is accepted: on CI, and on a
+  /// local run that sets `UI_CRASH_RISK=1`. The skip comes before the app launches.
+  override func setUpWithError() throws {
+    try skipUnlessOtherAppsMayCrash()
+
+    try super.setUpWithError()
+  }
+
   private func anyElement(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
     app.descendants(matching: .any)[identifier]
   }
