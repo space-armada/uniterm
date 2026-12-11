@@ -1,6 +1,10 @@
 # The palette UI tests' wait for a new tab's prompt may pass on the first tab's prompt
 
-**Status:** open
+**Status:** fixed 2026-12-10
+**Fixed:** 2026-12-10. `openTab` takes the new tab's index and waits for that tab to read `selected` before it waits
+for a prompt. From then on the terminal query can match only the new tab's view. `CommandPaletteUITests` passed with
+the change, 22 tests. No test could fail first, since the race cannot be forced from the UI. The run pins the fix, not
+the bug.
 **Estimate:** small; no open design decisions. One file, `UITests/CommandPaletteUITests.swift`. See "Triage 2026-12-10". The 2026-12-10 sweep did not attempt the fix. No test can fail before it, and a sweep lands a fix only with one.
 **Observed:** 2026-12-07, while diagnosing a failure of `CommandPaletteUITests.testAProgramTitleShowsNeutralizedAsATab`
 **Validation:** not confirmed. Two runs show the helper returning in about 0.2 s. Which tab's text the query read was
