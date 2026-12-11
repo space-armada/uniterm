@@ -70,8 +70,11 @@ makes four runs without the class that ended clean, and three with it that did n
 Two runs of `make test-app-select UI_TESTS=LayoutUITests` never started a test. The runner failed with "Timed out
 while enabling automation mode". No crash report newer than 15:17:30 existed for an app other than uniterm's own
 helpers and `xctest`. The newest `Retired` reports were the Dec 9 22:50 ones for Finder and wezterm-gui. These runs
-held no `PaneInspectorUITests`. They are weak evidence, since no test ran and no session was likely created in other
-apps.
+held no `PaneInspectorUITests`. They are no evidence either way, since no test ran. The timeout was the Touch ID
+prompt for automation mode going unanswered, as the user was away.
+
+Runs of `LayoutUITests` at 18:04 and `ImageViewerUITests` at 18:05 passed, 16 and 22 tests. No crash report of any
+kind was written after either. That makes six runs without `PaneInspectorUITests` that ended clean.
 
 ### Triage, 2026-12-10
 
