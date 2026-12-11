@@ -1,6 +1,6 @@
 # Download Image in a browser page's context menu may save nothing
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Validation:** confirmed 2026-12-10 by a UI test that chose the item. See "Confirmed by a UI test".
 **Found:** 2026-12-10, while writing hand-check guides
 **Triaged:** 2026-12-10 (not reproducible without the running app; see investigation notes)
@@ -88,112 +88,21 @@ the running menu.
 
 ## Confirmed by a UI test, 2026-12-10
 
-The probe "Investigation Notes" asks for was written and run. It confirms the bug.
+A UI test served a small SVG from the fixture server, right-clicked it, and chose **Download Image**. The menu showed
+the item, and its identifier is `WKMenuItemIdentifierDownloadImage`. No file landed in the test's downloads folder
+within 20 seconds, and none in the developer's Downloads folder. The server saw two requests for the image: the
+page's own and one more. So WebKit fetched the image again and saved it nowhere.
 
-The test serves a small SVG from the fixture server, right-clicks it, and chooses **Download Image**. The menu shows
-the item, and its identifier is `WKMenuItemIdentifierDownloadImage`. After the click, no `synthetic-image.svg` lands in
-the test's downloads folder within 20 seconds. None lands in the developer's Downloads folder either. The server saw
-two requests for the image: the page's own and one more. So WebKit fetched the image again and saved it nowhere. The
-run never reached the checks on the status message.
+## Fixed, 2026-12-10
 
-Two earlier runs ended before the menu opened, since XCTest calls a page's image "Not hittable". The test now clicks
-the image's center by coordinate.
+The user chose the linked file's route. The browser takes over the item, reads the image under the click, and starts
+the download itself. The lookup script answers with the source an `img` shows.
 
-The test fails, so it is not in the tree. It is the fix's regression test. Apply the patch below with `git apply`,
-and run `make test-app-select UI_TESTS=BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`. The
-fixture server gains an `image/svg+xml` type for names that end in `.svg`.
+- `BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads` failed before the fix, at the missing file,
+  and passes now. It checks the file's contents, its quarantine mark, and the status message.
+- `BrowserPopupTests/testTheWebViewTakesOverBothDownloadItemsWhenItsMenuOpens` pins the takeover of both items.
+- `testDownloadLinkedFileSavesThroughTheBrowsersDownloads` still passes on the shared route.
 
-```diff
-diff --git i/UITests/BrowserFixtureServer.swift w/UITests/BrowserFixtureServer.swift
-index 4669f845..d215936c 100644
---- i/UITests/BrowserFixtureServer.swift
-+++ w/UITests/BrowserFixtureServer.swift
-@@ -168,7 +168,9 @@ struct BrowserFixtureServer {
-         local $/;
-         my $body = <$fh>;
-         close $fh;
--        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8' : $html;
-+        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8'
-+          : $name =~ /\.svg$/ ? 'Content-Type: image/svg+xml'
-+          : $html;
-         return respond($client, '200 OK', [$type], $body);
-       }
- 
-diff --git i/UITests/BrowserPageUITests.swift w/UITests/BrowserPageUITests.swift
-index 91129a14..3ba12a97 100644
---- i/UITests/BrowserPageUITests.swift
-+++ w/UITests/BrowserPageUITests.swift
-@@ -50,6 +50,16 @@ final class BrowserPageUITests: UnitermUITestCase {
-   private static let linkedFile =
-     "This is a synthetic text file for the Download Linked File hand check.\n"
- 
-+  private static let imagePage = """
-+    <!doctype html><title>Image</title>
-+    <p><img src="/synthetic-image.svg" alt="A synthetic image" width="80" height="60"></p>
-+    """
-+
-+  private static let image = """
-+    <svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">\
-+    <rect width="80" height="60" fill="#2a6fdb"/></svg>
-+    """
-+
-   private static let stop = """
-     <!doctype html><title>Stop fixture</title><p>Stop fixture</p>
-     """
-@@ -407,6 +417,55 @@ final class BrowserPageUITests: UnitermUITestCase {
-       server.waitForRequest("GET /linked-file.txt", count: 2), "the new tab never loaded the file")
-   }
- 
-+  /// Catches a Download Image item that saves nothing, or saves outside the browser's download
-+  /// handling. A real right-click on an image opens the web view's menu, and the item's download
-+  /// lands in the test's downloads folder with a quarantine mark and a status message.
-+  ///
-+  /// When the file never lands in the test's folder, WebKit may have saved it to the developer's
-+  /// Downloads folder. The failure says so. It cannot prove anything about an image with a `blob:`
-+  /// or `data:` address, or one in a frame of another origin.
-+  func testDownloadImageSavesThroughTheBrowsersDownloads() throws {
-+    try server.write(page: "image.html", Self.imagePage)
-+    try server.write(page: "synthetic-image.svg", Self.image)
-+
-+    let (app, window, _) = try launchWithPage("/image.html")
-+    let image = web(in: window).images["A synthetic image"]
-+
-+    XCTAssertTrue(image.appears(timeout: 15), "the page shows no image")
-+    XCTAssertTrue(server.waitForRequest("GET /synthetic-image.svg"), "the image never loaded")
-+    // XCTest reports a page's image as not hittable, though it is on screen. A click at its
-+    // center skips that check.
-+    image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
-+
-+    let download = app.menuItems["Download Image"]
-+
-+    XCTAssertTrue(
-+      download.appears(timeout: 5),
-+      "the menu has no Download Image: \(app.menus.menuItems.allElementsBoundByIndex.map(\.title))")
-+    download.click()
-+
-+    let file = downloadsDirectory.appendingPathComponent("synthetic-image.svg")
-+    let strays = FileManager.default.homeDirectoryForCurrentUser
-+      .appendingPathComponent("Downloads/synthetic-image.svg")
-+
-+    XCTAssertTrue(
-+      pollUntil(timeout: 20) { FileManager.default.fileExists(atPath: file.path) },
-+      "no synthetic-image.svg in the test's downloads folder. The server saw "
-+        + "\(server.requests("GET /synthetic-image.svg").count) requests for it, so a count of 1 "
-+        + "means the download never reached the network. A copy in the developer's Downloads "
-+        + "folder: \(FileManager.default.fileExists(atPath: strays.path)).")
-+
-+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), Self.image)
-+    XCTAssertGreaterThan(
-+      getxattr(file.path, "com.apple.quarantine", nil, 0, 0, 0), 0,
-+      "the file has no quarantine mark")
-+    XCTAssertTrue(
-+      waitFor(statusMessage(in: window), timeout: 10) {
-+        $0.contains("Downloaded synthetic-image.svg.")
-+      },
-+      "the status bar never named the download")
-+  }
-+
-   /// Catches a download segment that names the wrong file, shows no percent or a percent that does
-   /// not rise, does not count two downloads, cuts a long name in the wrong place, shows for a pane
-   /// that is not focused, or stays after the downloads finish. The server sends each slow file a
-```
+Left open, and filed as `20261210-download-image-of-a-blob-or-data-image-is-untried.md`: an image whose address is
+`blob:` or `data:`. The linked file's limits carry over too. An image in a frame of another origin is not found, and
+the download sends no `Referer`.

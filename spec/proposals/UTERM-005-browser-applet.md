@@ -983,9 +983,9 @@ None.
   title. The item keeps WebKit's own action, which asks for a window, so Open Link in New Tab is the same path as a
   `target=_blank` link and crosses the same gates. Each rewritten item first tells the web view the user chose it, through a
   forwarder, so the tab it opens is the user's. A menu click on a link to another app is refused with a warning, as a
-  script's is. Download Image in the menu is WebKit's own and may not reach the download
-  delegate, since that route has no public hook. It is unproven. Download Linked File is the browser's own: it reads the
-  link under the click and starts the download through the same adoption as a navigation download.
+  script's is. Download Linked File is the browser's own: it reads the link under the click and starts the download
+  through the same adoption as a navigation download. Download Image is the browser's own in the same way since
+  2026-12-10, and reads the image under the click. Changed by the user on 2026-12-10; see Decision Log.
 - Downloads. A navigation WebKit marks as a download proceeds for any scheme except `javascript:` and `file:`, by
   `SchemePolicy.decideDownload`. A response the browser cannot show, or an attachment, downloads too, in a frame as well. M1's interim
   warnings are gone. The pane holds each `WKDownload` in `BrowserDownloads`, not the tab, and the status segment, the
@@ -1768,6 +1768,14 @@ Starts after UTERM-004 M6.
   user's own act, so the free limit for a page's downloads does not apply. A link in a frame of another origin is not
   found, and the browser says so in a status message. The download sends no `Referer`. Download Image has the same flaw
   and is not changed.
+- 2026-12-10: Changed by the user: Download Image is the browser's own, as Download Linked File is. A UI test showed
+  that WebKit's item fetched the image again and saved it nowhere. Asked which fix to build, the user chose "Work like
+  Linked File". The browser reads the image under the click with the same script, which answers with the source an
+  `img` shows, and starts the download through `WKWebView.startDownload(using:)`. The linked file's limits carry over:
+  an image in a frame of another origin is not found, and the download sends no `Referer`. An image with a `blob:` or
+  `data:` address was not tried. M6's As built said "Download Image in the menu is WebKit's own and may not reach the
+  download delegate, since that route has no public hook. It is unproven." See
+  `spec/bugs/20261210-download-image-saves-nothing.md`.
 - 2026-12-06: Superseded in part by UTERM-039. A grant no longer holds at most 16 open tabs in a pane, and the 17th
   open is no longer refused as busy. M8's note "A grant may hold at most 16 open tabs in a pane, and the 17th open is
   refused as busy before any effect" and the 2026-11-20 entry "A grant holds at most 16 open tabs in a pane" no longer

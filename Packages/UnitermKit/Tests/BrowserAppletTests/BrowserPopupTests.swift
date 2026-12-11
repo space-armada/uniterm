@@ -556,4 +556,40 @@ final class BrowserPopupTests: XCTestCase {
 
     XCTAssertEqual(menu.item(withTitle: "Open Link in New Tab")?.identifier, item.identifier)
   }
+
+  /// Catches a download item that keeps WebKit's own action, which saves nothing here. Each of the
+  /// two items must leave the menu hook with the browser's forwarder as its target. An item the
+  /// browser does not take over keeps its action.
+  ///
+  /// It cannot prove that the download then saves a file. The UI tests for the two items do.
+  func testTheWebViewTakesOverBothDownloadItemsWhenItsMenuOpens() async throws {
+    let harness = try await make()
+    defer { harness.stop() }
+
+    let menu = NSMenu()
+    let identifiers = [
+      "WKMenuItemIdentifierDownloadLinkedFile", "WKMenuItemIdentifierDownloadImage",
+      "WKMenuItemIdentifierCopyImage",
+    ]
+
+    for identifier in identifiers {
+      let item = NSMenuItem(title: identifier, action: nil, keyEquivalent: "")
+
+      item.identifier = NSUserInterfaceItemIdentifier(identifier)
+      menu.addItem(item)
+    }
+
+    let event = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: harness.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+        clickCount: 1,
+        pressure: 1))
+
+    harness.tab.webView.willOpenMenu(menu, with: event)
+
+    XCTAssertEqual(
+      menu.items.map { $0.target is NewTabMenu.Forwarder }, [true, true, false],
+      "taken over: \(menu.items.map { ($0.title, $0.action?.description ?? "none") })")
+  }
 }

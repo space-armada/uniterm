@@ -50,6 +50,16 @@ final class BrowserPageUITests: UnitermUITestCase {
   private static let linkedFile =
     "This is a synthetic text file for the Download Linked File hand check.\n"
 
+  private static let imagePage = """
+    <!doctype html><title>Image</title>
+    <p><img src="/synthetic-image.svg" alt="A synthetic image" width="80" height="60"></p>
+    """
+
+  private static let image = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">\
+    <rect width="80" height="60" fill="#2a6fdb"/></svg>
+    """
+
   private static let stop = """
     <!doctype html><title>Stop fixture</title><p>Stop fixture</p>
     """
@@ -405,6 +415,55 @@ final class BrowserPageUITests: UnitermUITestCase {
       "Open Link in New Tab opened no tab")
     XCTAssertTrue(
       server.waitForRequest("GET /linked-file.txt", count: 2), "the new tab never loaded the file")
+  }
+
+  /// Catches a Download Image item that saves nothing, or saves outside the browser's download
+  /// handling. A real right-click on an image opens the web view's menu, and the item's download
+  /// lands in the test's downloads folder with a quarantine mark and a status message.
+  ///
+  /// When the file never lands in the test's folder, WebKit may have saved it to the developer's
+  /// Downloads folder. The failure says so. It cannot prove anything about an image with a `blob:`
+  /// or `data:` address, or one in a frame of another origin.
+  func testDownloadImageSavesThroughTheBrowsersDownloads() throws {
+    try server.write(page: "image.html", Self.imagePage)
+    try server.write(page: "synthetic-image.svg", Self.image)
+
+    let (app, window, _) = try launchWithPage("/image.html")
+    let image = web(in: window).images["A synthetic image"]
+
+    XCTAssertTrue(image.appears(timeout: 15), "the page shows no image")
+    XCTAssertTrue(server.waitForRequest("GET /synthetic-image.svg"), "the image never loaded")
+    // XCTest reports a page's image as not hittable, though it is on screen. A click at its
+    // center skips that check.
+    image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
+
+    let download = app.menuItems["Download Image"]
+
+    XCTAssertTrue(
+      download.appears(timeout: 5),
+      "the menu has no Download Image: \(app.menus.menuItems.allElementsBoundByIndex.map(\.title))")
+    download.click()
+
+    let file = downloadsDirectory.appendingPathComponent("synthetic-image.svg")
+    let strays = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Downloads/synthetic-image.svg")
+
+    XCTAssertTrue(
+      pollUntil(timeout: 20) { FileManager.default.fileExists(atPath: file.path) },
+      "no synthetic-image.svg in the test's downloads folder. The server saw "
+        + "\(server.requests("GET /synthetic-image.svg").count) requests for it, so a count of 1 "
+        + "means the download never reached the network. A copy in the developer's Downloads "
+        + "folder: \(FileManager.default.fileExists(atPath: strays.path)).")
+
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), Self.image)
+    XCTAssertGreaterThan(
+      getxattr(file.path, "com.apple.quarantine", nil, 0, 0, 0), 0,
+      "the file has no quarantine mark")
+    XCTAssertTrue(
+      waitFor(statusMessage(in: window), timeout: 10) {
+        $0.contains("Downloaded synthetic-image.svg.")
+      },
+      "the status bar never named the download")
   }
 
   /// Catches a download segment that names the wrong file, shows no percent or a percent that does

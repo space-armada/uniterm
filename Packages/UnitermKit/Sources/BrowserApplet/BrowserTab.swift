@@ -458,6 +458,7 @@ final class BrowserTab: NSObject {
     view.onMouseUp = { [weak self] in self?.noteMouseUp() }
     view.onMenuChoice = { [weak self] in self?.noteUserWindowRequest() }
     view.onDownloadLinkChoice = { [weak self] lookup in self?.downloadLinkedFile(from: lookup) }
+    view.onDownloadImageChoice = { [weak self] lookup in self?.downloadImage(from: lookup) }
     view.onHistoryButton = { [weak self] button in
       guard let self else { return }
 
@@ -1750,13 +1751,22 @@ extension BrowserTab: WKNavigationDelegate {
   /// WebKit's menu action for this item starts a download that no delegate hook sees, so the
   /// browser starts the download itself and adopts it.
   func downloadLinkedFile(from lookup: Task<URL?, Never>) {
+    download(from: lookup, missing: "No link was found where you clicked.")
+  }
+
+  /// Downloads the image the user chose from the context menu, on the same terms as a linked file.
+  func downloadImage(from lookup: Task<URL?, Never>) {
+    download(from: lookup, missing: "No image was found where you clicked.")
+  }
+
+  private func download(from lookup: Task<URL?, Never>, missing: String) {
     Task { [weak self] in
       let found = await lookup.value
 
       guard let self, !isClosed else { return }
 
       guard let url = found else {
-        delegate?.tab(self, notice: .warning, text: "No link was found where you clicked.")
+        delegate?.tab(self, notice: .warning, text: missing)
         return
       }
 
