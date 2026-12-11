@@ -72,8 +72,12 @@ session. Runs crashed Finder, WezTerm, and Chrome this way. See
   accepts the risk.
 - After each local UI run, list `~/Library/Logs/DiagnosticReports` and its `Retired` folder. Look for reports
   newer than the run's start that are not uniterm's, such as `testmanagerd`, Finder, or another app.
-- When one turns up, start no more UI runs in that session. Tell the user at once, with the report's name and the
+- Read each such report before acting on it. It counts against the run only when its process is `testmanagerd`, or
+  when `XCTAutomationSupport` is among its loaded images. The crashes this section is about all held that library.
+- When one counts, start no more UI runs in that session. Tell the user at once, with the report's name and the
   crashed thread's stack. Record the remaining UI classes as not run.
+- A report that does not count stops nothing. Name it in the session's report, with its process and its crashed
+  thread, and go on with the UI runs.
 - A session that cannot read that folder says so after the first UI run. It does not go on as if the folder were
   clean.
 

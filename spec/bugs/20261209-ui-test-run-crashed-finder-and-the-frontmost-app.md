@@ -86,7 +86,10 @@ helper. The frontmost-app exposure is untouched. The bug stays open.
 
 ### 2026-12-10, evening: a report that does not fit the pattern
 
-Two more UI runs, then a report that is not uniterm's. The session stopped its UI runs on it, as the rule says.
+Two more UI runs, then a report that is not uniterm's. The session stopped its UI runs on it. That stop was wrong.
+The rule in `CLAUDE.md` counted any report that was not uniterm's. It now counts only `testmanagerd` and a process
+that holds `XCTAutomationSupport`. The session went on to two more runs of the probe test at 19:05 and 19:07, and the
+folder showed no new report after either.
 
 - `CommandPaletteUITests` ran from 18:13 to 18:15 and passed, 22 tests. The folder was clean right after it.
 - `BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`, a probe test that is not in the tree, ran
