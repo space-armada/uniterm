@@ -143,3 +143,4 @@
 | [20261210-quit-writes-every-tabs-scrollback-on-main-thread](20261210-quit-writes-every-tabs-scrollback-on-main-thread.md) | Quitting writes every shell tab's scrollback on the main thread | open, not confirmed |
 | [20261210-debugger-deadline-test-fails-in-a-full-package-run](20261210-debugger-deadline-test-fails-in-a-full-package-run.md) | The debugger's deadline test fails in a full package run, and passes alone | open, not confirmed |
 | [20261211-prompt-click-writes-cursor-keys-while-input-is-off](20261211-prompt-click-writes-cursor-keys-while-input-is-off.md) | A click on a shell prompt may write cursor keys while the terminal's input is off | open, not confirmed |
+| [20261211-task-table-can-name-a-collected-fiber](20261211-task-table-can-name-a-collected-fiber.md) | Janet's task table can name a fiber the collector has freed | open, not confirmed |
