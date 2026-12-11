@@ -1,6 +1,6 @@
 # A new tab and a restored tab can run different shells
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Estimate:** small; one non-trivial decision, who picks the shell in the app. The three options differ in what a user
 sees, and none is clearly better. The fix would touch `ScrollbackReplay.swift` and `ScrollbackReplayTests.swift`.
 Only the second option or a login-shell-first rule also touches `GhosttyTerminalEngine.swift`.
@@ -67,3 +67,29 @@ shell, which may need a seam in `GhosttyTerminalEngine`.
 
 The user picked on 2026-12-10: uniterm picks the shell for new tabs and restored tabs alike, with one function that
 copies libghostty's rule. No shell changes for a new tab. The pick is explicit, and the two cannot disagree.
+
+## Fixed, 2026-12-10
+
+`ShellPick` holds the one rule. The engine reads it once as it starts, and hands the shell to libghostty as the
+command of every shell tab, new or restored. `ScrollbackReplay.loginShellPath()` is gone.
+
+The rule is read from libghostty's source at the pinned commit, `Config.finalize` and `launchedFromDesktop`. It has
+more parts than this file's Cause section says. A start counts as from the desktop when the parent is launchd, or
+when `GHOSTTY_MAC_LAUNCH_SOURCE` is `app`. Otherwise `SHELL` is used when `TERM_PROGRAM` is not empty. Everything
+else gets the passwd shell, and `/bin/sh` with no passwd shell. libghostty also counts command-line arguments, and
+uniterm always passes it none.
+
+A named shell launches as libghostty's own pick does. `termio/Exec.zig` takes the config's command or the default
+through one path: shell integration by the shell's name, then `login` and `exec -l`. So a new tab's shell does not
+change.
+
+One difference is deliberate. libghostty takes an empty `SHELL` as the command. Here an empty `SHELL` counts as
+unset.
+
+`ShellPickTests/testAUnitermStartedFromATerminalRunsItsShellVariable` failed with the old rule in the new function,
+for the reason this bug gives. `TerminalSurfaceTests` pass, 121 with the 4 key translation skips. `TerminalUITests`
+pass, 13 of 13.
+
+Not run: the repro in the real app, a uniterm started from a terminal with `SHELL=/bin/bash`. A UI test's app has a
+launchd parent, so it cannot take that branch. The copy can also differ from libghostty after a pin bump. libghostty
+no longer picks for a shell tab, so nothing would show it.

@@ -47,6 +47,9 @@ public final class GhosttyTerminalEngine: TerminalEngine {
   /// them, so each instance writes them once before its first replay.
   private var launchersInstalled = false
 
+  /// The shell every tab runs, new or restored. It is read once, as the engine starts.
+  private let shell = ShellPick.forThisProcess()
+
   /// The search path a shell gets when uniterm itself was started with none.
   static let defaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -146,7 +149,7 @@ public final class GhosttyTerminalEngine: TerminalEngine {
     do {
       view = try GhosttySurfaceView(
         app: app, launch: launch, clipboardPolicy: clipboardPolicy, pasteboard: pasteboard,
-        shellCommand: replay?.command, registrar: registrar)
+        shellCommand: replay?.command ?? ShellPick.command(path: shell), registrar: registrar)
     } catch {
       if let file = replay?.file { try? FileManager.default.removeItem(at: file) }
       throw error
@@ -169,7 +172,6 @@ public final class GhosttyTerminalEngine: TerminalEngine {
   )? {
     guard let text = ScrollbackText.prepared(text) else { return nil }
 
-    let shell = ScrollbackReplay.loginShellPath()
     let launcher = replayDirectory.appending(path: ScrollbackReplay.launcherName(forShell: shell))
 
     guard let command = ScrollbackReplay.command(launcher: launcher) else {

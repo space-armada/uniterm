@@ -128,7 +128,7 @@
 | [20261208-pane-close-starts-a-thread-with-no-cap](20261208-pane-close-starts-a-thread-with-no-cap.md) | Each pane close starts its own thread, with no cap on how many run at once | fixed |
 | [20261208-a-second-instance-brings-back-cleared-hsts-hosts](20261208-a-second-instance-brings-back-cleared-hsts-hosts.md) | A second running instance brings back the HTTPS-only hosts another instance cleared | open, not confirmed |
 | [20261208-hsts-file-with-no-version-is-overwritten](20261208-hsts-file-with-no-version-is-overwritten.md) | An HSTS file with no version is overwritten, and version 0 reads as newer | open, not confirmed |
-| [20261208-new-tab-and-restored-tab-can-run-different-shells](20261208-new-tab-and-restored-tab-can-run-different-shells.md) | A new tab and a restored tab can run different shells when uniterm is started from a terminal | open |
+| [20261208-new-tab-and-restored-tab-can-run-different-shells](20261208-new-tab-and-restored-tab-can-run-different-shells.md) | A new tab and a restored tab can run different shells when uniterm is started from a terminal | fixed |
 | [20261209-palette-go-tos-walk-every-tab-of-controlled-panes](20261209-palette-go-tos-walk-every-tab-of-controlled-panes.md) | Showing the palette on a controller's tab walks every tab of each pane the controller can act on | open |
 | [20261209-ui-test-run-crashed-finder-and-the-frontmost-app](20261209-ui-test-run-crashed-finder-and-the-frontmost-app.md) | A UI test run crashed Finder and the user's frontmost app when it ended | open |
 | [20261209-testmanagerd-crashed-as-a-ui-run-ended](20261209-testmanagerd-crashed-as-a-ui-run-ended.md) | testmanagerd crashed as a local UI run ended | open, not confirmed |
