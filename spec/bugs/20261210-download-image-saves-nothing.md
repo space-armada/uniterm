@@ -1,12 +1,11 @@
 # Download Image in a browser page's context menu may save nothing
 
 **Status:** open
-**Validation:** not confirmed; traced through the code and the specs. No run chose the item, and the outcome is
-WebKit's.
+**Validation:** confirmed 2026-12-10 by a UI test that chose the item. See "Confirmed by a UI test".
 **Found:** 2026-12-10, while writing hand-check guides
 **Triaged:** 2026-12-10 (not reproducible without the running app; see investigation notes)
-**Estimate:** medium if confirmed; the lookup needs an image case, and an image with a `blob:` or `data:` address is a
-non-trivial decision. Not confirmed, so not yet a fix candidate.
+**Estimate:** medium; the lookup needs an image case, and an image with a `blob:` or `data:` address is a
+non-trivial decision. Which of the three fixes to build is the user's call.
 
 ## Observed
 
@@ -87,22 +86,22 @@ To settle it, run the Repro as a UI test modeled on
 `BrowserPageUITests/testDownloadLinkedFileSavesThroughTheBrowsersDownloads`. That test also reads the identifier from
 the running menu.
 
-## Probe test, written and not yet run to a verdict (2026-12-10)
+## Confirmed by a UI test, 2026-12-10
 
-The UI test below is the probe "Investigation Notes" asks for. It is not in the tree, since no run has given a
-verdict. It serves a small SVG from the fixture server, right-clicks it, chooses **Download Image**, and looks for the
-file in the test's downloads folder. The fixture server gains an `image/svg+xml` type for names that end in `.svg`.
+The probe "Investigation Notes" asks for was written and run. It confirms the bug.
 
-One run was made, with a 240 by 160 image. It ended before the menu opened: XCTest reported the image as "Not
-hittable" at `{{877.0, 217.0}, {240.0, 160.0}}`, and the test ran out its one minute. That says nothing about the bug.
-The patch below already shrinks the image to 80 by 60, which was not run. No further UI run was started in that
-session, because a crash report that is not uniterm's turned up in `~/Library/Logs/DiagnosticReports`, and the
-project's rule stops UI runs then.
+The test serves a small SVG from the fixture server, right-clicks it, and chooses **Download Image**. The menu shows
+the item, and its identifier is `WKMenuItemIdentifierDownloadImage`. After the click, no `synthetic-image.svg` lands in
+the test's downloads folder within 20 seconds. None lands in the developer's Downloads folder either. The server saw
+two requests for the image: the page's own and one more. So WebKit fetched the image again and saved it nowhere. The
+run never reached the checks on the status message.
 
-To settle the bug: apply the patch with `git apply`, then run
-`make test-app-select UI_TESTS=BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`. A pass closes
-this bug, and the test stays as its proof. A failure at "no synthetic-image.svg in the test's downloads folder"
-confirms it, and the test becomes the fix's regression test.
+Two earlier runs ended before the menu opened, since XCTest calls a page's image "Not hittable". The test now clicks
+the image's center by coordinate.
+
+The test fails, so it is not in the tree. It is the fix's regression test. Apply the patch below with `git apply`,
+and run `make test-app-select UI_TESTS=BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`. The
+fixture server gains an `image/svg+xml` type for names that end in `.svg`.
 
 ```diff
 diff --git i/UITests/BrowserFixtureServer.swift w/UITests/BrowserFixtureServer.swift
@@ -121,7 +120,7 @@ index 4669f845..d215936c 100644
        }
  
 diff --git i/UITests/BrowserPageUITests.swift w/UITests/BrowserPageUITests.swift
-index 91129a14..f92a3116 100644
+index 91129a14..3ba12a97 100644
 --- i/UITests/BrowserPageUITests.swift
 +++ w/UITests/BrowserPageUITests.swift
 @@ -50,6 +50,16 @@ final class BrowserPageUITests: UnitermUITestCase {
@@ -141,7 +140,7 @@ index 91129a14..f92a3116 100644
    private static let stop = """
      <!doctype html><title>Stop fixture</title><p>Stop fixture</p>
      """
-@@ -407,6 +417,53 @@ final class BrowserPageUITests: UnitermUITestCase {
+@@ -407,6 +417,55 @@ final class BrowserPageUITests: UnitermUITestCase {
        server.waitForRequest("GET /linked-file.txt", count: 2), "the new tab never loaded the file")
    }
  
@@ -161,7 +160,9 @@ index 91129a14..f92a3116 100644
 +
 +    XCTAssertTrue(image.appears(timeout: 15), "the page shows no image")
 +    XCTAssertTrue(server.waitForRequest("GET /synthetic-image.svg"), "the image never loaded")
-+    image.rightClick()
++    // XCTest reports a page's image as not hittable, though it is on screen. A click at its
++    // center skips that check.
++    image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
 +
 +    let download = app.menuItems["Download Image"]
 +
