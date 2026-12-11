@@ -289,6 +289,12 @@ final class ReplUITests: UnitermUITestCase {
     XCTAssertTrue(
       waitFor(terminal, timeout: 20) { self.hasLine("2", in: $0) }, "the REPL never answered")
 
+    // A test run sets a variable that copies system log lines to stderr. The pane is the helper's
+    // stderr, so a helper that inherits the variable prints them above its prompt.
+    let shown = terminal.value as? String ?? ""
+
+    XCTAssertFalse(shown.contains("logging-persist"), "the pane shows system log lines: \(shown)")
+
     return (app, window, terminal)
   }
 

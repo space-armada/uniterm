@@ -16,11 +16,16 @@ public enum InheritedEnvironment {
   ///   inherits the parent's jobserver and flags.
   /// - Other terminals' session variables: they name a window, tab, or pane of a terminal that
   ///   does not host this shell. Programs such as `tmux` and `wezterm` act on them.
+  /// - `OS_ACTIVITY_DT_MODE`: a debugger or a test run sets it, and it copies every `os_log` line
+  ///   of a process to its stderr. A pane's program would print system log lines into the pane.
+  ///   uniterm's own lines still reach the debugger, since the system reads the variable when the
+  ///   process starts.
   public static let names: Set<String> = [
     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKE_TERMOUT", "MAKE_TERMERR",
     "TERM_SESSION_ID", "ITERM_SESSION_ID", "ITERM_PROFILE",
     "TMUX", "TMUX_PANE",
     "KITTY_WINDOW_ID", "WEZTERM_PANE", "ALACRITTY_WINDOW_ID",
+    "OS_ACTIVITY_DT_MODE",
   ]
 
   /// Name prefixes that are removed whole.

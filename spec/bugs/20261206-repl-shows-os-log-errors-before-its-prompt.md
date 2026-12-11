@@ -1,6 +1,6 @@
 # A REPL pane shows macOS log errors before its first prompt
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Estimate:** small to medium; one non-trivial decision: where uniterm unsets `OS_ACTIVITY_DT_MODE`, in the app's
 startup scrub for every pane, or in the REPL helper alone, or nowhere. The test-side fix triage chose cannot work.
 The 2026-12-07 sweep's critic disputed the triage (see "Sweep critique").
@@ -90,3 +90,17 @@ Second triage. The estimate holds. The bug is real and needs a design decision.
 The user picked the scrub for every pane on 2026-12-10: add `OS_ACTIVITY_DT_MODE` to the variables that describe
 whoever started uniterm. One check comes first. The scrub must not silence the app's own log lines in Xcode or a
 `make run` terminal. If it does, the question returns to the user.
+
+## Fixed, 2026-12-10
+
+`OS_ACTIVITY_DT_MODE` joined the variables uniterm unsets at startup, so no pane's program inherits it.
+
+The check that came first passed. A probe set the variable, logged, unset it, and logged again. Both lines reached
+stderr, so the system reads the variable when the process starts, and uniterm's own log lines still reach a debugger
+or a `make run` terminal. A child started after the unset did not hold the variable.
+
+`InheritedEnvironmentTests/testListedVariablesAreRemovedAndOthersStay` holds the name and failed before the fix.
+`ReplUITests` now asserts that a REPL pane never shows `logging-persist`. With the fix set aside,
+`testASuspendedReplForReview` failed at that assertion. With the fix it passes.
+
+Not checked: the app's console lines under Xcode itself. The probe stands in for that.
