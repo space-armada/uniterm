@@ -87,3 +87,9 @@ for the reason the bug gives. `AppletTabBarTests.swift` lines 157-165 already as
 The VoiceOver session in "Repro" is in the hand-check bundle. The check `uterm-053-m1-many-tabs-voiceover` gained a
 last expected item: whether the bar scrolls to show `Tab 300` when the VoiceOver cursor lands on it. Its result is the
 evidence the design call waits on.
+
+## Decision, 2026-12-10
+
+The user picked on 2026-12-10: build both routes. The element gets the scroll-to-visible action, and the bar also
+scrolls when the element takes accessibility focus. If Swift 6 refuses the action override, the focus route ships
+alone. The hand check then confirms which route VoiceOver uses.

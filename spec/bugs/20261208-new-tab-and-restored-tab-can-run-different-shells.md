@@ -62,3 +62,8 @@ A package test can fail before the fix for the second and third options. Give `l
 passwd shell as parameters. Call it with `SHELL=/bin/bash`, `TERM_PROGRAM` set, and a passwd shell of `/bin/zsh`.
 Expect `/bin/bash`. The unfixed code returns `/bin/zsh`. The first option needs a test on the engine's command for a new
 shell, which may need a seam in `GhosttyTerminalEngine`.
+
+## Decision, 2026-12-10
+
+The user picked on 2026-12-10: uniterm picks the shell for new tabs and restored tabs alike, with one function that
+copies libghostty's rule. No shell changes for a new tab. The pick is explicit, and the two cannot disagree.

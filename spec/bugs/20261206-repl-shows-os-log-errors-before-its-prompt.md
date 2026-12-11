@@ -84,3 +84,9 @@ Second triage. The estimate holds. The bug is real and needs a design decision.
 - UTERM-074 is accepted. It says the terminal engine leaves the app's own environment alone. That bears on option A.
 - The decision stays open: scrub for every pane, scrub in the REPL helper alone, or accept the lines in test screenshots.
 - A regression test needs the helper's spawn environment as its seam. Only option A or B has one.
+
+## Decision, 2026-12-10
+
+The user picked the scrub for every pane on 2026-12-10: add `OS_ACTIVITY_DT_MODE` to the variables that describe
+whoever started uniterm. One check comes first. The scrub must not silence the app's own log lines in Xcode or a
+`make run` terminal. If it does, the question returns to the user.

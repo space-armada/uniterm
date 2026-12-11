@@ -80,3 +80,9 @@ Both probes are in the hand-check bundle. Neither has been run.
   helper prints a `ROUTE` line that says whether the guard dropped it. The Dock is assumed to send the same event
   `osascript` does.
 - `uterm-051-m2-logout-after-held-quit` does the same with a real logout. It was in the bundle already.
+
+## Decision, 2026-12-10
+
+The user picked on 2026-12-10: probe the quit Apple event with a UI test, then act on the result. If the guard
+misses the event, guard it where the event is handled. The comment names a logout as assumed until the logout hand
+check is run. If the test runner may not send the event, the hand check in the bundle stands in.
