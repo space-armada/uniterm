@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -167,7 +167,7 @@ None.
 
 ### M1: The chooser shows a choice it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A value of any kind stored for the file's exact type, an empty string included, makes the chooser offer Clear Saved
   Choice
@@ -185,6 +185,19 @@ None.
 - A saved choice for a type that a file matches only through its extension never decides where the file opens
 - Package tests prove the line's presence and absence through the chooser's alert: a value that is not a string, an
   empty string, a missing applet, an applet that no longer declares the type, a choice in use, and none stored
+
+**As built:**
+
+- The line sits in the alert's informative text, below the prompt, so the alert wraps it to its own width. Its wording
+  and placement are in the Decision Log
+- An applet that no longer declares the type looks the same to the chooser as a missing one. That case is proven
+  through the opener's Open With path, where the router supplies the candidates
+- A whole value that is not a dictionary shows no Clear and no line, as M2 expects
+- The UI test seeds the unreadable value through a new debug-only launch seed that takes a property list. The existing
+  seed holds strings only. See the Decision Log
+- Four checks already held before this milestone, and their tests pin them: routing ignores unreadable values, a save
+  or a clear keeps every other entry, a dynamic type's open leaves the stored value, and an extension-only match
+  ignores saved choices
 
 ### M2: A save never replaces a whole value it cannot read
 
@@ -238,6 +251,15 @@ None.
   applies ADR-18 P2, P3, and P5.
 - 2026-12-08: Accepted by the user.
 - 2026-12-09: Scheduled as UTERM-073 M1-M2 in queue.md.
+- 2026-12-11: M1's line reads "A choice is saved for this file type. This version of uniterm does not use it. It is
+  kept as it is until you change it. Clearing it or saving a new choice removes it for every version of uniterm." For
+  a dynamic type the last sentence is "Clearing it removes it for every version of uniterm." It says "this file type"
+  rather than the type identifier, which the checkbox already names. (run best guess)
+- 2026-12-11: M1 puts the line in the alert's informative text, after a blank line below the prompt. The accessory
+  view has a fixed frame and would clip a wrapped label. (run best guess)
+- 2026-12-11: M1's UI test seeds a non-string value through a new debug-only `UNITERM_DEFAULTS_SEED_PLIST` launch
+  variable that the app writes itself. The existing seed takes strings only, and the runner must not write the suite.
+  The shared UI test helpers are unchanged. (run best guess)
 
 ## References
 

@@ -157,6 +157,187 @@ final class OpenWithTests: XCTestCase {
     XCTAssertEqual(popUp.itemTitles, ["Map", "Data"])
   }
 
+  // MARK: A stored choice this build does not use
+
+  private static let unusedLine = [
+    "A choice is saved for this file type.",
+    "This version of uniterm does not use it.",
+    "It is kept as it is until you change it.",
+  ]
+
+  private static let removedBySavingOrClearing =
+    "Clearing it or saving a new choice removes it for every version of uniterm."
+
+  private static let removedByClearing = "Clearing it removes it for every version of uniterm."
+
+  private func alert(type: String = "com.example.geojson") throws -> NSAlert {
+    let model = try XCTUnwrap(
+      OpenWithModel(
+        file: URL(fileURLWithPath: "/tmp/a.geojson"), type: type, candidates: candidates,
+        store: store))
+
+    return OpenWithChooser(model: model).makeAlert()
+  }
+
+  private func assertLine(
+    _ alert: NSAlert, shown: Bool, _ label: String, file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    let text = alert.informativeText
+
+    for sentence in Self.unusedLine + [Self.removedBySavingOrClearing] {
+      XCTAssertEqual(
+        text.contains(sentence), shown, "\(label): \(sentence) in \(text)", file: file, line: line)
+    }
+
+    XCTAssertFalse(text.localizedCaseInsensitiveContains("newer"), label, file: file, line: line)
+    XCTAssertTrue(
+      text.hasPrefix("Pick the applet that opens this file."), label, file: file, line: line)
+  }
+
+  /// Catches a chooser that hides a stored value it cannot read. Every kind of value, an empty
+  /// string included, offers Clear Saved Choice, and the clear removes only that entry.
+  func testAValueOfAnyKindStoredForTheTypeOffersClear() throws {
+    let values: [(String, Any)] = [
+      ("a number", 42), ("an empty string", ""), ("a dictionary", ["applet": "map"]),
+      ("data", Data([1, 2, 3])), ("a list", ["map"]), ("a bool", true),
+    ]
+
+    for (label, value) in values {
+      defaults.set([type: value, "public.json": "data"], forKey: key)
+
+      XCTAssertEqual(
+        try alert().buttons.map(\.title), ["Open", "Cancel", "Clear Saved Choice"], label)
+
+      let chooser = OpenWithChooser(model: try model())
+      XCTAssertEqual(chooser.settle(.alertThirdButtonReturn), .clearedSavedChoice, label)
+
+      let after = try XCTUnwrap(defaults.dictionary(forKey: key), label)
+      XCTAssertEqual(Set(after.keys), ["public.json"], label)
+    }
+  }
+
+  /// Catches a line that is missing where this build will not use the stored choice, or shown
+  /// where it will or where nothing is stored. An applet that stopped declaring the type looks
+  /// the same to the chooser as a missing one. `RoutedOpenerTests` proves that case through the
+  /// router's candidates.
+  func testTheAlertSaysWhenTheStoredChoiceIsNotUsed() throws {
+    assertLine(try alert(), shown: false, "none stored")
+
+    let unused: [(String, Any)] = [
+      ("not a string", 42), ("an empty string", ""), ("a missing applet", "gone"),
+    ]
+
+    for (label, value) in unused {
+      defaults.set([type: value], forKey: key)
+      assertLine(try alert(), shown: true, label)
+    }
+
+    defaults.set([type: "map"], forKey: key)
+    assertLine(try alert(), shown: false, "a choice in use")
+    XCTAssertEqual(try alert().buttons.map(\.title).last, "Clear Saved Choice")
+  }
+
+  /// Catches a line for a dynamic type that offers saving as a way out, when no choice can be
+  /// saved for it, and an open that writes over the stored value.
+  func testTheLineForADynamicTypeOffersOnlyClearingAndAnOpenLeavesTheValue() throws {
+    let dynamic = "dyn.age80"
+    defaults.set([dynamic: 42, type: "map"], forKey: key)
+
+    let text = try alert(type: dynamic).informativeText
+    for sentence in Self.unusedLine + [Self.removedByClearing] {
+      XCTAssertTrue(text.contains(sentence), "\(sentence) missing from \(text)")
+    }
+    XCTAssertFalse(text.contains("saving a new choice"), text)
+
+    let model = try XCTUnwrap(
+      OpenWithModel(
+        file: URL(fileURLWithPath: "/a.zzz"), type: dynamic, candidates: candidates,
+        store: store))
+    let chooser = OpenWithChooser(model: model)
+    let alert = chooser.makeAlert()
+    let stack = try XCTUnwrap(alert.accessoryView as? NSStackView)
+    let checkbox = try XCTUnwrap(stack.views.last as? NSButton)
+    checkbox.state = .on
+
+    XCTAssertEqual(chooser.settle(.alertFirstButtonReturn), .open(appletTypeID: "map"))
+
+    let after = try XCTUnwrap(defaults.dictionary(forKey: key))
+    XCTAssertEqual(after[dynamic] as? Int, 42)
+    XCTAssertEqual(after[type] as? String, "map")
+    XCTAssertEqual(after.count, 2)
+  }
+
+  /// Every kind of value UserDefaults stores, so a save or a clear that rewrites another entry
+  /// shows up as a changed value.
+  private func storeEveryKind() -> [String: Any] {
+    let stored: [String: Any] = [
+      type: 42,
+      "public.json": "data",
+      "public.text": "",
+      "public.xml": ["nested": ["deeper": 1.5]],
+      "public.data": Data([0, 255, 7]),
+      "public.list": ["a", 2, false],
+      "public.date": Date(timeIntervalSinceReferenceDate: 12_345.678),
+      "public.real": 0.1,
+      "public.bool": true,
+      "com.example.future": "applet-from-the-future",
+    ]
+    defaults.set(stored, forKey: key)
+
+    return stored
+  }
+
+  private func assertUnchanged(
+    _ before: [String: Any], except changed: String, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws {
+    let after = try XCTUnwrap(defaults.dictionary(forKey: key), file: file, line: line)
+
+    for (entry, value) in before where entry != changed {
+      XCTAssertEqual(
+        after[entry] as? NSObject, value as? NSObject, "\(entry) changed", file: file, line: line)
+    }
+
+    XCTAssertEqual(
+      Set(after.keys).subtracting([changed]), Set(before.keys).subtracting([changed]),
+      file: file, line: line)
+  }
+
+  /// Catches a save over a value this build cannot read that refuses to write, or that disturbs
+  /// another entry of any kind.
+  func testSavingOverAValueThisBuildCannotReadKeepsEveryOtherEntryAsStored() throws {
+    let before = storeEveryKind()
+
+    let chooser = try model()
+    chooser.selection = "data"
+    chooser.alwaysUse = true
+    XCTAssertEqual(chooser.confirm(), "data")
+
+    XCTAssertEqual(defaults.dictionary(forKey: key)?[type] as? String, "data")
+    try assertUnchanged(before, except: type)
+  }
+
+  /// Catches a clear that disturbs another entry of any kind.
+  func testClearingOneChoiceKeepsEveryOtherEntryAsStored() throws {
+    let before = storeEveryKind()
+
+    try model().clearSavedChoice()
+
+    XCTAssertNil(defaults.dictionary(forKey: key)?[type])
+    try assertUnchanged(before, except: type)
+  }
+
+  /// Catches a per-type Clear or line offered while the whole value is not a dictionary. No entry
+  /// can be read then, so neither applies.
+  func testAWholeValueThatIsNotADictionaryOffersNoClearAndNoLine() throws {
+    defaults.set("garbage", forKey: key)
+
+    let alert = try alert()
+    XCTAssertEqual(alert.buttons.map(\.title), ["Open", "Cancel"])
+    assertLine(alert, shown: false, "a whole value that is not a dictionary")
+  }
+
   func testSettlingMapsEachButtonToItsOutcome() throws {
     let model = try model()
     let chooser = OpenWithChooser(model: model)

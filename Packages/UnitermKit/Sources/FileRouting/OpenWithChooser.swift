@@ -41,16 +41,29 @@ public final class OpenWithChooser: NSObject {
     checkbox.isEnabled = model.canSaveChoice
   }
 
-  /// The alert the chooser shows. The buttons are Open, Cancel, and, when a choice is stored,
-  /// Clear Saved Choice.
+  /// The alert the chooser shows. The buttons are Open, Cancel, and, when anything is stored for
+  /// the type, Clear Saved Choice.
+  ///
+  /// When the stored choice is one this build will not use, the informative text says so below the
+  /// prompt. The alert wraps that text to its own width, which a fixed accessory frame would not.
+  ///
+  /// The line never says which build wrote the choice. A build cannot tell a newer build's value
+  /// from a damaged one.
   public func makeAlert() -> NSAlert {
+    let stored = model.storedChoice
+
     let alert = NSAlert()
     alert.messageText = "Open \u{201C}\(model.file.lastPathComponent)\u{201D} with"
     alert.informativeText = "Pick the applet that opens this file."
+
+    if stored == .unused {
+      alert.informativeText += "\n\n" + unusedChoiceLine
+    }
+
     alert.addButton(withTitle: "Open")
     alert.addButton(withTitle: "Cancel")
 
-    if model.hasStoredChoice {
+    if stored != .none {
       alert.addButton(withTitle: "Clear Saved Choice")
     }
 
@@ -62,6 +75,18 @@ public final class OpenWithChooser: NSObject {
 
     alert.accessoryView = stack
     return alert
+  }
+
+  /// Says that a choice is stored and unused here, that it is kept, and what removes it. A dynamic
+  /// type cannot take a saved choice, so only clearing removes one stored for it.
+  private var unusedChoiceLine: String {
+    let removal =
+      model.canSaveChoice
+      ? "Clearing it or saving a new choice removes it for every version of uniterm."
+      : "Clearing it removes it for every version of uniterm."
+
+    return "A choice is saved for this file type. This version of uniterm does not use it. "
+      + "It is kept as it is until you change it. " + removal
   }
 
   /// Shows the chooser over `window`, or on its own when there is none, and returns what the user

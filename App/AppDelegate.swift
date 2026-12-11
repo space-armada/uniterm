@@ -100,6 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// app writes them itself, so it is the suite's only writer. On macOS 26.7, a suite opened by
   /// path keeps answering with a value another process wrote, even after this process overwrites
   /// it, so a seed written by the runner would hide every later change.
+  ///
+  /// `UNITERM_DEFAULTS_SEED_PLIST` holds stored values a string cannot express, as an XML property
+  /// list whose top level is a dictionary. A test uses it to start from a value of another kind,
+  /// such as a saved Open With choice this build cannot read. The app writes it after the JSON seed.
   private static func makeDefaults(_ environment: [String: String]) -> UserDefaults {
     #if DEBUG
       if let path = environment["UNITERM_DEFAULTS_PATH"],
@@ -107,6 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       {
         if let seed = environment["UNITERM_DEFAULTS_SEED"] {
           for (key, value) in decodeSeed(seed) {
+            defaults.set(value, forKey: key)
+          }
+        }
+
+        if let seed = environment["UNITERM_DEFAULTS_SEED_PLIST"] {
+          for (key, value) in decodePropertyListSeed(seed) {
             defaults.set(value, forKey: key)
           }
         }
@@ -125,6 +135,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let seed = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))
       else {
         fatalError("UNITERM_DEFAULTS_SEED is not a JSON object of strings: \(json)")
+      }
+
+      return seed
+    }
+
+    /// A seed that is not a property list dictionary stops the launch. Ignoring it would start the
+    /// test from the wrong defaults.
+    private static func decodePropertyListSeed(_ xml: String) -> [String: Any] {
+      guard
+        let seed = try? PropertyListSerialization.propertyList(
+          from: Data(xml.utf8), format: nil) as? [String: Any]
+      else {
+        fatalError("UNITERM_DEFAULTS_SEED_PLIST is not a property list dictionary: \(xml)")
       }
 
       return seed

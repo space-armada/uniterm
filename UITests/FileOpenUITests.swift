@@ -621,4 +621,56 @@ final class FileOpenUITests: UnitermUITestCase {
       "clearing the pick did not route the file to the map")
     XCTAssertTrue(app.menuBars.menuBarItems["Map"].appears(timeout: 10))
   }
+
+  /// Catches an Open With chooser that hides a stored choice this build cannot read. A number is
+  /// stored for GeoJSON, so the chooser offers Clear Saved Choice and says the choice is not used
+  /// here. The screenshots show the line at the alert's width for a person to judge.
+  func testOpenWithShowsAStoredChoiceItCannotReadLight() throws {
+    try checkTheChooserShowsAnUnreadChoice(appearance: "light")
+  }
+
+  /// Catches the same regressions as `testOpenWithShowsAStoredChoiceItCannotReadLight`, with the
+  /// screenshot in Dark.
+  func testOpenWithShowsAStoredChoiceItCannotReadDark() throws {
+    try checkTheChooserShowsAnUnreadChoice(appearance: "dark")
+  }
+
+  private func checkTheChooserShowsAnUnreadChoice(appearance: String) throws {
+    let folder = try makeFolder()
+    let parks = try writeGeoJSON("09-parks.geojson", in: folder)
+
+    let stored: [String: Any] = ["openWithChoices": ["public.geojson": 42]]
+    let seed = try PropertyListSerialization.data(
+      fromPropertyList: stored, format: .xml, options: 0)
+
+    let app = launchApp(
+      environment: ["UNITERM_DEFAULTS_SEED_PLIST": String(decoding: seed, as: UTF8.self)],
+      settings: ["appearance": appearance])
+    let window = mainWindow(in: app)
+    _ = waitForTerminal(in: app)
+
+    app.menuBars.menuBarItems["File"].click()
+    app.menuBars.menuItems["Open With\u{2026}"].click()
+    choose(parks, in: app, window: window)
+
+    let sheet = window.sheets.firstMatch
+    XCTAssertTrue(sheet.appears(timeout: 15), "Open With showed no chooser on the window")
+
+    let line = sheet.staticTexts.matching(
+      NSPredicate(
+        format: "value CONTAINS %@ OR label CONTAINS %@",
+        "This version of uniterm does not use it.",
+        "This version of uniterm does not use it.")
+    ).firstMatch
+    XCTAssertTrue(line.exists, "the chooser does not say the stored choice is unused")
+    XCTAssertTrue(sheet.buttons["Clear Saved Choice"].exists, "an unread choice offers no clear")
+
+    let attachment = XCTAttachment(screenshot: sheet.screenshot())
+    attachment.name = "open-with-unread-choice-\(appearance)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+
+    sheet.buttons["Cancel"].click()
+    XCTAssertTrue(waitUntilGone(sheet, timeout: 10), "the chooser stayed after Cancel")
+  }
 }

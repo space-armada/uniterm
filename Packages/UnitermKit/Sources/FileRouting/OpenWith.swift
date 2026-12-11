@@ -5,7 +5,8 @@ import Foundation
 /// identifier to an applet type ID.
 ///
 /// A read never writes. Each entry decodes on its own, so a corrupt or unknown entry is left out of
-/// routing and stays on disk exactly as it was. An older build ignores the key and keeps it. Only
+/// routing and stays on disk exactly as it was. The chooser still sees that the entry exists, and
+/// can clear or replace it by its type. An older build ignores the key and keeps it. Only
 /// the user's chooser changes an entry, and the writers below are file-private to this file, where
 /// `OpenWithModel` is the only caller. No controller, script, or other module can reach them.
 public final class SavedChoiceStore: @unchecked Sendable {
@@ -30,6 +31,15 @@ public final class SavedChoiceStore: @unchecked Sendable {
     }
 
     return decoded
+  }
+
+  /// True when anything is stored for the exact type, of any kind. That includes a value
+  /// `choices()` leaves out, such as an empty string or a record this build cannot read.
+  ///
+  /// It reports presence only, never the value. Routing reads `choices()`, so it never acts on
+  /// such a value.
+  public func hasEntry(forType type: String) -> Bool {
+    defaults.dictionary(forKey: Self.defaultsKey)?[type] != nil
   }
 
   /// Sets one entry and leaves every other entry, valid or not, as stored.
@@ -90,9 +100,28 @@ public final class OpenWithModel {
     selection = savedAppletTypeID ?? first.typeID
   }
 
-  /// True when any choice is stored for the exact type, even one that names an applet this build
-  /// lacks. The chooser offers to clear it.
-  public var hasStoredChoice: Bool { store.choices()[type] != nil }
+  /// What is stored for the exact type, as this build sees it.
+  public enum StoredChoice: Equatable, Sendable {
+    case none
+
+    /// A choice that names one of the candidates. Routing follows it.
+    case used
+
+    /// A value this build cannot read, or a choice for an applet this build lacks or that no
+    /// longer declares the type. Routing ignores it, and the store keeps it as it is.
+    case unused
+  }
+
+  /// Read from the store each time, so a chooser built after a save or a clear sees the change.
+  public var storedChoice: StoredChoice {
+    guard store.hasEntry(forType: type) else { return .none }
+
+    let readable = store.choices()[type]
+    return candidates.contains { $0.typeID == readable } ? .used : .unused
+  }
+
+  /// True when anything is stored for the exact type, of any kind, used or not.
+  public var hasStoredChoice: Bool { storedChoice != .none }
 
   /// Settles the pick. Saves it first when the user asked for that, and returns the applet type ID
   /// to open the file with.
