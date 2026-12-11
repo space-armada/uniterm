@@ -84,6 +84,23 @@ a search of `UITests` finds no `com.apple.finder` bundle ID. `PaneInspectorUITes
 `UITests/OtherAppForeground.swift`. `MenuBarUITests.swift:641` launches Calculator by its own inline code, not the
 helper. The frontmost-app exposure is untouched. The bug stays open.
 
+### 2026-12-10, evening: a report that does not fit the pattern
+
+Two more UI runs, then a report that is not uniterm's. The session stopped its UI runs on it, as the rule says.
+
+- `CommandPaletteUITests` ran from 18:13 to 18:15 and passed, 22 tests. The folder was clean right after it.
+- `BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`, a probe test that is not in the tree, ran
+  from 18:21 to 18:23. It ran out its one minute and the runner restarted. No uniterm process was left behind.
+- `loader-2026-12-10-181855.ips` was found after the second run. Its process is `/private/tmp/*/loader`. It started
+  at 18:15:53, half a minute after the first run ended, and trapped at 18:18:54, before the second run began. The
+  crashed thread is `loader main`, then `dyld start`, with `EXC_BREAKPOINT` and `SIGTRAP`. It has one thread. Its
+  images are itself, dyld, and two system libraries. `XCTAutomationSupport` is not among them. Its coalition is
+  WezTerm's, and its parent had exited.
+
+This is unlike the three reports above. Those were apps that a run read, and each crashed inside
+`XCTAutomationSupport` as the run ended. Where `loader` came from is unknown. Nothing the session ran is known to
+start it. It is recorded here so the next session does not count 2026-12-10 as a day with no report.
+
 ## Cause
 
 The crashing code is Apple's. The trigger was inferred from the logs, then reproduced on CI runners. The full
