@@ -95,3 +95,4 @@
 | UTERM-068 M5 | UTERM-068 M2 | Split from M1-M4: needs a machine on macOS 26.0 to run M1's navigation and budget proofs and M2's packaged-asset checks |
 | UTERM-062 M1-M5 | UTERM-063, UTERM-064 | UTERM-006 M5 must name a tab before it is built, which UTERM-065 carries. Split from M6, the user's own check |
 | UTERM-071 M1-M3 | None | |
+| UTERM-072 M1 | None | |

@@ -1,6 +1,6 @@
 # UTERM-072: The HSTS Store Keeps the Entries It Cannot Read
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
 **Updated:** 2026-12-11
 
@@ -588,6 +588,9 @@ None.
   `version` first, and a test pins it for this build. A reader that stops at the bound cannot tell such a file from a
   damaged one, and leaving every unclear file untouched stops saves until a clear. The decision is the user's, so its
   text stays, with a pending override. (run best guess, override pending)
+- 2026-12-11: Implemented. M1 is built and reviewed. Two pending overrides wait on the user, under "How builds
+  without this reader share the file" and "What a newer version does". The browser UI class did not run, and stays a
+  check left to the user.
 
 ## References
 
