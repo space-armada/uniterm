@@ -1,6 +1,6 @@
 # Four proposals still state hand checks and behavior that later work changed
 
-**Status:** open
+**Status:** fixed 2026-12-10
 **Found:** 2026-12-10, while writing hand-check guides
 **Estimate:** small, but needs the user: the UTERM-062 wording, the UTERM-005 marker, and the two UTERM-026 M5 bullets
 are the user's calls. See "Triage notes". The plain fact fixes landed on 2026-12-10. See "Partial fix".
@@ -173,3 +173,17 @@ The edits that need no decision are in. The bug stays open for the three calls a
 
 Still open: the UTERM-062 wording in three places, the UTERM-005 marker with its entry and line 1103, and whether the
 UTERM-026 bullets are retired. The hand-check bundle should be regenerated once those are answered.
+
+## Fixed, 2026-12-10
+
+The user said to update the stale text, with no check-in where the user's own decision caused it. The rest is in.
+
+- UTERM-005: five places that describe detach carry "Changed by the user on 2026-11-27; see Decision Log." A Decision
+  Log entry of that date cites ADR-05's amendment and retires the check "Sound that stops on detach and stays
+  stopped". The old wording stays, as the freeze asks.
+- UTERM-026: M5's As built retires the sheet check and the Markdown pop-out check as hand checks, the way the
+  three-displays check was retired. The bullets stay as written.
+- UTERM-062: the three places list all four unobserved parts. That one is a run's best guess, since no decision of
+  the user's picked a wording. Its Decision Log entry says so.
+
+The hand-check bundle already held no check for the detach sound or for the two UTERM-026 checks.

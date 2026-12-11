@@ -222,8 +222,9 @@ guard as a backstop, sized against physical memory, for a machine whose pressure
 
 M2 measures without real pressure, as the user answered on 2026-12-09 ("Measure without real pressure"). It measures
 each file's footprint against the bytes its lease was charged, tests the guard with an injected level, and builds the
-physical-memory backstop. Whether the system delivers the return to normal, how long a warning lasts on a busy machine, and whether the warning arrives
-before swapping slows the terminals stay unobserved. They are a hand check left to the user.
+physical-memory backstop. Whether the system delivers the return to normal, how long a warning lasts on a busy machine,
+whether the warning arrives before swapping slows the terminals, and whether resumed loads bring the warning straight
+back stay unobserved. They are a hand check left to the user.
 
 Rationale: today a warning ends only the loads running at that moment, and a file opened while pressure persists loads
 its full budget. So "the pressure stop is the only guard" names a weaker guard than it sounds. On traced facts, macOS
@@ -571,8 +572,8 @@ Amended 2026-12-09; see Decision Log.
   check measures each file's footprint against the bytes its lease was charged, and tests the guard, the fallback, and
   the backstop with an injected level. It does not measure real pressure, as the user answered on 2026-12-09
   ("Measure without real pressure"). The footprint numbers are recorded in the As built block. Whether the system
-  reports the return to normal, how long a warning lasts, and whether resumed loads bring the warning straight back
-  stay a hand check left to the user
+  reports the return to normal, how long a warning lasts, whether the warning arrives before swapping slows the
+  terminals, and whether resumed loads bring the warning straight back stay a hand check left to the user
 - A load stopped by memory pressure says so, and resumes on its own once the level returns to normal. A lease's floor
   is granted under pressure. Filters run under pressure. A sort past its floor is refused with a notice that names
   memory pressure, not the row count, and runs once the level is normal
@@ -613,8 +614,9 @@ of physical memory in charge then bounds small files at about 0.53 of physical m
 baseline. It bounds large files lower.
 
 Real memory pressure was not measured, as the user answered on 2026-12-09. The injected level proves the state guard,
-the fallback, and the backstop. Whether the system reports the return to normal, how long a warning lasts, and whether
-the warning arrives before swapping slows the terminals stay a hand check left to the user.
+the fallback, and the backstop. Whether the system reports the return to normal, how long a warning lasts, whether the
+warning arrives before swapping slows the terminals, and whether resumed loads bring the warning straight back stay a
+hand check left to the user.
 
 Tests: the package tests for the tabs, the saved forms, the budget, the pressure paths, and the footprint gate. The UI
 tests for the tab bar run in light and dark, and the screenshots stay out of the repository.
@@ -1327,6 +1329,12 @@ Decision Log under the M5 entry.
   M2 to M5 removed the send path's cancel was wrong: the cancel is still in the code and no viewer reaches it. Under
   Impacts, the two UTERM-042 entries are one. Prior text of the second: "UTERM-042 — M5 built the Save, Don't Save,
   and Cancel question for a set of tabs that holds map tabs with edits, through `askUnsaved`." (run)
+- 2026-12-10: The memory-pressure hand check now reads the same in the three places that name it. M2's check listed
+  "whether resumed loads bring the warning straight back" as its third part. The open-question text and M2's As built
+  listed "whether the warning arrives before swapping slows the terminals". None of the four parts was observed, since
+  the user answered on 2026-12-09 to measure without real pressure. So each place now lists all four. This is a run's
+  best guess. Listing both drops nothing, and a tester watches for both. See
+  `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
 
 ## References
 
