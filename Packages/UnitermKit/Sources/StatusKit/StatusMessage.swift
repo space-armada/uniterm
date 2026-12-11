@@ -65,6 +65,9 @@ public enum StatusSource: Sendable, Equatable {
     }
   }
 
+  private static let brailleBlank: Unicode.Scalar = "\u{2800}"
+  private static let objectReplacement: Unicode.Scalar = "\u{FFFC}"
+
   /// True when a pane's title would pass for the host on the bar. The bar shows `label: text`, so a
   /// title that starts with `uniterm` before a separator reads as uniterm speaking.
   ///
@@ -73,6 +76,10 @@ public enum StatusSource: Sendable, Equatable {
   /// and default-ignorable code points draw nothing of their own, so they are dropped. A
   /// default-ignorable letter, such as a Hangul filler, draws blank and so separates words, as
   /// whitespace does.
+  ///
+  /// Two symbols draw no ink and no Unicode property says so. The braille blank has an advance, so
+  /// it separates words. The object replacement character has none, so it is dropped. Measuring
+  /// glyph ink in the bar's font found only these two.
   public static func readsAsHost(_ name: String) -> Bool {
     var drawn = String.UnicodeScalarView()
 
@@ -97,7 +104,9 @@ public enum StatusSource: Sendable, Equatable {
         continue
       }
 
-      drawn.append(properties.isWhitespace ? " " : scalar)
+      if scalar == Self.objectReplacement { continue }
+
+      drawn.append(properties.isWhitespace || scalar == Self.brailleBlank ? " " : scalar)
     }
 
     let text = String(drawn).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

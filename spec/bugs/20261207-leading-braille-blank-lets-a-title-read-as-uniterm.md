@@ -5,7 +5,8 @@
 whether a leading right-to-left letter that reorders the bar line joins this fix and how, and whether Cyrillic
 look-alike letters join it and how. Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see
 "Sweep critique"). The 2026-12-10 triage agrees with the critic: needs-design for the two decisions. The U+2800 and
-U+FFFC part alone is small and trivial.
+U+FFFC part alone is small and trivial. That part landed on 2026-12-10. See "Partial fix". The two decisions keep the
+bug open.
 **Observed:** 2026-11-29, as a "Left open" item of UTERM-047 M1
 
 ## Observed
@@ -71,6 +72,19 @@ The fix is still `needs-design`. Two decisions stay open, and each has a concret
 - Cyrillic look-alike letters pass. NFKD does not fold confusables. The options are a small map, a vendored table, or leaving it out.
 
 Neither fix has a regression test that fails today without first choosing the behavior. The caller should split the U+2800 and U+FFFC fix from these two if the user wants it landed alone.
+
+## Partial fix, 2026-12-10
+
+The braille blank and the object replacement character no longer get a title past the check. `readsAsHost` spaces
+U+2800 and drops U+FFFC, as the critique asked. All three callers go through it, so a script source's name and the
+history label are covered too. `StatusCenterTests/testReadsAsHostThroughSymbolsThatDrawNoInk` failed on the old code
+in five cases and passes now. The repro above now labels the pane `Terminal` or `Pane N` by the check. It was not run
+in the app.
+
+Still open, and each needs the user:
+
+- A leading right-to-left letter that reorders the bar line.
+- Cyrillic look-alike letters.
 
 ## Sweep critique
 

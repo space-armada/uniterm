@@ -451,4 +451,23 @@ final class StatusCenterTests: XCTestCase {
       XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
     }
   }
+
+  /// Catches a title that reads as `uniterm` through the two symbols that draw no ink. A braille
+  /// blank has an advance, so it draws as a gap and separates words as a space does. An object
+  /// replacement character has no advance, so it draws as nothing and the letters around it join.
+  ///
+  /// It cannot prove that no other symbol draws blank. That set came from measuring glyph ink in
+  /// the bar's font, and a font that draws another symbol blank would add to it.
+  func testReadsAsHostThroughSymbolsThatDrawNoInk() {
+    for name in [
+      "\u{2800}uniterm", "\u{2800}\u{2800}uniterm: x", "uniterm\u{2800}x", "\u{FFFC}uniterm",
+      "uni\u{FFFC}term",
+    ] {
+      XCTAssertTrue(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+
+    for name in ["my\u{2800}uniterm", "uniterm\u{FFFC}x", "uni\u{2800}term"] {
+      XCTAssertFalse(StatusSource.readsAsHost(name), name.unicodeScalars.map(\.value).description)
+    }
+  }
 }
