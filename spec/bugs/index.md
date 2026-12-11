@@ -112,7 +112,7 @@
 | [20261206-examples-say-uniterm-run-and-a-tab-has-no-such-command](20261206-examples-say-uniterm-run-and-a-tab-has-no-such-command.md) | The examples say to run `uniterm run` from a tab, and a tab's `PATH` does not hold the command | proposed |
 | [20261206-accessibility-stalls-while-a-page-waits-in-a-dialog](20261206-accessibility-stalls-while-a-page-waits-in-a-dialog.md) | Accessibility queries stall while a browser page waits in its own dialog | proposed |
 | [20261206-repl-shows-os-log-errors-before-its-prompt](20261206-repl-shows-os-log-errors-before-its-prompt.md) | A REPL pane shows macOS log errors before its first prompt | fixed |
-| [20261206-adopted-restored-members-give-the-controller-no-tab](20261206-adopted-restored-members-give-the-controller-no-tab.md) | A restored terminal or browser pane that a controller adopts gives it no tab to command | open |
+| [20261206-adopted-restored-members-give-the-controller-no-tab](20261206-adopted-restored-members-give-the-controller-no-tab.md) | A restored terminal or browser pane that a controller adopts gives it no tab to command | proposed |
 | [20261206-ev-sleep-returns-at-once-in-scripts](20261206-ev-sleep-returns-at-once-in-scripts.md) | `ev/sleep` in a script returns at once and drops the rest of its function | fixed |
 | [20261207-package-test-window-closes-block-dispatch-workers](20261207-package-test-window-closes-block-dispatch-workers.md) | Window closes in the package tests leave dispatch workers blocked in AppKit's animation loop | open |
 | [20261207-pane-elements-report-disabled-to-accessibility](20261207-pane-elements-report-disabled-to-accessibility.md) | Every element inside a pane may report Disabled to accessibility | open |

@@ -1,6 +1,6 @@
 # A restored terminal or browser pane that a controller adopts gives it no tab to command
 
-**Status:** open
+**Status:** proposed (UTERM-081)
 **Estimate:** small to medium; needs design. Non-trivial decisions: which restored tabs a hand-over gives the controller, and how terminal and browser owners survive the control change that follows adoption. The user's recorded decisions in UTERM-062 and UTERM-054 leave this area undone on purpose.
 **Observed:** 2026-12-06, traced in code while building the adopt call for restored groups
 
@@ -82,3 +82,7 @@ Done by code trace. Nothing was run. The bug still stands for the terminal and t
   receives a hand-over. The fix still needs the user's choice on the two decisions above.
 
 No other bug found.
+
+### Third triage, 2026-12-11, interactive run
+
+Code trace again. `handOverTabs` is still called only for viewer applets, and `TerminalApplet` and `BrowserApplet` do not conform. The user chose a proposal. The decisions are in UTERM-081.
