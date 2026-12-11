@@ -25,6 +25,7 @@ allow:
   - prefix: [caffeinate, -dimsu, ./scripts/run-ui-tests.sh]
   - exact: [caffeinate, -dimsu, make, test-app]
   - exact: [caffeinate, -dimsu, make, test-package]
+  - prefix: [cc]
   - prefix: [codesign, -d]
   - prefix: [cp]
   - prefix: [csrutil, status]
