@@ -1895,6 +1895,44 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     }
   }
 
+  /// Catches a scroll that writes a mouse report while the pane takes no input. The child asks to
+  /// hear the mouse in SGR form, so a scroll is reported as `ESC [ < 64 ; x ; y M`, which the tty
+  /// echoes as `^[[<`. The view sends every scroll to libghostty, so only libghostty's no-write
+  /// check stands between the scroll and the report.
+  ///
+  /// The second half proves the child really hears the mouse: with input on, the scroll is
+  /// reported.
+  func testAScrollWritesNoMouseReportWhileInputIsOff() async throws {
+    let session = try startProgram([
+      "/bin/sh", "-c", "printf '\\033[?1000h\\033[?1006h'; echo MOUSEON; exec cat -v",
+    ])
+    let view = try XCTUnwrap(session.view as? GhosttySurfaceView)
+
+    try await waitUntil("the mouse modes") { screen(session).contains("MOUSEON") }
+
+    // libghostty reports a scroll only when the pointer is over a cell. Mode 1000 reports no
+    // motion, so placing the pointer writes nothing.
+    try point(session, row: 2, column: 2, type: .mouseMoved, modifiers: [])
+
+    session.acceptsInput = false
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    session.acceptsInput = true
+    session.send(text: "MARKWORD\n")
+
+    try await waitUntil("the child to echo the marker") { screen(session).contains("MARKWORD") }
+    XCTAssertFalse(
+      screen(session).contains("^[[<"),
+      "a scroll wrote a mouse report to a pane that takes no input")
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    try await waitUntil("the scroll to be reported to a pane that takes input") {
+      screen(session).contains("^[[<")
+    }
+  }
+
   /// Catches a fix that drops every wheel while input is off. Outside the alternate screen a
   /// scroll only moves the view over the scrollback, and writes nothing, so it still works.
   func testAScrollStillMovesTheScrollbackWhileInputIsOff() async throws {
