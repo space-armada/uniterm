@@ -100,7 +100,21 @@ jobs:
           echo "TextEdit pid: $(pgrep -x TextEdit || echo none)"
           echo "Finder pid: $(pgrep -x Finder || echo none)"
           echo "testmanagerd after the second run: $(pgrep -lf testmanagerd | tr '\n' ' ' || true)"
+          # ReportCrash can take a while to write a report on a runner.
+          for _ in $(seq 1 12); do
+            find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -newer "$RUNNER_TEMP/second-run-start" \
+              -name '*.ips' 2>/dev/null | grep -qE 'TextEdit|Finder' && break
+            sleep 10
+          done
+          ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>/dev/null || true
           scripts/report-crash-reports.py "$RUNNER_TEMP/second-run-start" .build/crash-reports/second-run
+          echo "--- log lines about the two apps ending, and the automation framework"
+          /usr/bin/log show --start "$(date -r "$RUNNER_TEMP/second-run-start" '+%Y-%m-%d %H:%M:%S')" --style compact \
+            --predicate '(process == "TextEdit" OR process == "Finder") AND (eventMessage CONTAINS[c] "XCTAutomation" OR eventMessage CONTAINS[c] "automation")' \
+            | tail -40 || true
+          /usr/bin/log show --start "$(date -r "$RUNNER_TEMP/second-run-start" '+%Y-%m-%d %H:%M:%S')" --style compact \
+            --predicate 'eventMessage CONTAINS[c] "TextEdit" OR eventMessage CONTAINS[c] "com.apple.finder"' \
+            | grep -iE "exit|crash|terminat|signal|SIGSEGV|died|death" | tail -40 || true
 
       - name: Keep the crash reports
         if: always()
