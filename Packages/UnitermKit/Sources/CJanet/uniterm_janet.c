@@ -3761,10 +3761,31 @@ static void kill_fiber_chain(JanetFiber *fiber) {
     }
 }
 
-static void forget_fiber(JanetFiber *fiber) {
-    janet_schedule(fiber, janet_wrap_nil());
-    fiber->sched_id++;
+/*
+ * Kills the fiber, then schedules it once more so the loop takes it out of Janet's task table.
+ *
+ * The table is not a root for the collector, so an entry can outlive its fiber. An entry left
+ * behind makes the table grow, and `ev/all-tasks` then hands out a fiber that may be freed. The
+ * next interrupt reads every entry.
+ *
+ * Janet has no public call that removes an entry. Only the loop removes one, right after it tries
+ * to resume the task and finds it cannot resume again. So the dead fiber is scheduled with a live
+ * task. The loop's resume fails at once, since a dead fiber cannot resume, and the loop drops the
+ * fiber from the table. Scheduling also moves the fiber's schedule count on, which makes its
+ * timers and its older tasks stale.
+ *
+ * The loop reports a failed resume. It prints a stack trace unless the fiber has a supervisor
+ * channel that takes errors, so the fiber gets `sink` as its supervisor. Nothing reads `sink`.
+ *
+ * This leans on the order of janet_loop1 in the vendored version, which janet.pin fixes.
+ */
+static void forget_fiber(JanetFiber *fiber, JanetChannel *sink) {
     kill_fiber_chain(fiber);
+
+    fiber->supervisor_channel = sink;
+    fiber->flags |= 1 << JANET_SIGNAL_ERROR;
+
+    janet_schedule(fiber, janet_wrap_nil());
 }
 
 /* Stops a form that an interrupt cut short, and everything it started. */
@@ -3775,23 +3796,38 @@ static void abandon_form(JanetFiber *driver) {
 
     janet_gcroot(tasks);
 
+    JanetChannel *sink = janet_channel_make(0);
     JanetArray *array = janet_unwrap_array(tasks);
 
+    janet_gcroot(janet_wrap_abstract(sink));
+
     for (int32_t index = 0; index < array->count; index++) {
-        forget_fiber(janet_unwrap_fiber(array->data[index]));
+        forget_fiber(janet_unwrap_fiber(array->data[index]), sink);
     }
 
-    forget_fiber(driver);
-    janet_gcunroot(tasks);
+    forget_fiber(driver, sink);
 
     __atomic_store_n(&interrupt_in_loop, 1, __ATOMIC_SEQ_CST);
 
     while (!janet_loop_done() && !interrupt_is_new()) {
         JanetFiber *again = janet_loop1();
 
-        if (again != NULL) forget_fiber(again);
+        if (again != NULL) forget_fiber(again, sink);
     }
 
+    /* The sink holds every fiber the loop reported to it. A fiber the user still names would keep
+       the sink, and through it the rest, so each fiber lets go of the sink once the loop is done
+       with them all. A new interrupt leaves tasks waiting, and those still need the sink. */
+    if (janet_loop_done()) {
+        for (int32_t index = 0; index < array->count; index++) {
+            janet_unwrap_fiber(array->data[index])->supervisor_channel = NULL;
+        }
+
+        driver->supervisor_channel = NULL;
+    }
+
+    janet_gcunroot(tasks);
+    janet_gcunroot(janet_wrap_abstract(sink));
     __atomic_store_n(&interrupt_in_loop, 0, __ATOMIC_SEQ_CST);
     release_guards_if_interrupted();
 }

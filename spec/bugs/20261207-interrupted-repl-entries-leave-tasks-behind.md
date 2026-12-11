@@ -1,10 +1,10 @@
 # An interrupted REPL entry leaves its fibers in Janet's task table
 
-**Status:** open
-**Estimate:** medium; needs design. Janet has no public call that removes a task, so the fix is a decision. See
-"Triage 2026-12-10".
+**Status:** fixed 2026-12-11
+**Fixed:** 2026-12-11
+**Estimate:** medium; one design decision, how a dead fiber leaves Janet's private task table. The user chose to drain
+dead fibers through the loop on 2026-12-11. See "Fix note".
 **Observed:** 2026-12-07, while fixing `20261206-ev-sleep-returns-at-once-in-scripts.md`
-**Validation:** traced in code twice, 2026-12-07 and 2026-12-10. Not run. No test has shown the symptom yet.
 
 ## Observed
 
@@ -51,3 +51,34 @@ has no call that removes a task. The ways forward are not equal:
 - Tear down and rebuild the VM after an interrupt. It drops REPL state.
 
 Each option changes what the host owns. That is a decision for the user.
+
+## Fix note (2026-12-11)
+
+Reproduced before the fix. A probe printed `(length (ev/all-tasks))` in a REPL. It read 0 at first, and 6 after three
+interrupted `(do (ev/spawn (ev/sleep 0.6)) (ev/sleep 30))` entries. Each interrupt left two fibers.
+
+The fix is in `forget_fiber` and `abandon_form`, in `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`. The
+vendored `janet.c` is unchanged.
+
+- `forget_fiber` kills the fiber first, then schedules it with a live task. It no longer bumps `sched_id` after the
+  schedule, so the task is not stale.
+- `janet_loop1` tries to resume the dead fiber. The resume fails at once, and the loop's own
+  `janet_table_remove` drops the fiber from `active_tasks`.
+- The loop reports a failed resume with a stack trace, unless the fiber has a supervisor channel that takes errors.
+  `abandon_form` makes one throwaway channel per interrupt and gives it to each forgotten fiber. Nothing reads it.
+  Once the loop is done, each fiber lets go of the channel, so the collector can free it.
+
+Observable change: `(length (ev/all-tasks))` is the same before and after an interrupted entry.
+
+A correction to the triage above. It says the root flag keeps the collector from freeing a leaked fiber. That is
+wrong. `janet_collect` marks the queued tasks, the timers, and the roots. It never marks `active_tasks`, and nothing in
+the collector reads the root flag. So a stale entry does not keep its fiber alive. It can name a fiber the collector
+has freed. `abandon_form` reads every entry at the next interrupt and wrote to each one. So the old code could write
+to freed memory after a collection. This is by trace of `janet.c`. No run showed a crash.
+
+The fix leans on the order of `janet_loop1` in the vendored Janet. A Janet bump that changes that order fails the
+regression test.
+
+Test: `testCtrlCDuringAnEntrysWaitLeavesNoFiberInTheTaskTable` in
+`Packages/UnitermKit/Tests/ScriptHostTests/ScriptEventLoopTests.swift`. It read 2 against 0 before the fix and passes
+after it. It also checks that standard error holds no "cannot resume" line.
