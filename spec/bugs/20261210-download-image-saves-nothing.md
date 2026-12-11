@@ -86,3 +86,113 @@ proves that WebKit's own action saves nothing. Only a UI test or a hand run prov
 To settle it, run the Repro as a UI test modeled on
 `BrowserPageUITests/testDownloadLinkedFileSavesThroughTheBrowsersDownloads`. That test also reads the identifier from
 the running menu.
+
+## Probe test, written and not yet run to a verdict (2026-12-10)
+
+The UI test below is the probe "Investigation Notes" asks for. It is not in the tree, since no run has given a
+verdict. It serves a small SVG from the fixture server, right-clicks it, chooses **Download Image**, and looks for the
+file in the test's downloads folder. The fixture server gains an `image/svg+xml` type for names that end in `.svg`.
+
+One run was made, with a 240 by 160 image. It ended before the menu opened: XCTest reported the image as "Not
+hittable" at `{{877.0, 217.0}, {240.0, 160.0}}`, and the test ran out its one minute. That says nothing about the bug.
+The patch below already shrinks the image to 80 by 60, which was not run. No further UI run was started in that
+session, because a crash report that is not uniterm's turned up in `~/Library/Logs/DiagnosticReports`, and the
+project's rule stops UI runs then.
+
+To settle the bug: apply the patch with `git apply`, then run
+`make test-app-select UI_TESTS=BrowserPageUITests/testDownloadImageSavesThroughTheBrowsersDownloads`. A pass closes
+this bug, and the test stays as its proof. A failure at "no synthetic-image.svg in the test's downloads folder"
+confirms it, and the test becomes the fix's regression test.
+
+```diff
+diff --git i/UITests/BrowserFixtureServer.swift w/UITests/BrowserFixtureServer.swift
+index 4669f845..d215936c 100644
+--- i/UITests/BrowserFixtureServer.swift
++++ w/UITests/BrowserFixtureServer.swift
+@@ -168,7 +168,9 @@ struct BrowserFixtureServer {
+         local $/;
+         my $body = <$fh>;
+         close $fh;
+-        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8' : $html;
++        my $type = $name =~ /\.txt$/ ? 'Content-Type: text/plain; charset=utf-8'
++          : $name =~ /\.svg$/ ? 'Content-Type: image/svg+xml'
++          : $html;
+         return respond($client, '200 OK', [$type], $body);
+       }
+ 
+diff --git i/UITests/BrowserPageUITests.swift w/UITests/BrowserPageUITests.swift
+index 91129a14..f92a3116 100644
+--- i/UITests/BrowserPageUITests.swift
++++ w/UITests/BrowserPageUITests.swift
+@@ -50,6 +50,16 @@ final class BrowserPageUITests: UnitermUITestCase {
+   private static let linkedFile =
+     "This is a synthetic text file for the Download Linked File hand check.\n"
+ 
++  private static let imagePage = """
++    <!doctype html><title>Image</title>
++    <p><img src="/synthetic-image.svg" alt="A synthetic image" width="80" height="60"></p>
++    """
++
++  private static let image = """
++    <svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">\
++    <rect width="80" height="60" fill="#2a6fdb"/></svg>
++    """
++
+   private static let stop = """
+     <!doctype html><title>Stop fixture</title><p>Stop fixture</p>
+     """
+@@ -407,6 +417,53 @@ final class BrowserPageUITests: UnitermUITestCase {
+       server.waitForRequest("GET /linked-file.txt", count: 2), "the new tab never loaded the file")
+   }
+ 
++  /// Catches a Download Image item that saves nothing, or saves outside the browser's download
++  /// handling. A real right-click on an image opens the web view's menu, and the item's download
++  /// lands in the test's downloads folder with a quarantine mark and a status message.
++  ///
++  /// When the file never lands in the test's folder, WebKit may have saved it to the developer's
++  /// Downloads folder. The failure says so. It cannot prove anything about an image with a `blob:`
++  /// or `data:` address, or one in a frame of another origin.
++  func testDownloadImageSavesThroughTheBrowsersDownloads() throws {
++    try server.write(page: "image.html", Self.imagePage)
++    try server.write(page: "synthetic-image.svg", Self.image)
++
++    let (app, window, _) = try launchWithPage("/image.html")
++    let image = web(in: window).images["A synthetic image"]
++
++    XCTAssertTrue(image.appears(timeout: 15), "the page shows no image")
++    XCTAssertTrue(server.waitForRequest("GET /synthetic-image.svg"), "the image never loaded")
++    image.rightClick()
++
++    let download = app.menuItems["Download Image"]
++
++    XCTAssertTrue(
++      download.appears(timeout: 5),
++      "the menu has no Download Image: \(app.menus.menuItems.allElementsBoundByIndex.map(\.title))")
++    download.click()
++
++    let file = downloadsDirectory.appendingPathComponent("synthetic-image.svg")
++    let strays = FileManager.default.homeDirectoryForCurrentUser
++      .appendingPathComponent("Downloads/synthetic-image.svg")
++
++    XCTAssertTrue(
++      pollUntil(timeout: 20) { FileManager.default.fileExists(atPath: file.path) },
++      "no synthetic-image.svg in the test's downloads folder. The server saw "
++        + "\(server.requests("GET /synthetic-image.svg").count) requests for it, so a count of 1 "
++        + "means the download never reached the network. A copy in the developer's Downloads "
++        + "folder: \(FileManager.default.fileExists(atPath: strays.path)).")
++
++    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), Self.image)
++    XCTAssertGreaterThan(
++      getxattr(file.path, "com.apple.quarantine", nil, 0, 0, 0), 0,
++      "the file has no quarantine mark")
++    XCTAssertTrue(
++      waitFor(statusMessage(in: window), timeout: 10) {
++        $0.contains("Downloaded synthetic-image.svg.")
++      },
++      "the status bar never named the download")
++  }
++
+   /// Catches a download segment that names the wrong file, shows no percent or a percent that does
+   /// not rise, does not count two downloads, cuts a long name in the wrong place, shows for a pane
+   /// that is not focused, or stays after the downloads finish. The server sends each slow file a
+```
