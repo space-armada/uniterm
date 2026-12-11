@@ -91,6 +91,29 @@ final class LayoutKeptNodeTests: XCTestCase {
     XCTAssertTrue(try written(data).contains(#""node":\#(later)}"#))
   }
 
+  /// Catches IDs inside kept bytes that count as taken for the rest of the tree. A readable pane
+  /// would then pay for bytes this build does not read. The later pane keeps ID 1, the kept node
+  /// comes back byte for byte, and the file keeps its duplicate.
+  func testARepeatedIDWhoseEarlierHolderIsKeptCostsNothing() throws {
+    let kept = #"{"kind":"future","id":1}"#
+    let tree =
+      #"{"kind":"split","id":3,"axis":"row","children":[{"weight":1,"node":\#(kept)},{"weight":1,"node":\#(pane(1, "later"))}]}"#
+    let data = file([window(tree)])
+
+    let layout = try LayoutCodec.decode(data)
+
+    guard case .split(_, _, let children) = layout.windows[0].tree, case .kept = children[0].node,
+      case .pane(let id, let applet, _) = children[1].node
+    else { return XCTFail("expected a kept node, then a readable pane") }
+
+    XCTAssertEqual(id, NodeID(rawValue: 1))
+    XCTAssertEqual(applet.payload, .string("later"))
+
+    let text = try written(data)
+    XCTAssertTrue(text.contains(#""node":\#(kept)},{"#), text)
+    XCTAssertTrue(text.contains(#""node":\#(pane(1, "later"))}]"#), text)
+  }
+
   /// Catches an unreadable root that costs the window. The root becomes one kept node, the window
   /// still reads, and the next window reads as usual.
   func testAnUnreadableRootCostsOnlyAStandInPane() throws {

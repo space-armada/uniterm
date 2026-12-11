@@ -158,6 +158,27 @@ final class LayoutStandInTests: XCTestCase {
     XCTAssertTrue(text.contains(#""focusedPane":4,"#), text)
   }
 
+  /// Catches a focus under a node the reader stopped on before it met the focused ID, that lands
+  /// on the stand-in or is saved as the file named it. The split's bad axis stops the reader before
+  /// its children. The window focuses its first pane, and a save writes that pane's ID.
+  func testAFocusTheReaderNeverMetFocusesTheFirstPaneAndASaveWritesIt() async throws {
+    let unread =
+      #"{"kind":"split","id":4,"axis":"diagonal","children":[{"weight":1,"node":\#(pane(2, "x"))},{"weight":1,"node":\#(pane(3, "y"))}]}"#
+    let tree =
+      #"{"kind":"split","id":6,"axis":"row","children":[{"weight":0.5,"node":\#(pane(5, "a"))},{"weight":0.5,"node":\#(unread)}]}"#
+    try plant([#"{\#(frame),"focusedPane":3,"highWaterMark":6,"tree":\#(tree)}"#])
+
+    let fixture = try await launch()
+    let controller = fixture.first
+
+    XCTAssertEqual(controller.paneIDs.first, NodeID(rawValue: 5))
+    XCTAssertEqual(controller.focusedPane, NodeID(rawValue: 5))
+
+    let text = try written(after: fixture)
+    XCTAssertTrue(text.contains(#""focusedPane":5,"#), text)
+    XCTAssertTrue(text.contains(#""node":\#(unread)}"#), text)
+  }
+
   // MARK: Stand-in window
 
   /// Catches a window with no tree, or with a member this build does not know, that costs the file
@@ -175,8 +196,7 @@ final class LayoutStandInTests: XCTestCase {
       fixture.windows.keptWindows.map(\.kept.bytes), [noTree, unknown].map { Data($0.utf8) })
 
     for kept in fixture.windows.keptWindows {
-      XCTAssertEqual(kept.window?.styleMask.contains(.resizable), false)
-      XCTAssertEqual(kept.window?.styleMask.contains(.miniaturizable), false)
+      XCTAssertEqual(kept.window?.styleMask, [.titled, .closable])
     }
 
     let text = try written(after: fixture)

@@ -11,7 +11,7 @@ its fiber". Every row runs serially in the main checkout. No row branches or wor
 |---|---|---|
 | UTERM-071 M1-M3 | M1 | DONE |
 | UTERM-071 M1-M3 | M2 | DONE |
-| UTERM-071 M1-M3 | M3 | DONE, row review in progress |
+| UTERM-071 M1-M3 | M3 | DONE |
 | UTERM-072 M1 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M1 | QUEUED |
 | UTERM-073 M1-M2 | M2 | QUEUED |
@@ -220,4 +220,38 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
 
 ## Row review
 
-In progress.
+Commit: "Pin two layout reader rules with tests and name every repair the reader makes".
+
+Range: the three milestone commits above the run base. No correctness or security defect. The reviewer traced how the
+milestones meet: a control on a node that became a stand-in is written once, inside the kept bytes. A stand-in's
+fresh ID never reaches a saved member list. A closed stand-in reopens from its own bytes. No leftover reference to
+the removed copy-aside path or the old copy names remains outside the old-form prefix, the tests, and old proposals.
+Every member name, driver kind, and access mode any earlier writer wrote is in today's tables, so an older file
+cannot open as stand-ins.
+
+- Added: a test for a repeated ID whose earlier holder sits inside kept bytes. Counting kept IDs as taken made it
+  fail.
+- Added: a test that a focus the reader never met falls to the first pane, and that a save writes that pane's ID.
+- Added: an assertion that a stand-in window's style is exactly titled and closable.
+- Amended: the ADR-18 P2 deviation now names P4 too, and lists every repair the reader makes. Beyond the weight, the
+  frame, and the screen, those are a focus left out, a mark repaired or raised, a member dropped from a group with no
+  stand-in, a repeated member kept once, and a repeated unknown top-level key keeping its last value.
+- Added: two ADR Deviations entries, both against the `proposed` ADR-18. Closing a stand-in pane or window discards an
+  entry this build cannot read, against the ADR's Consequences. A node or window kept whole for an unknown member
+  costs the readable panes inside it, which follows P4 over P1.
+- Amended: the M1 check on a known member with an unreadable value, which M2's held control and record overtook.
+- Fixed: the proposal's `Updated` date, a comment wrong for the trust store, one rule restated at four sites.
+
+Checks: `make fmt`, `make lint`, `make check` pass. The full `make test-package` ran 6,972 tests with no failure.
+UI classes: not run, as for each milestone.
+
+ADR candidates raised by the ADR check, recorded here and not written: "kept-aside copies are never deleted, in any
+store" and "closing an unread entry discards it". Both would be amendments to ADR-18, which only the user changes.
+Neither passes the bar for a new ADR: each applies or departs from ADR-18 for this proposal, and the departure is
+now listed under ADR Deviations.
+
+## Left to the user for this row
+
+- Run `LayoutUITests`, `PlaceholderPaneReviewUITests`, `RestoredGroupAdoptionUITests`, and `ExecPaneUITests`, once the
+  apps the daemon guard names are reopened. Look at the captures of the stand-in pane, the stand-in window, and the
+  unread-control badge. No package test asserts the stand-in's wording.

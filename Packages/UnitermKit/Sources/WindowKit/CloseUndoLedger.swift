@@ -31,7 +31,7 @@ struct ClosedPane: Equatable {
   var exec: ExecDeclaration? = nil
 
   /// The control a save would have written for the pane when it closed, with any bytes it held
-  /// from a file. A reopened pane shows its mode and writes its bytes, and gets no live mode.
+  /// from a file.
   var control: SavedPaneControl? = nil
 
   /// The node bytes a stand-in pane kept. A reopen makes a stand-in from them again, never an

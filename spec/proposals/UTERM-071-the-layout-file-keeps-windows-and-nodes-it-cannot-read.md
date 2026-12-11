@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -23,9 +23,29 @@
 
 - ADR-18 P1, no carve-out: a file at a newer schema version still moves aside whole, as ADR-06 requires. The version
   moves only for a change this build cannot keep unread, so this build cannot tell which entries it could still use.
-- ADR-18 P2, no carve-out: a split weight or a window frame that is not usable is read as the value the writer already
-  writes for it, and saved that way. A window's screen that is not usable is left out. The value holds nothing a build
-  could use, and the split or window stays usable.
+- ADR-18 P2 and P4, no carve-out: the reader repairs or leaves out a part inside an entry it otherwise reads, which is
+  P4's case. It keeps no bytes for that part, against P2. The repairs are these:
+  - A split weight that is not a positive number reads as an equal share.
+  - A window frame that is missing or not usable reads as the default frame.
+  - A window's screen that is not usable is left out.
+  - A focused pane of the wrong type is left out. So is one that names neither a pane nor an ID the reader met inside
+    a kept node. A save then writes the window's first pane.
+  - A high-water mark of the wrong type, or one below an ID the reader met, reads as the largest ID the reader met. One
+    over the maximum reads as the maximum.
+  - A group that holds no stand-in drops a member that names no readable pane under it, as before this proposal. Any
+    group keeps one copy of a member its list repeats.
+  - A repeated unknown top-level key keeps only its last value, as a JSON reader reads it.
+
+  Each value holds nothing a build could use, and the split, window, group, or file stays usable. Amended 2026-12-11;
+  see Decision Log.
+- ADR-18 Consequences, no carve-out: "A user who wants one gone removes it in a build that understands it, or erases the
+  whole store under C2." Here the user can close a stand-in pane or a stand-in window, which discards an entry this
+  build cannot read. A closed pane's bytes sit on the reopen list first. The reason is the settled decision "How a
+  stand-in behaves", and the risks "A stand-in stays until the user closes it" and "Closing a stand-in window discards
+  a window the user cannot see into" accept it.
+- ADR-18 P1, no carve-out: a node or a window kept whole for an unknown member costs the readable panes inside it.
+  That follows P4 over P1. An entry read without a member is acted on with a meaning its writer did not give it. C1
+  covers the group kept whole around a stand-in, since its member list may name a pane inside the kept bytes.
 
 ## Summary
 
@@ -363,7 +383,10 @@ None.
 - The group rule is checked against the IDs in the file. A stand-in's fresh ID never counts as a member the list names
 - A stand-in window is absent from what a program can list, is never the target of a pane move or a drop, and offers
   no window action but Close
-- A known member whose value this build cannot read makes its node a stand-in, apart from a weight and a frame
+- A known member whose value this build cannot read makes its node a stand-in, with these exceptions. A weight or a
+  frame is repaired. A screen, a focus, or a mark is left out or repaired. A pane's `control` and a group's
+  `controller` are held unread. An `applet` description makes its pane a placeholder. Amended 2026-12-11; see Decision
+  Log
 - A repeated ID costs only the later node. When the earlier holder sits inside kept bytes, the later readable node
   keeps the ID, and the file keeps its duplicate. Amended 2026-12-11; see Decision Log
 - A member this build does not know at the top of the file is written back as read
@@ -459,8 +482,9 @@ None.
 - Both stores share one helper for their copies. It moves a copy in with a rename that refuses a name already taken,
   so no copy replaces another. The trust store's move used a rename that would replace a name taken after its listing.
   A file system without the refusing rename gets a look under the lock, then a plain rename. No test reaches that path.
-- A copy takes the index above every copy of either name, so the copies stay in the order they were made. An older
-  copy is renamed the same way, oldest first.
+- A copy takes the index above every copy of either name. The copies stay in the order they were made unless a rename
+  had to be retried. A copy whose rename failed and later succeeds lands above a newer copy. An older copy is renamed
+  the same way, oldest first.
 - The layout store renames older copies at the start of each launch's read, in the instance that holds the lock. The
   trust store renames them in each read and each change, under its lock, right after it retires earlier stores. The
   decision on the new name is amended to say so.
@@ -610,7 +634,6 @@ None.
   inside kept bytes is above the window's stored mark — likelihood: low, impact: low. Only a damaged file holds one.
   This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps that part
   unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread." (run best guess)
-
 - 2026-12-11: M2 built on these guesses, where the design left the mechanism open. Starting a driver with Run and its
   end keep a held control's bytes, since neither is in the save. An adoption the user allows keeps a held record, since
   the record already names the controller that adopts. A driver set to exec with no declaration, or a declaration this
@@ -618,7 +641,6 @@ None.
   selector refuses is held unread, whatever its shape, so nothing shows its strings as a controller. A move and a
   reopen carry the control a save would write, so a mode the user enabled shows as a saved mode in the new place. (run
   best guess)
-
 - 2026-12-11: M3 built on these guesses, where the design left the mechanism open. The new name is `kept-` in place of
   `aside-`, since it reads as what the copy is. A copy is numbered above every index of either name, so a renamed copy
   sorts after the copies this build already kept. The layout store renames at the start of the launch read, under the
@@ -630,6 +652,23 @@ None.
   said before: "The copies already there are renamed to it at launch." The trust store has no launch step, and an
   older build can make a copy while this one runs, so it renames on every read and change under its lock. (run best
   guess)
+- 2026-12-11: Amended the ADR-18 deviation on repaired values to name P4 as well as P2, and to list every repair the
+  reader makes. Repairing a part inside an entry the build otherwise reads is P4's case. The entry said before: "ADR-18
+  P2, no carve-out: a split weight or a window frame that is not usable is read as the value the writer already writes
+  for it, and saved that way. A window's screen that is not usable is left out. The value holds nothing a build could
+  use, and the split or window stays usable." (run best guess)
+- 2026-12-11: Added an ADR-18 deviation for its Consequences, which say a user removes an unreadable entry in a build
+  that understands it or erases the whole store. Here the user can close a stand-in, which discards it. The reason is
+  "How a stand-in behaves" and the two risks that accept it. ADR Deviations also says now that a node or window kept
+  whole costs the readable panes inside it, by P4 over P1, and that C1 covers the group case. The section held neither
+  before. (run best guess)
+- 2026-12-11: Amended M1's check on known members whose value this build cannot read, to match what M2 built. A pane's
+  control and a group's record are held unread, a description makes its pane a placeholder, and a screen, focus, or
+  mark is left out or repaired. It said before: "A known member whose value this build cannot read makes its node a
+  stand-in, apart from a weight and a frame". (run best guess)
+- 2026-12-11: Corrected M3's As built line on the order of copies. A rename that fails and succeeds later lands above
+  a newer copy. It said before: "A copy takes the index above every copy of either name, so the copies stay in the
+  order they were made." (run best guess)
 
 ## References
 

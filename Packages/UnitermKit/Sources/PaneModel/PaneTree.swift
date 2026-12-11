@@ -10,7 +10,6 @@ public enum PaneTreeError: Error, Equatable {
 
   /// The two nodes are not neighbors under one split.
   case notAdjacent(NodeID, NodeID)
-
 }
 
 /// Which side of its neighbor a pane sits on. `before` is left of it in a row and above it in a

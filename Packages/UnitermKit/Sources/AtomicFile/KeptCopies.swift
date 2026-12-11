@@ -38,7 +38,8 @@ public struct KeptCopies: Sendable {
   }
 
   /// Renames every copy of the older form to the new form, oldest first. A copy that cannot move
-  /// stays as it is, and the next launch tries it again.
+  /// stays as it is. The layout store's next launch tries it again, and so does the trust store's
+  /// next locked load.
   public func renameOlderCopies() {
     let older = entries(olderPrefix)
 

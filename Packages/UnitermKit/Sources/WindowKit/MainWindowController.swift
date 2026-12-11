@@ -1481,8 +1481,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// The host also binds a connection to the pane it acted from. One that this misses is refused
   /// in the new window, though the same root runs there.
   ///
-  /// The pane's saved control moves with it, as its exec declaration does. The destination shows
-  /// its mode, gives it no live mode, and writes any bytes it held as they were.
+  /// The pane's saved control moves with it, as its exec declaration does.
   func releaseMovedPane(_ pane: NodeID, applet: any Applet, to destination: MainWindowController) {
     let sourcedHere = controllerAuthority?.controllers(actingFrom: scriptWindowID, pane: pane)
     if let sourcedHere, !sourcedHere.isEmpty { controllerAuthority?.revokeControllers(sourcedHere) }
@@ -1788,8 +1787,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// The step ran off the main thread when the pane closed. A reopen typed before it ends blocks
   /// here until it does.
   ///
-  /// The pane gets back the control it closed with, inert: its mode shows and is not live, and any
-  /// bytes it held are written back as they were.
+  /// The pane gets back the control it closed with.
   private func reopenPane(_ closed: ClosedPane) -> Bool {
     guard paneArea.canInsert(at: closed.placement) else { return false }
 
