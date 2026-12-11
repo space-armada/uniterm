@@ -3,7 +3,7 @@
 **Status:** open
 **Found:** 2026-12-10, while writing hand-check guides
 **Estimate:** small, but needs the user: the UTERM-062 wording, the UTERM-005 marker, and the two UTERM-026 M5 bullets
-are the user's calls. See "Triage notes".
+are the user's calls. See "Triage notes". The plain fact fixes landed on 2026-12-10. See "Partial fix".
 
 ## Observed
 
@@ -161,3 +161,15 @@ Non-trivial decisions for the design pass:
 2. UTERM-005: the user confirms the 2026-11-27 change, so the marker and entry may be written, and says whether the
    line 1103 check is retired.
 3. UTERM-026: the user says whether the two M5 bullets and the M4 bullet are retired once the tests are named.
+
+## Partial fix, 2026-12-10
+
+The edits that need no decision are in. The bug stays open for the three calls above.
+
+- UTERM-054: the four As built lines on minimize, a program's capture, and "own colors and fonts" are corrected. A
+  Correction of fact entry of 2026-12-10 quotes each removed line. The 2026-11-28 Decision Log entry stays as written.
+- UTERM-026: M1's and M4's As built name the two UI tests with their limits, and a Decision Log entry records it. The
+  M4 and M5 bullets are unchanged.
+
+Still open: the UTERM-062 wording in three places, the UTERM-005 marker with its entry and line 1103, and whether the
+UTERM-026 bullets are retired. The hand-check bundle should be regenerated once those are answered.

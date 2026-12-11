@@ -703,8 +703,13 @@ Amended 2026-11-28; see Decision Log.
   - Data viewer: the tab is the table, or the area under the header while a message shows. The pane adds the file row,
     the filter, the find strip, and the sheet picker.
   - Questions: the tab is the selected form with its typed answers. The pane adds the tab bar.
-- A test cannot minimize a window. The host maps a minimized window and a hidden view to the two states and the applets
-  refuse both, so the unit tests cover the refusal and the UI tests cover nothing of it.
+- The host maps a minimized window and a hidden view to the two states and the applets refuse both. The unit tests cover
+  the refusal. A UI test added on 2026-12-06 covers part of it in the real app.
+  `ScriptRunUITests/testAScriptCapturesItsTerminalInAMinimizedWindowAndAViewerIsRefused`
+  clicks the window's minimize button. Its script captures a text viewer pane until the capture is refused, then
+  captures its own terminal tab. It covers a terminal and a text viewer only. It cannot catch a viewer capture that
+  succeeds for a moment after the window has minimized. A browser, a map, and the other viewers in a minimized window
+  are not proved in the real app.
 - Each of the four applets has a capture test class that reads pixels. One UI test saves through a DEBUG save panel hook.
   Copy runs in no UI test, so no test touches the developer's clipboard.
 - The check that a user takes a screenshot of each applet in the real app is left to the user.
@@ -873,7 +878,9 @@ Amended 2026-11-28; see Decision Log.
   closes completes once.
 - The terminal proves every state the decision on unselected and hidden panes names. An unselected tab, a pane in a
   background window, and a minimized window each ask the session for a fresh frame, since the draw does not depend on the
-  view being on screen. A test cannot minimize a window, so the applet tests prove only that the states are not refused.
+  view being on screen. The applet tests prove only that the states are not refused. The UI test
+  `ScriptRunUITests/testAScriptCapturesItsTerminalInAMinimizedWindowAndAViewerIsRefused`, added on 2026-12-06,
+  captures a terminal tab of a minimized window in the real app.
   The pane target of an unselected tab is refused as `unselected-tab`, since the tab bar and chrome would belong to
   another tab. A tab the terminal does not have is refused as `unknown-tab`. The terminal and the REPL map a session's
   frame failure through one shared function in the `TerminalCapture` target, and share the call that draws the frame and
@@ -897,8 +904,9 @@ Amended 2026-11-28; see Decision Log.
 - `20261122-script-open-pane-leaves-first-tab-unowned` was fixed before this milestone. The terminal now takes part in that
   path through its adoption.
 - UI test: `TerminalUITests/testTheFileMenuOffersTheScreenshotCommandsForATerminal` checks the four File menu items in the
-  real app. A screenshot of a terminal in the real app, with the user's own colors and fonts, is left to the user. So is
-  a minimized window, which no test can make.
+  real app. A screenshot of a terminal in the real app, in Light and in Dark, is left to the user. uniterm has no
+  setting for the user's own colors or fonts. A terminal tab in a minimized window is captured by the UI test named
+  above.
 - The project has no `test-cost` target, so no test cost was measured.
 
 ### M5: Scripts and controllers
@@ -1001,9 +1009,12 @@ adds.
   capture power. The Janet module's documentation and `docs/scripting.md` describe the calls.
 - The bug on the image viewer's read scope is fixed by this milestone's read-scope rule.
 - The UI classes the change reaches are `TerminalUITests`, `BrowserUITests`, and `DataViewerUITests`, which run the
-  user's screenshot commands through the service whose pending state now follows both askers. No UI test drives a
-  program's capture, so the pending state and the cancel of a program's capture were not seen on screen, and no
-  screenshot of one was taken. Whether a real terminal tab, a real web page, and a real map in the app give the images
+  user's screenshot commands through the service whose pending state now follows both askers. One UI test, added on
+  2026-12-06, drives a program's capture:
+  `ScriptRunUITests/testAScriptCapturesItsTerminalInAMinimizedWindowAndAViewerIsRefused`.
+  It reads the size of the image it gets. It does not look at the pending state or the cancel of a program's capture,
+  so those were not seen on screen, and no screenshot of one was taken. Whether a real terminal tab, a real web page,
+  and a real map in the app give the images
   these tests prove with fixtures is left to the user.
 
 ### M6: Amend UTERM-019
@@ -1407,6 +1418,22 @@ Lands before UTERM-019 M1 ships, and does not wait for M1 to M5 here.
     read is refused with `outside-read-scope`, tab and pane alike. A map with no file, or one the caller may read,
     captures as before. The code that drew the map without the file layer is removed. The decision is the user's, so
     its `**Decided by:**` line names the user and 2026-11-29.
+- 2026-12-10: Correction of fact in four As built lines. A UI test added on 2026-12-06 minimizes a window and drives a
+  program's capture, and uniterm has no setting for the user's colors or fonts. The entry of 2026-11-28 that says "a
+  minimized window, which no test can make" stays as written. The removed text, word for word:
+  - M1 As built: "A test cannot minimize a window. The host maps a minimized window and a hidden view to the two
+    states and the applets refuse both, so the unit tests cover the refusal and the UI tests cover nothing of it."
+  - M4 As built: "A test cannot minimize a window, so the applet tests prove only that the states are not refused."
+  - M4 As built: "A screenshot of a terminal in the real app, with the user's own colors and fonts, is left to the
+    user. So is a minimized window, which no test can make."
+  - M5 As built: "No UI test drives a program's capture, so the pending state and the cancel of a program's capture
+    were not seen on screen, and no screenshot of one was taken."
+
+  The test is `ScriptRunUITests/testAScriptCapturesItsTerminalInAMinimizedWindowAndAViewerIsRefused`. Its limits are
+  in the M1 As built line.
+  `TerminalConfig.make(palette:)` builds the terminal's config from the Light or Dark palette alone, and ADR-04 says
+  uniterm does not load the user's Ghostty config. See
+  `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
 
 ## References
 
