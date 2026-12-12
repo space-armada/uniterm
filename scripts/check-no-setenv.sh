@@ -10,7 +10,8 @@
 # What it scans: every Swift, C, and Objective-C file under App/, and under the package's Sources/
 # and Tests/. Comments and string literals are skipped, so a name that is only mentioned passes.
 # Code inside a string's interpolation is still read. A bare reference such as
-# `.forEach(unsetenv)` counts as a use.
+# `.forEach(unsetenv)` counts as a use. A file that ends inside a string, an interpolation, or a
+# block comment fails, since the scanner must have misread it and skipped the code after.
 #
 # What it leaves out:
 #   - Separate executables, by rule. Each executableTarget in Package.swift runs in a process of
@@ -68,11 +69,13 @@ executable_folders() {
 scan_file() {
   perl -0777 -e '
     my $file = shift;
+    my $swift = $file =~ /\.swift\z/;
     open(my $fh, "<", $file) or exit 0;
     local $/;
     my $src = <$fh>;
     my $n = length $src;
     my $text = "";
+    my $open;
 
     # Each frame is a string being read, with its closing delimiter and its interpolation
     # opener, or an interpolation being read as code, with its count of open parentheses.
@@ -86,7 +89,8 @@ scan_file() {
         if (substr($src, $i, length $top->{close}) eq $top->{close}) {
           $i += length $top->{close};
           pop @stack;
-        } elsif (substr($src, $i, length $top->{interp}) eq $top->{interp}) {
+        } elsif (defined $top->{interp}
+                 && substr($src, $i, length $top->{interp}) eq $top->{interp}) {
           $i += length $top->{interp};
           push @stack, { kind => "interp", depth => 0 };
         } elsif (substr($src, $i, length $top->{escape}) eq $top->{escape}) {
@@ -108,25 +112,40 @@ scan_file() {
         next;
       }
 
+      # Swift nests block comments. C ends one at the first */, whatever it holds.
       if (substr($src, $i, 2) eq "/*") {
         my $depth = 0;
         while ($i < $n) {
-          if (substr($src, $i, 2) eq "/*") { $depth++; $i += 2; next; }
+          if (substr($src, $i, 2) eq "/*" && ($swift || $depth == 0)) {
+            $depth++;
+            $i += 2;
+            next;
+          }
           if (substr($src, $i, 2) eq "*/") { $depth--; $i += 2; last if $depth == 0; next; }
           $text .= "\n" if substr($src, $i, 1) eq "\n";
           $i++;
         }
+        $open = "block comment" if $depth > 0;
         next;
       }
 
+      # Swift reads """ as a multi-line opener only when nothing but whitespace follows it on its
+      # line. Otherwise it is one quote that opens a one-line string, such as #""""#. C strings
+      # have no raw form and no interpolation.
       pos($src) = $i;
-      if ($src =~ /\G(#*)("""|")/gc) {
+      if ($swift && $src =~ /\G(#*)("""(?=[ \t]*\r?\n)|")/gc) {
         my ($hashes, $quote) = ($1, $2);
         $i += length($hashes) + length($quote);
         push @stack, {
           kind => "string", close => $quote . $hashes,
           interp => "\\" . $hashes . "(", escape => "\\" . $hashes,
         };
+        next;
+      }
+
+      if (!$swift && substr($src, $i, 1) eq "\"") {
+        $i++;
+        push @stack, { kind => "string", close => "\"", interp => undef, escape => "\\" };
         next;
       }
 
@@ -156,6 +175,11 @@ scan_file() {
       $i++;
     }
 
+    # A file that ends inside a literal means the scanner misread it, and code after the misread
+    # went unscanned. Say so instead of passing quietly.
+    $open = $stack[-1]{kind} eq "interp" ? "interpolation" : "string" if @stack;
+    print "unclosed $open\n" if defined $open;
+
     my $line = 1;
     for my $chunk (split /(\n)/, $text) {
       if ($chunk eq "\n") { $line++; next; }
@@ -173,6 +197,10 @@ check_root() {
   fail() {
     echo "error: $*" >&2
     status=1
+  }
+
+  unclosed() {
+    fail "$1: ends inside an unclosed $2, so the rest of it was not scanned. The scanner in scripts/check-no-setenv.sh misread it; fix the scanner, not the file."
   }
 
   local -a skipped=()
@@ -202,6 +230,10 @@ check_root() {
 
     while IFS=' ' read -r line name; do
       [ -n "$name" ] || continue
+      if [ "$line" = "unclosed" ]; then
+        unclosed "$relative" "$name"
+        continue
+      fi
       fail "$relative:$line: calls $name. uniterm never edits its own environment; give the child an environment instead."
     done < <(scan_file "$file")
   done < <(find "$root/App" "$root/$PACKAGE/Sources" "$root/$PACKAGE/Tests" \
@@ -211,13 +243,21 @@ check_root() {
   for entry in "${ALLOWANCES[@]}"; do
     read -r relative name count <<<"$entry"
 
-    local found=0
+    local findings=""
     if [ -f "$root/$relative" ]; then
-      found="$(scan_file "$root/$relative" | awk -v n="$name" '$2 == n' | wc -l | tr -d ' ')"
+      findings="$(scan_file "$root/$relative")"
     fi
 
-    local others
-    others="$( { [ -f "$root/$relative" ] && scan_file "$root/$relative"; } | awk -v n="$name" '$2 != n' | wc -l | tr -d ' ')"
+    local open
+    open="$(awk '$1 == "unclosed" { $1 = ""; sub(/^ /, ""); print }' <<<"$findings")"
+    if [ -n "$open" ]; then
+      unclosed "$relative" "$open"
+      continue
+    fi
+
+    local found others
+    found="$(awk -v n="$name" 'NF && $2 == n' <<<"$findings" | wc -l | tr -d ' ')"
+    others="$(awk -v n="$name" 'NF && $2 != n' <<<"$findings" | wc -l | tr -d ' ')"
 
     if [ "$found" != "$count" ]; then
       fail "$relative: allowed $count use of $name, and found $found. Update the allowance in scripts/check-no-setenv.sh."
@@ -339,6 +379,64 @@ let call = "\(setenv("C", "1", 1))"
 EOF
   expect "a call after a raw interpolation" reject "Interpolated.swift:1: calls putenv"
   expect "a call inside an interpolation" reject "Interpolated.swift:7: calls setenv"
+
+  seed
+  cat >"$case_root/$PACKAGE/Sources/TerminalSurface/Raw.swift" <<'EOF'
+let empty = #""""#
+setenv("A", "1", 1)
+let quoted = #"""x"""#; unsetenv("B")
+EOF
+  expect "a call after a one-line raw string that starts with three quotes" reject \
+    "Raw.swift:2: calls setenv"
+  expect "a call after a one-line raw string that holds quotes" reject \
+    "Raw.swift:3: calls unsetenv"
+
+  seed
+  printf 'let doc = #"""  \n  setenv("A", "1", 1)\n  """#\nlet x = 1\n' \
+    >"$case_root/$PACKAGE/Sources/TerminalSurface/Raw.swift"
+  expect "a multi-line raw string whose opener has trailing spaces" accept
+
+  seed
+  printf 'let open = "abc\nsetenv("A", "1", 1)\n' \
+    >"$case_root/$PACKAGE/Sources/TerminalSurface/Open.swift"
+  expect "a file that ends inside a string" reject "Open.swift: ends inside an unclosed string"
+
+  seed
+  printf 'let open = "\\(f(\n' >"$case_root/$PACKAGE/Sources/TerminalSurface/Open.swift"
+  expect "a file that ends inside an interpolation" reject \
+    "Open.swift: ends inside an unclosed interpolation"
+
+  seed
+  printf 'let x = 1\n/* open\n' >"$case_root/$PACKAGE/Sources/TerminalSurface/Open.swift"
+  expect "a file that ends inside a block comment" reject \
+    "Open.swift: ends inside an unclosed block comment"
+
+  seed
+  printf 'func probe() {\n  unsetenv(name)\n}\nlet open = "\n' \
+    >"$case_root/$PACKAGE/Tests/TerminalSurfaceTests/GhosttyStartTests.swift"
+  expect "an allowed file that ends inside a string" reject \
+    "GhosttyStartTests.swift: ends inside an unclosed string"
+
+  seed
+  printf '/* a /* b */ int f(void) { return setenv("A", "1", 1); }\n' \
+    >"$case_root/$PACKAGE/Sources/CJanet/nested.c"
+  expect "a C comment that holds a comment opener" reject "nested.c:1: calls setenv"
+
+  seed
+  printf 'char quote = \x27"\x27; int f(void) { return setenv("A", "1", 1); }\n' \
+    >"$case_root/$PACKAGE/Sources/CJanet/quote.c"
+  expect "a call after a C character literal that holds a quote" reject \
+    "quote.c:1: calls setenv"
+
+  seed
+  printf '/* outer /* inner */ setenv still a comment */ unsetenv("B")\n' \
+    >"$case_root/$PACKAGE/Sources/TerminalSurface/Nested.swift"
+  expect "a call after a nested Swift block comment" reject "Nested.swift:1: calls unsetenv"
+
+  seed
+  printf '/* outer /* inner */ setenv still a comment */\nlet x = 1\n' \
+    >"$case_root/$PACKAGE/Sources/TerminalSurface/Nested.swift"
+  expect "a name inside a nested Swift block comment" accept
 
   seed
   printf 'int main(void) { setenv("A", "1", 1); return 0; }\n' \

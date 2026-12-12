@@ -258,7 +258,6 @@ final class GhosttyStartProbes: XCTestCase {
     try XCTSkipUnless(
       environment[Self.probeVariable] == probe, "runs only in a process GhosttyStartTests starts")
 
-    continueAfterFailure = false
     _ = NSApplication.shared
 
     directory = URL(fileURLWithPath: try XCTUnwrap(environment[Self.directoryVariable]))

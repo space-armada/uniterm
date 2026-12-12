@@ -109,9 +109,10 @@ public struct ScriptCommandInstaller: Sendable {
   }
 
   /// The folders that an interactive shell on macOS usually has on `PATH`, or that a user who made
-  /// one almost always has added. The app's own environment is scrubbed, so it cannot read the
-  /// real `PATH`. A folder outside the list may still be on the path, and the user is told only
-  /// that it might not be.
+  /// one almost always has added. An app started from Finder or the Dock gets launchd's minimal
+  /// `PATH`. The user's shell builds its own from its startup files, which the app never reads. A
+  /// folder outside the list may still be on the path, and the user is told only that it might not
+  /// be.
   var usualPathFolders: [String] {
     [
       "/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin", "/usr/bin", "/bin",

@@ -642,7 +642,7 @@ final class ImageViewerView: NSView {
 #if DEBUG
   /// Logs one line per scroll event the image view pans with, for capturing what a real trackpad
   /// sends. The app turns it on at start when `UNITERM_DEBUG_SCROLL=1` was in its environment.
-  /// The app scrubs `UNITERM_` variables from the process, so the view cannot read them itself.
+  /// The app reads its debug variables once, in `main`, from its startup snapshot, and sets this.
   public enum ImageViewerScrollLog {
     @MainActor public static var enabled = false
 

@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-11-27
-**Updated:** 2026-12-11
+**Updated:** 2026-12-12
 
 ## Dependencies
 
@@ -129,8 +129,6 @@ Amended 2026-12-11; see Decision Log.
 
 uniterm picks the shell for new tabs and restored tabs alike, with one function that copies libghostty's rule. No shell
 changes for a new tab. The pick is explicit, and the two cannot disagree.
-
-The copy can drift from libghostty's rule when the pin moves. See Risks.
 
 Options not taken:
 
@@ -259,7 +257,8 @@ Log.
     environment failed. The patch leaves that path alone.
 - The interim snapshot reads the process through Foundation, which holds values as strings. A probe found that a value
   that is not valid UTF-8 still arrives, but each bad byte becomes U+FFFD. libghostty's own copy keeps the exact bytes.
-  M2's snapshot inherits the same difference if it reads through Foundation.
+  M2's snapshot inherits the same difference if it reads through Foundation. It does not: M2 reads libc's `environ`,
+  so it keeps the exact bytes. See M2's As built.
 
 ### M2: The engine leaves the process environment alone
 
@@ -430,6 +429,12 @@ Amended 2026-12-11; see Decision Log.
   shell as U+FFFD. Carrying `PATH` as bytes would mean making the launch's variables bytes too, for a case no real
   `PATH` hits. Revisit if one does. "How the patch and the engine divide the work" said the snapshot carries "each
   value's exact bytes", with no exception. It now names `PATH` as the exception.
+- 2026-12-12: (run best guess) M2 replaced M1's interim snapshot with the filtered base, in the same queue row. So no
+  engine change ships with M1 alone, and the pending ruling on whether one may is moot. M1's goal line keeps its
+  amended wording, as the record of that interim state.
+- 2026-12-12: (run best guess) "Who picks the shell a new terminal runs" carried a sentence the run had added under the
+  user's three sentences: "The copy can drift from libghostty's rule when the pin moves. See Risks." It was not part of
+  the user's decision, so it was removed. The Risks section still carries that drift.
 
 ## References
 

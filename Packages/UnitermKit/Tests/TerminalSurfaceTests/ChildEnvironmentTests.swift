@@ -18,7 +18,6 @@ final class ChildEnvironmentTests: XCTestCase {
   private static let sentinel = "uniterm-scrub-sentinel"
 
   override func setUp() async throws {
-    continueAfterFailure = false
     _ = NSApplication.shared
 
     sandbox = FileManager.default.temporaryDirectory.appending(

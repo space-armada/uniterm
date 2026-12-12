@@ -217,3 +217,47 @@ Each is in the proposal's Decision Log, dated 2026-12-11.
   the three runs, which is the mitigation the proposal's risk states. The file says the cause stays unexplained.
 - Noted, status unchanged: `20261206-repl-shows-os-log-errors-before-its-prompt`. Its fix still holds through the
   filter, by a package test. `ReplUITests` did not run.
+
+## Row review
+
+Commit: "Scan every file to its end in the environment check, and correct comments on the scrub".
+
+The design holds together. The scrub list is one list enforced in two places, libghostty's start and the engine's
+filter, and both match exact names and case-sensitive prefixes. libghostty's own copy is scrubbed too, so its
+fallback paths are already filtered. M1's interim code is gone. The reviewer read the launch path end to end and
+found nothing a package test would miss by reading, and no UI test that relied on the old scrub.
+
+- Fixed, confirmed: `scripts/check-no-setenv.sh` read a one-line raw string that starts with `#"""` as a multi-line
+  opener. `BrowserHostilePageTests.swift` holds one, so the script stopped scanning that file partway and would have
+  missed a call after it. A triple quote now opens a multi-line string only when nothing follows it on its line. A
+  file that ends inside a string, an interpolation, or a block comment now fails the check, naming the file. Block
+  comments nest only in Swift, and C files get C's string rule. The new self-test cases failed before the fix.
+- Fixed: two test classes this row added set `continueAfterFailure = false` on async tests, the pattern in the bug
+  this row filed. The setting is gone from both.
+- Fixed: four comments outside the row's diff still said the process is scrubbed. One gave that as the reason the
+  script command installer cannot read the real `PATH`. The real reason is that an app started from Finder gets
+  launchd's minimal `PATH`.
+- Fixed: one sentence the run had added under the user's shell decision, about the copy drifting, is removed. The
+  Risks section carries it.
+- Recorded: M2 replaced M1's interim snapshot in the same row, so no engine change ships with M1 alone. The entry
+  that asked the user about it is moot, and stays as written.
+- ADR check: no conflict, no deviation.
+
+Checks: `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`, and `ChildEnvironmentTests`,
+`TerminalEngineStartTests`, `GhosttyStartTests`, `ReplAppletTests` pass, 50 tests. The fixes change a script, test
+setup, comments, and the proposal, so the full package suite did not run again.
+
+Reviewer notes, not acted on:
+
+- No test starts libghostty before the application object exists, since every probe touches it first. Only a UI run
+  exercises the app's real start order.
+- The "local hostname" failure is tracked nowhere now. Its bug is closed, and `spec/flaky-tests.md` has no entry. It
+  was never seen in CI.
+- `TerminalFrameCaptureTests`, `SurfaceCreationFileCallTests`, and `SessionLeaderSignalTests` still set
+  `continueAfterFailure = false`. The filed bug covers that pattern.
+
+## Left to the user for this row
+
+- Run `TerminalUITests`, `MapViewerUITests`, `TabsUITests`, and `ReplUITests` once the apps the daemon guard names
+  are reopened. This row changes the launch path.
+- Answer the pending override on "How the engine shapes the environment its children see": the patch is the eighth.
