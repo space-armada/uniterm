@@ -73,6 +73,21 @@ fixed ones.
 
 ## Potential
 
+### A UI shard, cut off by its 38-minute test step with no test failed
+
+- Seen: 2026-12-12, once in CI, in `app (0)` of PR #248's run 48966876233, attempt 1. Every test that finished passed.
+  The step stopped at 38 minutes during `ImageViewerUITests`, the shard's last class.
+- Measurement: the PR adds a Ghostty patch, so the Ghostty cache missed and the step built GhosttyKit from source,
+  from 11:09:03 to 11:17:55 UTC. PR #247's run 48962337445 also added a patch, and the same shard's step took about
+  34 of its 38 minutes. On #248 the build before the first test took 13.7 minutes against 11.7, and most classes ran 5
+  to 30 percent slower.
+- Fix: "Give a cold GhosttyKit build its own step and limit in the macOS jobs". The build runs as its own step with a
+  15-minute limit, so the 38 minutes cover only the app build and the tests. Without the GhosttyKit build, the cut-off
+  step needed about 31 to 32 minutes.
+- No N: a step timeout names no test, so it has no Count line. A UI shard stopped by its test step's limit after the
+  fix moves this entry back into question.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `MarkerUITests.testTheControllerSectionsOfATabMenuForReview`, the Revoke item fell outside the menu found
 
 - Seen: 2026-12-12, once in CI, in `app (1)` of PR #248's run 48971427335, attempt 1. `MarkerUITests.swift:786`
