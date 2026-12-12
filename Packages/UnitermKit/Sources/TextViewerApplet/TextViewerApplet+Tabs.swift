@@ -285,3 +285,7 @@ extension TextViewerApplet {
     [selected.inspectionSection()]
   }
 }
+
+extension TextViewerApplet: FirstFileAsking {
+  public var awaitsFirstFile: Bool { placeholder != nil }
+}

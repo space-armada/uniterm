@@ -180,22 +180,57 @@ This is the proof:
 
 ## What stays unknown
 
-- Why a daemon restarts. The first restart followed its crash. Why pid 71910 was gone before 00:16 is not in the
-  log.
+- Why the daemon crashed at 22:21 on 2026-12-09. That crash is the only restart nobody asked for. See "Why the
+  daemon restarted".
 - Which of the user's apps a run reaches. WezTerm and Chrome were never driven by a test, yet each held a session.
   The 00:16 run's log adds two more: Preview and CharacterPalette each logged "Automation Mode has been disabled"
   once as the run ended, so each held one session, and no test drives either. XCUITest reaches apps beyond the ones
-  a test names. The 22:13 and 22:41 windows hold no such line, perhaps because the log dropped it. The guard does
-  not depend on the answer, since it names every open app.
+  a test names. The 22:13 and 22:41 windows hold no such line, perhaps because the log dropped it.
+
+## Why the daemon restarted
+
+Added on 2026-12-11. launchd's record for `com.apple.testmanagerd` says `runs = 4` since the login on 2026-11-24.
+That is one start and three restarts. The first daemon ran for 15 days, from 2026-11-24 22:59. All three restarts
+are accounted for, and two of them were asked for by hand.
+
+| Daemon ended | How | Next daemon | Apps that crashed under the next daemon |
+|---|---|---|---|
+| 2026-12-09 22:21:29 | It crashed, one second after uniterm quit at a run's end | 22:41:26 | WezTerm and Finder, 22:50 |
+| 2026-12-09 22:56:34 | `killall testmanagerd`, typed in a terminal | 2026-12-10 00:16:24 | Chrome, 00:23 |
+| 2026-12-11 03:58:34 | `kill -9 14956`, typed in a terminal | 04:02:15 | none on record |
+
+The proof for each row:
+
+- `loginwindow` logs an `appDeath` line for `/usr/libexec/testmanagerd` at each of the three times, and a
+  "Checked in app" line at each start. Read them with
+  `log show --predicate 'process == "loginwindow" AND eventMessage CONTAINS "testmanagerd"'`.
+- The first death left `testmanagerd-2026-12-09-222141.ips`. The other two left no crash report, and `ReportCrash`
+  logged nothing after them.
+- The shell history holds `killall testmanagerd` stamped 1796885794, which is 22:56:34 on 2026-12-09. It holds
+  `kill -9 14956` stamped 1796990314, which is 03:58:34 on 2026-12-11. Pid 14956 was the daemon.
+- A session in another project had suggested the first command 29 seconds earlier, "for a clean start before your
+  next test run". The suggestion was wrong. Ending the daemon is step 2 of the crash.
+
+Three other causes were checked and ruled out for the two quiet deaths:
+
+- Memory pressure. The daemon is marked as one the kernel may end while idle. `proc_get_dirty` reports it tracked,
+  idle-exit allowed, and clean. But launchd records such a death as `JETSAM_REASON_MEMORY_IDLE_EXIT`, as it does for
+  other agents on this machine. For this daemon it records `last terminating signal = Killed: 9`.
+- A project script. Nothing under `scripts/`, the `Makefile`, or the tests signals `testmanagerd`.
+- A session's own command. No session ran a kill of the daemon on this machine. The only such commands are in the
+  CI repro's workflow.
+
+So the daemon does not restart by itself between runs. In 17 days it crashed once. The crash has its own bug file,
+`spec/bugs/20261209-testmanagerd-crashed-as-a-ui-run-ended.md`. Its crashed thread is the main thread, inside
+`HIServices` `_XXMIGPostNotification`, delivering an accessibility notification through a pointer that fails
+authentication.
 
 ## What follows
 
-The user chose a guard in the Makefile's UI targets, and it is built: `scripts/ui-run-daemon-guard.sh`. An app is at
-risk when a run reaches it under a daemon other than the one that gave it its session. That happens in two ways. A
-run under a new daemon can reach any app that was open during the last run. A run under the same daemon can reach
-an app that still holds a session from a daemon before that, such as an app left open after an accepted risk. The
-guard records the daemon, the last run's end, and a stale time for the second case. It stops a run that would reach
-either kind of app, and names them. CI skips the guard, since every runner starts fresh.
+Never end `testmanagerd`. A new daemon is what puts open apps at risk. `CLAUDE.md` carries the rule.
+
+An app can hold a session only when it has loaded `XCTAutomationSupport`. `vmmap` shows it: the framework sits in
+the shared cache, so only a process that loaded it lists the framework's `__TEXT` segment.
 
 The user decided on 2026-12-10 not to report either bug to Apple.
 

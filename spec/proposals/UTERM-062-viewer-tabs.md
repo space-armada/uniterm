@@ -1,8 +1,8 @@
 # UTERM-062: Tabs in the Viewers
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-26
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -268,10 +268,6 @@ Leaves undone: the data viewer has no command schema, so no program command adds
 `send` into a tab it names. It brings in an `open` command in three viewer schemas.
 
 **Decided by:** user, 2026-11-26
-**Pending override:** until a viewer holds several tabs, `open` works on a pane that shows no file and is refused on a
-pane that shows one, and M3 to M5 restore add-beside. A viewer holds one tab until its own milestone, so a literal add
-has no tab to sit beside and would replace the document, which `open` does not mean. Recommended by the run that built
-M1 (run best guess).
 
 ### What a program addresses in a viewer pane
 
@@ -845,10 +841,15 @@ Decision Log under the M5 entry.
 
 ### M6: The user's check
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - The user opens, switches, closes, and reopens tabs in each of the four viewers in the running app, and confirms the
   tab bar reads well in light and dark
+
+**As built:**
+
+The user ran the check on 2026-12-11 and reported "Looks good to me in 4 viewers in all 5 steps." The steps were
+open, switch, close, reopen, and a look at the tab bar in light and dark.
 
 ## Decision Log
 
@@ -1335,6 +1336,15 @@ Decision Log under the M5 entry.
   the user answered on 2026-12-09 to measure without real pressure. So each place now lists all four. This is a run's
   best guess. Listing both drops nothing, and a tester watches for both. See
   `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
+- 2026-12-11: M6 is done. The user reported the hands-on check: "Looks good to me in 4 viewers in all 5 steps."
+- 2026-12-11: Correction of fact. "What a program's open does" carried a pending line that had ended. It held only
+  until each viewer had tabs, and M3, M4, and M5 built add-beside in the text, image, and map viewers. The decision
+  is built as the user wrote it, so the line is removed. It read:
+
+  > **Pending override:** until a viewer holds several tabs, `open` works on a pane that shows no file and is refused on a
+  > pane that shows one, and M3 to M5 restore add-beside. A viewer holds one tab until its own milestone, so a literal add
+  > has no tab to sit beside and would replace the document, which `open` does not mean. Recommended by the run that built
+  > M1 (run best guess).
 
 ## References
 

@@ -1393,6 +1393,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// Runs the choice in the launcher's pane. The pane keeps its ID and its place, and the launcher
   /// closes. It throws before anything changes when the choice cannot start, so the launcher stays
   /// and shows the reason.
+  ///
+  /// The launcher is the one place the user makes an empty viewer, so only here is a viewer told
+  /// the user created its pane. It then shows the open panel, as its New Tab does.
   private func replace(_ launcher: LauncherApplet, with choice: AppletChoice) throws {
     guard let pane = paneArea.paneID(for: launcher) else { return }
 
@@ -1410,6 +1413,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     startPendingApplets()
     paneArea.focus(pane)
     refreshStatusBar()
+
+    (applet as? any FirstFileAsking)?.userCreatedPane()
   }
 
   private func postNoRoom() {

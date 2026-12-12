@@ -90,6 +90,30 @@ extension TabAdding where Self: SourceReplacing {
   }
 }
 
+/// A viewer that asks for its first file as soon as the user makes it, so a new pane behaves as New
+/// Tab does.
+///
+/// Only the window calls `userCreatedPane()`, and only for the user's own pick of the viewer in a
+/// new pane's launcher. A pane restored at launch, reopened after its close, routed a file, or made
+/// by a program never asks.
+@MainActor
+public protocol FirstFileAsking: TabAdding, SourceReplacing {
+  /// True while the pane holds only its placeholder tab and nothing the user chose for it, so a
+  /// file has nothing to stand beside.
+  var awaitsFirstFile: Bool { get }
+}
+
+extension FirstFileAsking {
+  /// The user just made this pane. An empty pane shows the open panel at once, through New Tab's
+  /// own path. A cancel leaves the empty pane, and a file that fails shows its failure in the pane,
+  /// each as New Tab leaves them.
+  public func userCreatedPane() {
+    guard awaitsFirstFile else { return }
+
+    openPanelForNewTab()
+  }
+}
+
 extension TabAdding {
   /// Adds a tab for a file the user picked or dropped, once its start directory is known. Several
   /// calls add several tabs, in the order of the calls.

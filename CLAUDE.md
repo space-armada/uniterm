@@ -66,10 +66,9 @@ session. Runs crashed Finder, WezTerm, and Chrome this way. See
 `spec/bugs/20261209-ui-test-run-crashed-finder-and-the-frontmost-app.md` and
 `spec/reports/20261210-ui-run-app-crash-cause.md`.
 
-- `scripts/ui-run-daemon-guard.sh` runs before every local UI run, from `scripts/run-ui-tests.sh`. When the run
-  could crash an app, it exits 3 and names the apps. A session never passes `UI_NEW_DAEMON_OK=1` to get past it.
-  It tells the user the named apps, and records the UI classes as not run. Only the user reopens the apps or
-  accepts the risk.
+- Never end `testmanagerd`, and never suggest ending it, with `killall`, `kill`, or `launchctl`. A new daemon is
+  what puts every open app at risk. Two of the three restarts behind the crashes were such a command, typed by hand.
+  The daemon does not restart by itself between runs. See "Why the daemon restarted" in the report above.
 - After each local UI run, list `~/Library/Logs/DiagnosticReports` and its `Retired` folder. Look for reports
   newer than the run's start that are not uniterm's, such as `testmanagerd`, Finder, or another app.
 - Read each such report before acting on it. It counts against the run only when its process is `testmanagerd`, or
@@ -122,9 +121,9 @@ pays for itself, so this project goes further than logging it.
 - No run repeats a test or reruns a CI job to make a row's trigger fire.
 - The command lists the jobs whose logs GitHub would not serve. It cannot judge those, so read them by hand.
 - When a waiting row finishes, remove its check from `scripts/ci-waiting-evidence.sh`.
-- The command also counts pull request runs toward a second first-try measurement. That check has no queue row and
-  holds nothing. When it says FIRED, run the command it names, and compare the result with
-  `spec/reports/20261205-ci-first-try-failures.md`. Then move the check's start, or remove the check.
+- The command also counts pull request runs toward the next first-try measurement. That check has no queue row and
+  holds nothing. When it says FIRED, run the command it names, and compare the result with the report the command
+  names. Then move the check's start, or remove the check.
 - The command also reports each flaky-test entry that carries a Count line in `spec/flaky-tests.md`: its streak of
   clean CI runs since its fix, against a target of 3N. These checks have no queue row and hold nothing. When one says
   FIRED, read the failures it lists, then move the entry to Fixed by the rule in `spec/flaky-tests.md`. An entry that
