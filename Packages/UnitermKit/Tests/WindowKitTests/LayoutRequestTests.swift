@@ -219,7 +219,7 @@ final class LayoutRequestTests: XCTestCase {
       """.utf8)
 
     let saved = try LayoutCodec.decode(file)
-    let restored = try fixture.windows.open(restoring: RestoredWindow(saved: saved.windows[0]))
+    let restored = fixture.windows.open(restoring: RestoredWindow(saved: saved.windows[0]))
     let applets = (controller.paneArea.applets + restored.paneArea.applets).compactMap {
       $0 as? FakeApplet
     }
@@ -700,8 +700,8 @@ final class LayoutRequestTests: XCTestCase {
       """.utf8)
 
     let layout = try LayoutCodec.decode(file)
-    let restored = try fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[0]))
-    let other = try fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[1]))
+    let restored = fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[0]))
+    let other = fixture.windows.open(restoring: RestoredWindow(saved: layout.windows[1]))
 
     restored.window?.contentView?.layoutSubtreeIfNeeded()
     restored.controllerAuthority = authority

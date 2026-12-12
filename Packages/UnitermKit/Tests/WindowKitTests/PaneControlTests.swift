@@ -530,7 +530,7 @@ final class PaneControlTests: XCTestCase {
       inner.paneIDs.map { controlOf($0, in: inner) },
       [.remoteControlled, .remoteControlled])
 
-    let restored = try fixture.windows.open(restoring: RestoredWindow(saved: saved))
+    let restored = fixture.windows.open(restoring: RestoredWindow(saved: saved))
     restored.window?.contentView?.layoutSubtreeIfNeeded()
 
     XCTAssertEqual(restored.paneArea.tree.groups.map(\.id), [group])
@@ -557,6 +557,7 @@ final class PaneControlTests: XCTestCase {
     case .split(_, _, let children):
       return children.lazy.compactMap { self.controlOf(pane, in: $0.node) }.first
     case .group(_, _, _, _, let inner): return controlOf(pane, in: inner)
+    case .kept: return nil
     }
   }
 }

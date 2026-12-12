@@ -14,7 +14,8 @@ import Synchronization
 /// server that does not speak TLS, not a hang.
 ///
 /// In `tls` mode the server speaks HTTPS with a self-signed identity that no client trusts. It
-/// exists to prove a certificate failure. Nothing in the tests overrides trust to get past it.
+/// exists to prove a certificate failure. The HSTS upgrade tests get past it: they accept the certificate
+/// for `localhost` in their own web view, on an in-memory store. No browser code does.
 public final class FixtureServer: Sendable {
   public enum Mode: Sendable {
     case http

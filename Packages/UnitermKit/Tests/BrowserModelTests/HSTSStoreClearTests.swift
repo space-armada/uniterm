@@ -7,7 +7,7 @@ final class HSTSStoreClearTests: XCTestCase {
   /// Catches a second clear that reports success while the file still holds hosts. The file sits
   /// under a regular file, so no write can succeed. The first clear fails. The second has an empty
   /// list in memory and must still fail, since the file was never emptied.
-  func testASecondClearAfterAFailedWriteStillSaysTheFileHoldsHosts() throws {
+  func testASecondClearAfterAFailedWriteStillSaysTheFileHoldsHosts() async throws {
     let blocker = FileManager.default.temporaryDirectory
       .appending(path: "uniterm-hsts-block-\(UUID().uuidString)")
 
@@ -19,13 +19,19 @@ final class HSTSStoreClearTests: XCTestCase {
     store.record(host: "example.com", header: "max-age=3600")
 
     XCTAssertEqual(store.count, 1)
-    XCTAssertFalse(store.removeAll())
+
+    let first = await store.removeAll()
+
+    XCTAssertFalse(first)
     XCTAssertEqual(store.count, 0)
-    XCTAssertFalse(store.removeAll(), "the second clear reported a file that was never emptied")
+
+    let second = await store.removeAll()
+
+    XCTAssertFalse(second, "the second clear reported a file that was never emptied")
   }
 
   /// Catches a clear that fails for a store whose file writes fine, or one with nothing to clear.
-  func testAClearThatWritesTheFileSucceedsAndSoDoesAnEmptyOne() throws {
+  func testAClearThatWritesTheFileSucceedsAndSoDoesAnEmptyOne() async throws {
     let file = FileManager.default.temporaryDirectory
       .appending(path: "uniterm-hsts-\(UUID().uuidString)", directoryHint: .isDirectory)
       .appending(path: "hsts.json")
@@ -33,12 +39,17 @@ final class HSTSStoreClearTests: XCTestCase {
 
     let store = HSTSStore(file: file)
 
-    XCTAssertTrue(store.removeAll())
+    let empty = await store.removeAll()
+
+    XCTAssertTrue(empty)
 
     store.record(host: "example.com", header: "max-age=3600")
 
-    XCTAssertTrue(store.removeAll())
-    XCTAssertTrue(store.removeAll())
+    let cleared = await store.removeAll()
+    let again = await store.removeAll()
+
+    XCTAssertTrue(cleared)
+    XCTAssertTrue(again)
     XCTAssertEqual(HSTSStore(file: file).count, 0)
   }
 }

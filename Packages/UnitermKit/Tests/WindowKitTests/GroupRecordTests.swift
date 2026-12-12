@@ -74,7 +74,7 @@ final class GroupRecordTests: XCTestCase {
       case .split(_, _, let children):
         for child in children { walk(child.node) }
 
-      case .pane:
+      case .pane, .kept:
         break
       }
     }

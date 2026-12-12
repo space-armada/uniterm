@@ -345,52 +345,35 @@ public final class LayoutPersistence {
 
   // MARK: Restore
 
+  /// Opens every window of the layout in file order. A window the reader kept as bytes opens as a
+  /// stand-in window. Opening cannot fail, since the reader is the one check of whether this build
+  /// can use a window. A launch with no readable window also opens a default one.
   private func restore(
     _ layout: SavedLayout, prepared: [RestoredWindow], hasPendingOpen: () -> Bool
   ) throws -> Outcome {
+    var ready = prepared.makeIterator()
     var opened = 0
-    var failures: [String] = []
 
-    for restored in prepared {
-      do {
-        try windows.open(restoring: restored)
+    windows.keptMembers = layout.keptMembers
+
+    for entry in layout.entries {
+      switch entry {
+      case .window:
+        guard let restored = ready.next() else { continue }
+
+        windows.open(restoring: restored)
         opened += 1
-      } catch {
-        Self.logger.error("a saved window did not open: \(String(describing: error))")
-        failures.append("\(error)")
+
+      case .kept(let kept):
+        windows.open(keeping: kept)
       }
     }
 
-    if (layout.windows.isEmpty || opened == 0) && !hasPendingOpen() {
+    if opened == 0 && !hasPendingOpen() {
       try windows.open()
     }
 
-    if !failures.isEmpty {
-      keepCopyAside(failures: failures)
-    }
-
     return .restored(windows: opened)
-  }
-
-  /// Copies the file aside on the saver's write queue. The copy is queued before saving turns on,
-  /// so it finishes before any save can replace the file. A quit waits for the queue before it lets
-  /// go of the store. The notice names the copy, so it posts once the copy is made.
-  private func keepCopyAside(failures: [String]) {
-    let store = store
-    let windows = windows
-
-    saver.runBeforeSaves {
-      let kept = (try? store.keepCopyAside())?.lastPathComponent
-      let copy = kept.map { " A copy of the saved layout was kept as \($0)." } ?? ""
-
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          windows.post(
-            level: .error,
-            text: "\(failures.count) saved window(s) did not reopen: \(failures[0]).\(copy)")
-        }
-      }
-    }
   }
 
   private func openDefault(

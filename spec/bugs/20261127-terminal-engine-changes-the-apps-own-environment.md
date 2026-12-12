@@ -1,6 +1,6 @@
 # The terminal engine changes the app's own environment
 
-**Status:** proposed
+**Status:** fixed 2026-12-11
 **Estimate:** medium; one non-trivial decision. The engine either passes an environment to each child, or keeps editing the process and isolates the tests.
 **Proposal:** UTERM-074 (`spec/proposals/UTERM-074-the-terminal-engine-leaves-the-apps-environment-alone.md`)
 **Triaged:** 2026-11-27 (still present in the code; filed as a proposal)
@@ -37,3 +37,18 @@ the suite passes. Seen before the restore was added: failures in `TerminalSessio
 The engine passes an environment to each child it starts, and leaves the process's own alone. That may need a
 libghostty option or a patch, since libghostty reads `GHOSTTY_RESOURCES_DIR` from the process. That makes it a design
 call. Until then, a test that starts a real engine restores the environment itself.
+
+## Fixed, 2026-12-11
+
+UTERM-074 took the first option, with a libghostty patch. libghostty starts once in `main`, with the resources
+directory as an input, and copies the environment. The engine is given a base, filters it by the scrub list, and hands
+it to each surface. uniterm calls no `setenv` or `unsetenv`, and no test sets or unsets a variable in its own process.
+`scripts/check-no-setenv.sh`, run by `make check`, fails the build on a new call.
+
+`GhosttyStartTests/testStartingAnEngineAndAShellLeavesTheProcessEnvironmentAsItFoundIt` compares the process's own
+`environ`, byte for byte, from before libghostty starts to after a shell has run. The old engine would fail it, since
+it exported `GHOSTTY_RESOURCES_DIR` into the process.
+
+The repro asked for full runs without the hand restore. The restore is gone from every test. Three full
+`make test-package` runs passed with 0 failures, and none reported the local hostname. The hostname failure was never
+explained by the trace, so three clean runs show only that it did not recur. UTERM-074's M2 As built records the runs.

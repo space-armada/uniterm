@@ -130,6 +130,47 @@ public indirect enum Node: Sendable, Equatable {
     }
   }
 
+  /// The node with every zero or repeated ID replaced by a fresh one, in reading order. The first
+  /// node to hold an ID keeps it.
+  func withUniqueIDs(seen: inout Set<NodeID>, allocator: inout NodeIDAllocator) -> Node {
+    func unique(_ id: NodeID) -> NodeID {
+      guard id.rawValue > 0, seen.insert(id).inserted else {
+        let fresh = allocator.next()
+        seen.insert(fresh)
+        return fresh
+      }
+
+      return id
+    }
+
+    switch self {
+    case .pane(let pane):
+      return .pane(Pane(id: unique(pane.id)))
+
+    case .split(let split):
+      let id = unique(split.id)
+      var children: [Child] = []
+
+      for child in split.children {
+        children.append(
+          Child(
+            node: child.node.withUniqueIDs(seen: &seen, allocator: &allocator),
+            weight: child.weight))
+      }
+
+      return .split(Split(id: id, axis: split.axis, children: children))
+
+    case .group(let group):
+      let id = unique(group.id)
+      let content = group.content.withUniqueIDs(seen: &seen, allocator: &allocator)
+
+      return .group(
+        Group(
+          id: id, owner: group.owner, source: group.source, members: group.members,
+          content: content))
+    }
+  }
+
   func contains(_ target: NodeID) -> Bool {
     switch self {
     case .pane(let pane):

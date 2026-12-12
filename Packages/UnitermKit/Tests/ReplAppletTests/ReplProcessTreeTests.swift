@@ -5,6 +5,7 @@ import ProcessInspection
 import ScriptTestSupport
 import ScriptWire
 import StatusKit
+import TerminalTestSupport
 import Theme
 import XCTest
 
@@ -57,7 +58,7 @@ private final class SessionRecordingHost: AppletHost {
 
 /// Adds variables to every launch before the real engine makes its session, as an app whose own
 /// environment held them would. The engine merges a launch's environment into the child's, so this
-/// reaches the helper without a `setenv` on the test runner, which every other child would also see.
+/// reaches the helper without an edit to the test runner's own environment.
 @MainActor
 private final class InjectingEngine: TerminalEngine {
   let engine: any TerminalEngine
@@ -97,15 +98,8 @@ final class ReplProcessTreeTests: XCTestCase {
   private var pasteboard: NSPasteboard!
   private var window: NSWindow!
 
-  /// What the engine changes in the process environment. `GhosttyTerminalEngine` sets
-  /// `GHOSTTY_RESOURCES_DIR` for its children. The other production site, `InheritedEnvironment`'s
-  /// scrub, runs only when the app starts or in the one terminal test that calls it, never here. The
-  /// terminal tests that run later in this process must see the variable as it was.
-  private var savedResourcesDirectory: String?
-
   override func setUp() async throws {
     continueAfterFailure = false
-    savedResourcesDirectory = ProcessInfo.processInfo.environment["GHOSTTY_RESOURCES_DIR"]
     _ = NSApplication.shared
 
     directory = try Self.makeSocketDirectory()
@@ -114,16 +108,9 @@ final class ReplProcessTreeTests: XCTestCase {
       issueProducer: { _ in .noWindow })
     host.start()
 
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let resources = root.appending(path: "Frameworks/GhosttyResources/ghostty")
-    let helpers = root.deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Support/ghostty-bin", directoryHint: .isDirectory)
-
     pasteboard = NSPasteboard(name: NSPasteboard.Name("uniterm-test-\(UUID().uuidString)"))
-    engine = try GhosttyTerminalEngine(
-      configStore: TerminalConfigStore(directory: directory.appending(path: "config")),
-      resourcesDirectory: resources, helperDirectory: helpers, palette: .latte,
+    engine = try TestTerminal.makeEngine(
+      configDirectory: directory.appending(path: "config"), home: directory,
       pasteboard: pasteboard)
 
     window = NSWindow(
@@ -136,12 +123,6 @@ final class ReplProcessTreeTests: XCTestCase {
     window.close()
     engine = nil
     pasteboard.releaseGlobally()
-
-    if let savedResourcesDirectory {
-      setenv("GHOSTTY_RESOURCES_DIR", savedResourcesDirectory, 1)
-    } else {
-      unsetenv("GHOSTTY_RESOURCES_DIR")
-    }
 
     host.stop()
     try? FileManager.default.removeItem(at: directory)

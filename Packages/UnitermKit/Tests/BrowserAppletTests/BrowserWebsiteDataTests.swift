@@ -188,18 +188,23 @@ final class BrowserWebsiteDataTests: XCTestCase {
     XCTAssertFalse(harness.tab.isLoading)
   }
 
-  /// Catches a clear that reports success while the list of HTTPS-only hosts is still on disk. A
-  /// file from a newer build is never written, so the clear says so after it removed the site data.
+  /// Catches a clear that reports success while the list of HTTPS-only hosts is still on disk. The
+  /// list's folder sits under a regular file, so its write fails, and the clear says so after it
+  /// removed the site data.
   func testClearSaysSoWhenTheHostsListCannotBeEmptied() async throws {
     let name = "sid-\(UUID().uuidString.prefix(8))"
     let shared = persistentStore()
-    let file = FileManager.default.temporaryDirectory
-      .appending(path: "uniterm-hsts-\(UUID().uuidString).json")
+    let blocker = FileManager.default.temporaryDirectory
+      .appending(path: "uniterm-hsts-block-\(UUID().uuidString)")
 
-    try Data(#"{"version": 99, "list": {}}"#.utf8).write(to: file)
-    defer { try? FileManager.default.removeItem(at: file) }
+    try Data().write(to: blocker)
+    defer { try? FileManager.default.removeItem(at: blocker) }
 
-    let data = BrowserWebsiteData(store: shared, hsts: HSTSStore(file: file))
+    let hsts = HSTSStore(file: blocker.appending(path: HSTSStore.fileName))
+
+    hsts.record(host: "example.com", header: "max-age=3600")
+
+    let data = BrowserWebsiteData(store: shared, hsts: hsts)
     let harness = try await BrowserHarness.make(
       dataStore: shared, handler: Self.handler(cookie: name))
     defer { harness.stop() }
@@ -216,9 +221,28 @@ final class BrowserWebsiteDataTests: XCTestCase {
     let remaining = await cookieNames(in: shared)
 
     XCTAssertFalse(remaining.contains(name), "the site data stayed after a failed clear")
+  }
+
+  /// Catches Clear Website Data throwing for a list from a newer build. The list's own tests prove
+  /// the file goes. This one proves the clear reports success for it, since the store can now empty
+  /// that file.
+  func testClearRemovesAHostsListFromANewerBuild() async throws {
+    let file = FileManager.default.temporaryDirectory
+      .appending(path: "uniterm-hsts-\(UUID().uuidString)", directoryHint: .isDirectory)
+      .appending(path: HSTSStore.fileName)
+
+    try FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(#"{"version": 99, "list": {"hosts": ["newer.example"]}}"#.utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+
+    let data = BrowserWebsiteData(store: persistentStore(), hsts: HSTSStore(file: file))
+
+    try await data.clear()
+
     XCTAssertEqual(
-      try Data(contentsOf: file), Data(#"{"version": 99, "list": {}}"#.utf8),
-      "the newer file was rewritten")
+      try Data(contentsOf: file), Data(#"{"version":2,"list":{"entries":[]}}"#.utf8),
+      "the newer list survived the clear")
   }
 
   /// Where WebKit keeps a persistent store's cookies for this test process.

@@ -117,6 +117,13 @@ extension PlaceServices {
   public static let apple = PlaceServices(
     names: { center, scale in await ApplePlaceNames.name(at: center, scale: scale) },
     search: { ApplePlaceSearch() })
+
+  /// Apple's services as a debug build gives them. `UNITERM_PLACE_NAMES=off` in `debugEnvironment`
+  /// drops the names, so a UI test's map never sends its center to Apple. The search stays, since
+  /// it sends nothing until someone types.
+  public static func apple(debugEnvironment: [String: String]) -> PlaceServices {
+    debugEnvironment["UNITERM_PLACE_NAMES"] == "off" ? PlaceServices(search: apple.search) : apple
+  }
 }
 
 /// Apple's reverse geocoder. It sends the map's center to Apple, which already serves the map's

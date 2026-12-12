@@ -994,7 +994,7 @@ final class ExecLayoutTests: XCTestCase {
     XCTAssertEqual(text, before, "the grant changed what the layout saves")
     XCTAssertTrue(text.contains("request-read"), "the declaration's own argv is saved")
 
-    let restored = try fixture.windows.open(
+    let restored = fixture.windows.open(
       restoring: RestoredWindow(saved: try LayoutCodec.decode(Data(text.utf8)).windows[0]))
     fixture.prepare(restored)
 

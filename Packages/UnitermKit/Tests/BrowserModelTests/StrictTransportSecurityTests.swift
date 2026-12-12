@@ -204,11 +204,12 @@ final class HSTSStoreTests: XCTestCase {
 
   /// Catches a list that does not survive a relaunch, or one that comes back past its term. A
   /// second store on the same file is the relaunch.
-  func testTheListSurvivesARelaunchUntilItsTermEnds() {
+  func testTheListSurvivesARelaunchUntilItsTermEnds() async {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     let first = HSTSStore(file: file, now: { start })
     first.record(host: "example.com", header: "max-age=100; includeSubDomains")
+    await first.finishSaves()
 
     let second = HSTSStore(file: file, now: { start.addingTimeInterval(50) })
     XCTAssertTrue(second.contains(host: "example.com"))
@@ -220,12 +221,15 @@ final class HSTSStoreTests: XCTestCase {
   }
 
   /// Catches Clear Website Data leaving the list behind, in memory or on disk.
-  func testRemoveAllClearsMemoryAndTheFile() {
+  func testRemoveAllClearsMemoryAndTheFile() async {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let store = HSTSStore(file: file, now: { start })
 
     store.record(host: "example.com", header: "max-age=100")
-    store.removeAll()
+
+    let cleared = await store.removeAll()
+
+    XCTAssertTrue(cleared)
 
     XCTAssertFalse(store.contains(host: "example.com"))
     XCTAssertFalse(HSTSStore(file: file, now: { start }).contains(host: "example.com"))
@@ -233,11 +237,16 @@ final class HSTSStoreTests: XCTestCase {
 
   /// Catches an unreadable file stopping the browser, and a file from a newer build being read as
   /// this one. Both start empty. Neither throws.
-  func testAnUnreadableOrNewerFileStartsEmpty() throws {
+  func testAnUnreadableOrNewerFileStartsEmpty() async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
     try Data("not json".utf8).write(to: file)
-    XCTAssertEqual(HSTSStore(file: file).count, 0)
+
+    let unreadable = HSTSStore(file: file)
+
+    XCTAssertEqual(unreadable.count, 0)
+
+    await unreadable.finishSaves()
 
     try Data(#"{"version":99,"list":{"entries":{}}}"#.utf8).write(to: file)
     XCTAssertEqual(HSTSStore(file: file).count, 0)
@@ -266,10 +275,10 @@ final class HSTSStoreTests: XCTestCase {
     XCTAssertFalse(store.contains(host: "plain.example"))
   }
 
-  /// Catches a file from a newer build being overwritten and lost. The store reads nothing from
-  /// it, keeps what it learns in memory, and never writes while it is present. The bytes survive a
-  /// record and a clear.
-  func testANewerFileIsNeverOverwritten() throws {
+  /// Catches a file from a newer build being overwritten and lost by a save. The store reads
+  /// nothing from it, keeps what it learns in memory, and its saves write nothing while it is
+  /// present.
+  func testANewerFileIsNeverOverwritten() async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
     let newer = Data(#"{"version":99,"list":{"entries":{"kept.example":{"future":true}}}}"#.utf8)
@@ -278,18 +287,18 @@ final class HSTSStoreTests: XCTestCase {
     let store = HSTSStore(file: file)
 
     store.record(host: "example.com", header: "max-age=100")
+    await store.finishSaves()
+
     XCTAssertTrue(store.contains(host: "example.com"), "this session still hides the offer")
-
-    store.removeAll()
-
     XCTAssertEqual(try Data(contentsOf: file), newer)
   }
 
   /// Catches a store with no file touching the disk, and a header that changes nothing writing one.
-  func testAnInvalidHeaderWritesNoFile() {
+  func testAnInvalidHeaderWritesNoFile() async {
     let store = HSTSStore(file: file)
 
     store.record(host: "example.com", header: "max-age=bad")
+    await store.finishSaves()
 
     XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
   }

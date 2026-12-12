@@ -437,6 +437,117 @@ final class RoutedOpenerTests: XCTestCase {
     XCTAssertTrue(report.failures[0].contains("more than one applet"))
   }
 
+  // MARK: Saved choices
+
+  /// Catches routing that acts on a stored value this build cannot read, or that writes to the
+  /// store. The terminal claims plain text as an alternate, so a readable choice for it moves the
+  /// file, and the last case proves the test can see a choice act.
+  func testRoutingNeverActsOnAStoredChoiceItCannotRead() async throws {
+    let fixture = try RoutingFixture(terminalAlsoOpensText: true)
+    addTeardownBlock { @MainActor in fixture.cleanUp() }
+    let file = try fixture.textFile("a.txt")
+
+    let cases: [(String, Any, String)] = [
+      ("a number", 42, "viewer"), ("an empty string", "", "viewer"),
+      ("a dictionary", ["applet": "terminal"], "viewer"),
+      ("a readable choice", "terminal", "terminal"),
+    ]
+
+    for (label, value, expected) in cases {
+      let stored: [String: Any] = ["public.plain-text": value, "public.json": ["x": 1]]
+      fixture.defaults.set(stored, forKey: SavedChoiceStore.defaultsKey)
+
+      let report = await fixture.opener.open([file], from: nil)
+
+      XCTAssertEqual(report.opened.count, 1, label)
+      XCTAssertEqual(fixture.box.made.last?.title, expected, label)
+      XCTAssertEqual(
+        fixture.defaults.dictionary(forKey: SavedChoiceStore.defaultsKey) as NSDictionary?,
+        stored as NSDictionary, label)
+    }
+  }
+
+  /// The alert the Open With chooser would show for the file, built from the model the opener
+  /// hands its presenter.
+  private func openWithAlert(_ fixture: RoutingFixture, for file: URL) async throws -> NSAlert {
+    var alert: NSAlert?
+
+    await fixture.opener.openWithChoice(file, from: nil) { model, _ in
+      alert = OpenWithChooser(model: model).makeAlert()
+      return .cancelled
+    }
+
+    return try XCTUnwrap(alert)
+  }
+
+  /// Catches a chooser that says nothing when the stored choice names an applet that no longer
+  /// declares the type, or that says so when the applet still does. Only the router's candidates
+  /// tell the two apart.
+  func testOpenWithSaysAChoiceForAnAppletThatNoLongerDeclaresTheTypeIsNotUsed() async throws {
+    let line = "This version of uniterm does not use it."
+
+    let lapsed = try makeFixture()
+    lapsed.defaults.set(["public.plain-text": "terminal"], forKey: SavedChoiceStore.defaultsKey)
+    let stale = try await openWithAlert(lapsed, for: try lapsed.textFile("a.txt"))
+
+    XCTAssertTrue(stale.informativeText.contains(line), stale.informativeText)
+    XCTAssertEqual(stale.buttons.map(\.title).last, "Clear Saved Choice")
+
+    let declaring = try RoutingFixture(terminalAlsoOpensText: true)
+    addTeardownBlock { @MainActor in declaring.cleanUp() }
+    declaring.defaults.set(["public.plain-text": "terminal"], forKey: SavedChoiceStore.defaultsKey)
+    let used = try await openWithAlert(declaring, for: try declaring.textFile("a.txt"))
+
+    XCTAssertFalse(used.informativeText.contains(line), used.informativeText)
+    XCTAssertEqual(used.buttons.map(\.title).last, "Clear Saved Choice")
+  }
+
+  /// Catches an Open With that refuses the file, or reports a save as done, when the whole stored
+  /// value cannot be read. When the value is unreadable from the start the chooser already says
+  /// so, and nothing is posted. When it becomes unreadable while the chooser is up, one notice
+  /// says the choice was not saved. Either way the file opens and the value stays as stored.
+  func testOpenWithOpensTheFileAndNeverReportsASaveThatWroteNothing() async throws {
+    let key = SavedChoiceStore.defaultsKey
+
+    for late in [false, true] {
+      let fixture = try makeFixture()
+      let anchor = try fixture.anchoredWindow()
+      let file = try fixture.textFile("a.txt")
+      fixture.defaults.set(late ? ["public.json": "data"] : ["garbage"], forKey: key)
+
+      let before = anchor.controller.statusCenter.history.count
+      var saved: String?
+
+      let report = await fixture.opener.openWithChoice(file, from: anchor) { model, _ in
+        // The user ticks the checkbox whenever the chooser enables it.
+        model.alwaysUse = model.canSaveChoice
+
+        if late {
+          fixture.defaults.set(["garbage"], forKey: key)
+        }
+
+        let outcome = model.confirm()
+        saved = model.savedAppletTypeID
+        return outcome
+      }
+
+      XCTAssertEqual(report.opened.count, 1, "late: \(late)")
+      XCTAssertTrue(report.failures.isEmpty, "late: \(late)")
+      XCTAssertNil(saved, "late: \(late)")
+      XCTAssertEqual(fixture.defaults.array(forKey: key) as? [String], ["garbage"], "late: \(late)")
+
+      let posted = anchor.controller.statusCenter.history.dropFirst(before).map(\.text)
+      XCTAssertEqual(
+        posted,
+        late
+          ? [
+            "Your choice for public.plain-text files was not saved. This version of uniterm "
+              + "cannot read what is stored for saved Open With choices."
+          ] : [],
+        "late: \(late)")
+    }
+  }
+
   /// Catches a window opened by the routed path that borrows the active window's directory.
   func testWindowSetOpensARoutedWindowWithoutADirectory() throws {
     let fixture = try makeFixture()

@@ -176,7 +176,7 @@ extension MainWindowController {
 
     handOverTabs(ofMembers: group.members.sorted(), to: owner)
 
-    groupRecords[group.id] = recordSelector(for: owner, source: group.source)
+    groupRecords.set(recordSelector(for: owner, source: group.source), for: group.id)
     restoredGroups.remove(group.id)
     adoptionRequests.withdraw { $0.window == scriptWindowID && $0.group == group.id }
     adoptionNotes = adoptionNotes.mapValues { $0.filter { $0.group != group.id } }

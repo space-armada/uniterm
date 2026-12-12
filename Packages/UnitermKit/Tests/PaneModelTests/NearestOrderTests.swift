@@ -22,7 +22,7 @@ final class NearestOrderTests: XCTestCase {
   }
 
   private func tree(_ root: Node, mark: UInt64 = 20) throws -> PaneTree {
-    try PaneTree(restoring: root, highWaterMark: mark, metrics: flat)
+    PaneTree(restoring: root, highWaterMark: mark, metrics: flat)
   }
 
   private func row(_ weights: [Double]) throws -> PaneTree {

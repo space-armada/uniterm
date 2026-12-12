@@ -1,8 +1,8 @@
 # UTERM-073: Open With Shows the Choices It Cannot Read
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -167,7 +167,7 @@ None.
 
 ### M1: The chooser shows a choice it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A value of any kind stored for the file's exact type, an empty string included, makes the chooser offer Clear Saved
   Choice
@@ -186,9 +186,22 @@ None.
 - Package tests prove the line's presence and absence through the chooser's alert: a value that is not a string, an
   empty string, a missing applet, an applet that no longer declares the type, a choice in use, and none stored
 
+**As built:**
+
+- The line sits in the alert's informative text, below the prompt, so the alert wraps it to its own width. Its wording
+  and placement are in the Decision Log
+- An applet that no longer declares the type looks the same to the chooser as a missing one. That case is proven
+  through the opener's Open With path, where the router supplies the candidates
+- A whole value that is not a dictionary shows no Clear and no per-type line, as M2 expects
+- The UI test seeds the unreadable value through a new debug-only launch seed that takes a property list. The existing
+  seed holds strings only. See the Decision Log
+- Four checks already held before this milestone, and their tests pin them: routing ignores unreadable values, a save
+  or a clear keeps every other entry, a dynamic type's open leaves the stored value, and an extension-only match
+  ignores saved choices
+
 ### M2: A save never replaces a whole value it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - With a value under the key that is not a dictionary, confirming the chooser with "Always use this" on leaves the
   value exactly as stored
@@ -200,6 +213,25 @@ None.
   saved while it is there. It names no other build
 - The line's final wording settles whether it names removing the key outside uniterm as the way out
 - The store's doc comment states the writers' rule: the key holds a dictionary, and a new shape takes a new key
+
+**As built:**
+
+- The store checks the whole value when it saves, not when the chooser opens. A value written by another process
+  while the chooser is up is left alone too. The chooser's outcome says whether the save was not asked for, saved, or
+  wrote nothing, and the saved pick is recorded only when the save wrote
+- The whole-value line reads "This version of uniterm cannot read what is stored for saved Open With choices. It is
+  kept as it is. No choice can be saved while it is there." It does not name removing the key outside uniterm as the
+  way out. See the Decision Log
+- When the value becomes unreadable after the chooser opened, the file still opens, and a status notice says the
+  choice was not saved. When it was unreadable from the start, the checkbox is off, so no notice appears. See the
+  Decision Log
+- The writers' rule is a doc comment, so no test can check it. A reviewer reads it
+- The save test covers a string, a number, a list, data, a bool, and a date, compared as serialized property lists.
+  It failed for all six on the code before this milestone. The late-change, alert, and opener tests use the new
+  outcome, so they could not compile there
+- The UI test seeds a string through the launch seed M1 added. It compiles, and it has not run in this milestone
+- The chooser model's "anything stored" flag had no caller outside tests, and is gone. Its tests assert the
+  stored-choice state instead
 
 ## Decision Log
 
@@ -238,6 +270,25 @@ None.
   applies ADR-18 P2, P3, and P5.
 - 2026-12-08: Accepted by the user.
 - 2026-12-09: Scheduled as UTERM-073 M1-M2 in queue.md.
+- 2026-12-11: M1's line reads "A choice is saved for this file type. This version of uniterm does not use it. It is
+  kept as it is until you change it. Clearing it or saving a new choice removes it for every version of uniterm." For
+  a dynamic type the last sentence is "Clearing it removes it for every version of uniterm." It says "this file type"
+  rather than the type identifier, which the checkbox already names. (run best guess)
+- 2026-12-11: M1 puts the line in the alert's informative text, after a blank line below the prompt. The accessory
+  view has a fixed frame and would clip a wrapped label. (run best guess)
+- 2026-12-11: M1's UI test seeds a non-string value through a new debug-only `UNITERM_DEFAULTS_SEED_PLIST` launch
+  variable that the app writes itself. The existing seed takes strings only, and the runner must not write the suite.
+  The shared UI test helpers are unchanged. (run best guess)
+- 2026-12-11: M2's whole-value line reads "This version of uniterm cannot read what is stored for saved Open With
+  choices. It is kept as it is. No choice can be saved while it is there." It does not name removing the key outside
+  uniterm. Naming a `defaults delete` would hand the user a destructive command for a value no uniterm build wrote.
+  The decision's Leaves undone already records that way out. (run best guess)
+- 2026-12-11: M2 tells the user about a save that wrote nothing through a warning in the window's status area: "Your
+  choice for <type> files was not saved. This version of uniterm cannot read what is stored for saved Open With
+  choices." The opener said nothing about saves before, so a late failure would otherwise go unseen. The file still
+  opens, and the notice is not counted as a failure to open. (run best guess)
+- 2026-12-11: Implemented. M1 and M2 are built and reviewed. The file open UI class did not run, and stays a check
+  left to the user.
 
 ## References
 

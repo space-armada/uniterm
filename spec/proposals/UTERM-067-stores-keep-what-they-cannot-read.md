@@ -338,7 +338,7 @@ store and a subscriptions store. Each follows ADR-18 from its first version.
 
 After M2: `files.json` is retired, and the trust store meets P1, P3, P4, and P5 for each entry. The whole-file aside copies
 of `policy.json` still stop at five, which is the open ADR-18 P2 question UTERM-071 holds for the layout file. The
-`retired` folder is written and never read back, so it is not a store.
+`retired` folder is written and never read back, so it is not a store. Superseded in part by UTERM-071; see Decision Log.
 
 M2 has no dependency on either draft.
 
@@ -593,6 +593,9 @@ The Decision Log has the amendments to UTERM-066 and the guesses above.
   not a string, so the chooser can neither show nor clear it". A save replaces a whole value that is not a dictionary,
   so P2 falls short for that case. Saving a new choice also replaces an entry the chooser does not show. UTERM-073's
   review found both.
+- 2026-12-11: Superseded in part by UTERM-071, which is implemented. Kept-aside copies of `policy.json` and of the
+  layout file are never deleted, and take the names `policy.kept-N.json` and `layout.kept-N.json`. The text here that
+  says the copies stop at five records what this proposal shipped.
 
 ## References
 

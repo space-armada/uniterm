@@ -1,6 +1,7 @@
 import ControllerPackage
 import ControllerTestSupport
 import Foundation
+import KeptFile
 import XCTest
 
 @testable import ControllerTrust
@@ -56,6 +57,20 @@ final class ControllerKeptEntriesTests: XCTestCase {
   }
 
   // MARK: What counts as unreadable
+
+  /// Catches a damaged policy file's message losing the name of the value at fault. Policies that
+  /// are not an array say so by name, as they did before the scanner moved to a shared target.
+  func testPoliciesThatAreNotAnArrayAreNamedInTheMessage() {
+    let bytes = Data(#"{"format": \#(ControllerPolicyFile.format), "policies": {}}"#.utf8)
+
+    XCTAssertThrowsError(try ControllerPolicyFile.read(bytes)) { error in
+      guard case .unreadable(let text)? = error as? ControllerPolicyFileError else {
+        return XCTFail("the file was not unreadable: \(error)")
+      }
+
+      XCTAssertTrue(text.hasSuffix("the policies must be an array"), text)
+    }
+  }
 
   /// Catches an entry with a part this build does not know that grants, or that costs the others.
   /// An unknown permission kind, selector kind, artifact kind, or edition each grants nothing, and
@@ -331,7 +346,7 @@ final class ControllerKeptEntriesTests: XCTestCase {
       let state = store.read()
 
       XCTAssertEqual(state.policies, [], broken)
-      XCTAssertTrue(state.notice?.contains("aside-1.json") == true, "\(broken): \(state)")
+      XCTAssertTrue(state.notice?.contains("kept-1.json") == true, "\(broken): \(state)")
       XCTAssertEqual(
         try Data(contentsOf: try XCTUnwrap(store.keptAsideFiles.first, broken)), bytes, broken)
     }
@@ -450,7 +465,8 @@ final class ControllerKeptEntriesTests: XCTestCase {
       let bytes = Self.file([left, readable, kept, right])
       let members = try PolicyFileScanner.members(of: [UInt8](bytes))
       let policies = try XCTUnwrap(members.first { $0.key.count == 10 })
-      let ranges = try PolicyFileScanner.elements(of: policies.value, in: [UInt8](bytes))
+      let ranges = try PolicyFileScanner.elements(
+        of: policies.value, in: [UInt8](bytes), named: "the policies")
 
       XCTAssertEqual(ranges.count, 4, text)
       XCTAssertEqual(

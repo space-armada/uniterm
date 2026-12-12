@@ -159,7 +159,12 @@ extension PaneInspection {
             + "\(request.facts.identity.inspectorLine), selector \(request.selector)"))
     }
 
-    if let intent = snapshot.controlIntent {
+    if let intent = snapshot.controlIntent, !intent.isReadable {
+      fields.append(
+        text(
+          "intent", "Saved control intent",
+          "kept as written, this version of uniterm cannot read it"))
+    } else if let intent = snapshot.controlIntent {
       fields.append(
         text(
           "intent", "Saved control intent",
@@ -427,7 +432,9 @@ extension PaneInspection {
 extension SavedGroupRecord {
   /// The record as one line of raw strings. The inspector escapes it when it draws.
   fileprivate var inspectorLine: String {
-    "\(artifact) \(kind) \(id.map { "\($0) " } ?? "")\(value)"
+    guard isReadable else { return "kept as written, this version of uniterm cannot read it" }
+
+    return "\(artifact) \(kind) \(id.map { "\($0) " } ?? "")\(value)"
   }
 }
 

@@ -161,7 +161,7 @@ final class PresentationTests: XCTestCase {
 
     let saved = try XCTUnwrap(controller.savedWindow())
     let file = try LayoutCodec.encode(SavedLayout(windows: [saved]))
-    let restored = try fixture.windows.open(
+    let restored = fixture.windows.open(
       restoring: RestoredWindow(saved: try LayoutCodec.decode(file).windows[0]))
 
     restored.window?.contentView?.layoutSubtreeIfNeeded()

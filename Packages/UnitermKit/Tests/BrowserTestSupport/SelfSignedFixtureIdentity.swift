@@ -7,7 +7,8 @@ import Security
 /// real. The certificate names no real host. Its subject is `uniterm-test-fixture.invalid`, and it
 /// lists `127.0.0.1` and `localhost` as alternative names. It is self-signed, so a client that
 /// validates certificates refuses it, which is the point. The tests prove that the browser fails
-/// closed, and no test installs a trust override to get past it.
+/// closed. The HSTS upgrade tests get past it. They accept the certificate in their own web view's
+/// delegate. No test installs a trust override in the keychain.
 ///
 /// The bundle is a PKCS#12 file made with `openssl req -x509 -newkey rsa:2048 -nodes -days 36500`
 /// and `openssl pkcs12 -export`. It imports to memory only, so no keychain is touched.

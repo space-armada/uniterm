@@ -75,12 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var scriptHost: ScriptHost?
   private var askingToQuit = false
 
-  /// The `UNITERM_` variables the process started with. The scrub of the inherited environment
-  /// removes them from the process, so they are read from here. Only debug builds honor them.
+  /// The `UNITERM_` variables the process started with, read once in `main`. Only debug builds
+  /// honor them.
   private let debugEnvironment: [String: String]
 
-  init(debugEnvironment: [String: String]) {
+  /// libghostty's start, made first in `main`. The terminal engine is built from it.
+  private let terminalStart: TerminalEngineStart
+
+  init(debugEnvironment: [String: String], terminalStart: TerminalEngineStart) {
     self.debugEnvironment = debugEnvironment
+    self.terminalStart = terminalStart
     let defaults = Self.makeDefaults(debugEnvironment)
     self.defaults = defaults
     self.settings = SettingsStore(defaults: defaults)
@@ -100,6 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// app writes them itself, so it is the suite's only writer. On macOS 26.7, a suite opened by
   /// path keeps answering with a value another process wrote, even after this process overwrites
   /// it, so a seed written by the runner would hide every later change.
+  ///
+  /// `UNITERM_DEFAULTS_SEED_PLIST` holds stored values a string cannot express, as an XML property
+  /// list whose top level is a dictionary. A test uses it to start from a value of another kind,
+  /// such as a saved Open With choice this build cannot read. The app writes it after the JSON seed.
   private static func makeDefaults(_ environment: [String: String]) -> UserDefaults {
     #if DEBUG
       if let path = environment["UNITERM_DEFAULTS_PATH"],
@@ -107,6 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       {
         if let seed = environment["UNITERM_DEFAULTS_SEED"] {
           for (key, value) in decodeSeed(seed) {
+            defaults.set(value, forKey: key)
+          }
+        }
+
+        if let seed = environment["UNITERM_DEFAULTS_SEED_PLIST"] {
+          for (key, value) in decodePropertyListSeed(seed) {
             defaults.set(value, forKey: key)
           }
         }
@@ -125,6 +139,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let seed = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))
       else {
         fatalError("UNITERM_DEFAULTS_SEED is not a JSON object of strings: \(json)")
+      }
+
+      return seed
+    }
+
+    /// A seed that is not a property list dictionary stops the launch. Ignoring it would start the
+    /// test from the wrong defaults.
+    private static func decodePropertyListSeed(_ xml: String) -> [String: Any] {
+      guard
+        let seed = try? PropertyListSerialization.propertyList(
+          from: Data(xml.utf8), format: nil) as? [String: Any]
+      else {
+        fatalError("UNITERM_DEFAULTS_SEED_PLIST is not a property list dictionary: \(xml)")
       }
 
       return seed
@@ -494,7 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The `ghostty` folder that the build copies into the bundle's resources. It holds the
   /// shell-integration scripts. The `terminfo` folder sits next to it.
-  private static func ghosttyResourcesDirectory() -> URL {
+  static func ghosttyResourcesDirectory() -> URL {
     let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
     return resources.appending(path: "ghostty", directoryHint: .isDirectory)
   }
@@ -517,8 +544,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let engine: GhosttyTerminalEngine
     do {
       engine = try GhosttyTerminalEngine(
+        start: terminalStart, base: terminalStart.environment,
         configStore: TerminalConfigStore(directory: try terminalConfigDirectory()),
-        resourcesDirectory: Self.ghosttyResourcesDirectory(),
         helperDirectory: Self.ghosttyHelperDirectory(), palette: appearance.palette,
         registrar: childGuard)
     } catch {
@@ -566,11 +593,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let settings = settings
 
-    // The UI tests turn off the place names, so a test's map never sends its center to Apple. The
-    // search stays, since it sends nothing until someone types.
-    let places =
-      ProcessInfo.processInfo.environment["UNITERM_PLACE_NAMES"] == "off"
-      ? PlaceServices(search: PlaceServices.apple.search) : PlaceServices.apple
+    #if DEBUG
+      let places = PlaceServices.apple(debugEnvironment: debugEnvironment)
+    #else
+      let places = PlaceServices.apple
+    #endif
 
     // Every viewer pane and File > Open ask through this panel. A debug build lets a UI test answer
     // it without showing the system's panel.
@@ -683,9 +710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let windows = WindowSet(
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
+        MainWindowController(
           appearance: appearance, settings: settings, identifier: identifier,
-          commands: commands, appletTypes: declarations, restoring: restored,
+          commands: commands, appletTypes: declarations, content: .restored(restored),
           restorers: restorers,
           places: places, directories: directories, makeApplet: makeApplet)
       },

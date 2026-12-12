@@ -10,9 +10,6 @@ public enum PaneTreeError: Error, Equatable {
 
   /// The two nodes are not neighbors under one split.
   case notAdjacent(NodeID, NodeID)
-
-  /// A saved tree cannot be restored: an ID is zero or repeats.
-  case invalidRestore(String)
 }
 
 /// Which side of its neighbor a pane sits on. `before` is left of it in a row and above it in a
@@ -76,26 +73,17 @@ public struct PaneTree: Sendable, Equatable {
   /// `root` when that is larger, so no ID that was handed out before the save is handed out again.
   /// That includes the IDs of panes that were closed and are not in `root`.
   ///
-  /// The saved tree is normalized, since a file may have been edited. Throws when an ID is zero or
-  /// repeats, because two nodes cannot share an identity.
-  public init(
-    restoring root: Node, highWaterMark: UInt64, metrics: PaneMetrics = .standard
-  ) throws {
+  /// The saved tree is normalized, since a file may have been edited. It cannot fail. A caller
+  /// passes IDs that are not zero and never repeat, as the layout reader guarantees. A node that
+  /// breaks that anyway takes a fresh ID, since two nodes cannot share an identity.
+  public init(restoring root: Node, highWaterMark: UInt64, metrics: PaneMetrics = .standard) {
+    let highest = root.allIDs.map(\.rawValue).max() ?? 0
+    var allocator = NodeIDAllocator(highWaterMark: max(highWaterMark, highest))
     var seen = Set<NodeID>()
 
-    for id in root.allIDs {
-      guard id.rawValue > 0 else { throw PaneTreeError.invalidRestore("a node has the ID 0") }
-
-      guard seen.insert(id).inserted else {
-        throw PaneTreeError.invalidRestore("the ID \(id) is used by two nodes")
-      }
-    }
-
-    let highest = seen.map(\.rawValue).max() ?? 0
-
-    self.root = root.normalizedRoot()
+    self.root = root.withUniqueIDs(seen: &seen, allocator: &allocator).normalizedRoot()
     self.metrics = metrics
-    self.allocator = NodeIDAllocator(highWaterMark: max(highWaterMark, highest))
+    self.allocator = allocator
   }
 
   public var paneIDs: [NodeID] { root.paneIDs }

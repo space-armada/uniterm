@@ -2,6 +2,7 @@ import AtomicFile
 import ControllerPackage
 import Darwin
 import Foundation
+import KeptFile
 import os
 
 /// What a read of the policy file found.
@@ -92,13 +93,17 @@ public struct ControllerTrustChange: Sendable, Equatable {
 /// for byte, so a newer build finds it again and a build that does read it sees what the other
 /// wrote. A file this version cannot tell entries in, such as one that is not JSON, grants nothing
 /// and is moved aside, numbered, before anything is written, so a later write never replaces it.
+/// No kept-aside copy is ever deleted. Each read and change renames, under the lock, the copies an
+/// older build made to the name older builds do not count, so an older build's limit on its copies
+/// never reaches them.
+///
 /// A file from a newer format, or over the format's bound, is left where it is, untouched, and
 /// this version neither trusts nor writes it.
 ///
 /// The stores of earlier builds are retired. A `policy.json` in an earlier format, and every file
 /// of an earlier store such as `files.json`, with its lock and kept-aside copies, are moved into
 /// the `retired` folder. An empty file in this format is written at once. Retiring never prunes an
-/// earlier retired copy, and never counts toward the kept-aside copies of `policy.json`. Each
+/// earlier retired copy, and never touches the kept-aside copies of `policy.json`. Each
 /// approval is given again once, and the notice says so the first time only.
 ///
 /// Calls block on the lock and the disk, so they belong off the main actor.
@@ -107,9 +112,6 @@ public struct ControllerTrustStore: Sendable {
 
   /// The permission editions this build knows. A test stands in for a build of another age.
   public let editions: ControllerPermissionEditions
-
-  /// How many kept-aside files stay. The oldest go first.
-  public static let keepAsideLimit = 5
 
   /// The earlier stores that sit beside `policy.json`, by the start of each store's file names.
   /// `files` held script-file approvals.
@@ -145,8 +147,8 @@ public struct ControllerTrustStore: Sendable {
     directory.appendingPathComponent("retired", isDirectory: true)
   }
 
-  /// The kept-aside files, oldest first.
-  public var keptAsideFiles: [URL] { asideEntries().map(\.url) }
+  /// The kept-aside files under this build's name, oldest first.
+  public var keptAsideFiles: [URL] { keptCopies.files }
 
   public func read() -> ControllerTrustState { readSequenced().state }
 
@@ -224,6 +226,9 @@ public struct ControllerTrustStore: Sendable {
   /// the reapproval notice marked as shown, so a change that drops the state leaves it for a read.
   private func load(announce: Bool) throws -> Loaded {
     let retired = try retireEarlierStores()
+
+    keptCopies.renameOlderCopies()
+
     let data: Data
 
     do {
@@ -327,41 +332,15 @@ public struct ControllerTrustStore: Sendable {
 
   // MARK: Kept-aside files
 
-  private var asidePrefix: String { "\(baseName).aside-" }
-  private static let asideSuffix = ".json"
-
-  private func asideEntries() -> [(index: Int, url: URL)] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-
-    return names.compactMap { name in
-      guard name.hasPrefix(asidePrefix), name.hasSuffix(Self.asideSuffix) else { return nil }
-
-      let digits = name.dropFirst(asidePrefix.count).dropLast(Self.asideSuffix.count)
-
-      guard let index = Int(digits) else { return nil }
-
-      return (index, directory.appendingPathComponent(name))
-    }.sorted { $0.index < $1.index }
-  }
+  private var keptCopies: KeptCopies { KeptCopies(directory: directory, base: baseName) }
 
   private func moveAside() throws -> URL {
-    let next = (asideEntries().last?.index ?? 0) + 1
-    let target = directory.appendingPathComponent("\(asidePrefix)\(next)\(Self.asideSuffix)")
-
-    guard rename(fileURL.path, target.path) == 0 else {
+    do {
+      return try keptCopies.keep(fileURL)
+    } catch {
       throw ControllerTrustStoreError.io(
-        "cannot keep \(fileURL.path) aside: \(String(cString: strerror(errno)))")
+        "cannot keep \(fileURL.path) aside: \(String(cString: strerror(error.code)))")
     }
-
-    AtomicFile.syncDirectory(directory)
-
-    let entries = asideEntries()
-
-    for entry in entries.prefix(max(0, entries.count - Self.keepAsideLimit)) {
-      try? FileManager.default.removeItem(at: entry.url)
-    }
-
-    return target
   }
 
   // MARK: Retired stores

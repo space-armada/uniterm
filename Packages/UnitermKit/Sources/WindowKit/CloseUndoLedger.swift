@@ -1,5 +1,6 @@
 import AppletKit
 import Foundation
+import LayoutKit
 import PaneModel
 
 /// How many closes a window remembers.
@@ -29,10 +30,19 @@ struct ClosedPane: Equatable {
   /// and runs nothing until the user chooses Run.
   var exec: ExecDeclaration? = nil
 
+  /// The control a save would have written for the pane when it closed, with any bytes it held
+  /// from a file.
+  var control: SavedPaneControl? = nil
+
+  /// The node bytes a stand-in pane kept. A reopen makes a stand-in from them again, never an
+  /// applet from the description.
+  var kept: KeptNode? = nil
+
   static func == (left: ClosedPane, right: ClosedPane) -> Bool {
     left.stamp == right.stamp && left.placement == right.placement
       && left.description == right.description && left.title == right.title
       && left.preparation === right.preparation && left.exec == right.exec
+      && left.control == right.control && left.kept == right.kept
   }
 }
 

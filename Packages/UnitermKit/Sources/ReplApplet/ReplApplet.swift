@@ -19,9 +19,8 @@ public struct ReplServices {
   /// scripting is not running, or when the REPL helpers already hold more than their budget.
   public var openChannel: @MainActor ([String]) -> ScriptReplOpening
 
-  /// Asks the helper to trace its SIGINT handling. Debug builds only. The app reads the flag from
-  /// its startup snapshot of the environment, because the process environment is scrubbed by the
-  /// time a pane exists.
+  /// Asks the helper to trace its SIGINT handling. Debug builds only. The app reads the flag once,
+  /// in `main`, from its startup snapshot of the environment, and hands it down here.
   public var traceSigint: Bool
 
   public init(

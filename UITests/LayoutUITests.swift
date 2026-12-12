@@ -163,7 +163,7 @@ final class LayoutUITests: UnitermUITestCase {
     XCTAssertEqual(paneGroups(in: mainWindow(in: app)).count, 1)
 
     let kept = try FileManager.default.contentsOfDirectory(atPath: layoutDirectory.path)
-      .filter { $0.hasPrefix("layout.aside-") }
+      .filter { $0.hasPrefix("layout.kept-") }
 
     XCTAssertEqual(kept.count, 1, "the unreadable file was not kept aside")
     XCTAssertEqual(
@@ -296,7 +296,7 @@ final class LayoutUITests: UnitermUITestCase {
       "the keep-aside warning never showed")
 
     let kept = try FileManager.default.contentsOfDirectory(atPath: layoutDirectory.path)
-      .filter { $0.hasPrefix("layout.aside-") }
+      .filter { $0.hasPrefix("layout.kept-") }
     XCTAssertEqual(kept.count, 1, "the layout was not kept aside")
     XCTAssertEqual(
       try String(contentsOf: layoutDirectory.appendingPathComponent(kept[0]), encoding: .utf8),
@@ -335,7 +335,7 @@ final class LayoutUITests: UnitermUITestCase {
       2, "the windows saved before the crash did not come back")
 
     let kept = try FileManager.default.contentsOfDirectory(atPath: layoutDirectory.path)
-      .filter { $0.hasPrefix("layout.aside-") }
+      .filter { $0.hasPrefix("layout.kept-") }
     XCTAssertEqual(kept, [], "a crash after launch was counted as a failed launch")
   }
 
@@ -537,7 +537,7 @@ final class LayoutUITests: UnitermUITestCase {
 
     let names = try FileManager.default.contentsOfDirectory(atPath: layoutDirectory.path)
     XCTAssertFalse(names.contains("launch.marker"), "the quit left a launch marker")
-    XCTAssertFalse(names.contains { $0.hasPrefix("layout.aside-") })
+    XCTAssertFalse(names.contains { $0.hasPrefix("layout.kept-") })
   }
 
   /// Catches a quit during the read that waits forever, saves over the file, or leaves a marker.

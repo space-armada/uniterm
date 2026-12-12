@@ -120,11 +120,16 @@ jobs:
   # for the other checks. The same tests took 1.3 to 1.5 times as long on some runners as on others.
   # On that slow runner, half 0 needs about 28.5 minutes with the checks, and half 1 about 27.5.
   # The cap leaves a slower runner and some suite growth room past that.
+  #
+  # Those 40 minutes assume a warm Ghostty cache. A change to ghostty.pin or a Ghostty patch misses
+  # it, and GhosttyKit then builds from source in every macOS job, about 9 minutes on run
+  # 48966876233. That build has a step and a limit of its own, so the job cap is the step's 15
+  # minutes plus the 40.
   package:
     needs: [changes, swiftpm]
     if: needs.changes.outputs.build_required == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +143,10 @@ jobs:
         with:
           cache-key: ${{ needs.swiftpm.outputs.cache-key }}
           cache-hit: ${{ needs.swiftpm.outputs.cache-hit }}
+
+      - name: Build GhosttyKit when the cache missed
+        timeout-minutes: 15
+        run: make ghostty
 
       # A check script once died with a bus error and left no record of which process crashed. Marking
       # the job's start lets a failed job keep only the crash reports it caused.
@@ -173,8 +182,8 @@ jobs:
     needs: [changes, swiftpm]
     if: needs.changes.outputs.build_required == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: macos-26
-    # Job timeout accounts for: setup up to 5 min, then the test step, build included, up to 38 min, then the crash report step up to 1 min, then collection up to 2 min and upload up to 5 min, for 51 min
-    timeout-minutes: 51
+    # Job timeout accounts for: setup up to 5 min, then the GhosttyKit step up to 15 min, then the test step, app build included, up to 38 min, then the crash report step up to 1 min, then collection up to 2 min and upload up to 5 min, for 66 min
+    timeout-minutes: 66
     strategy:
       fail-fast: false
       matrix:
@@ -188,6 +197,13 @@ jobs:
         with:
           cache-key: ${{ needs.swiftpm.outputs.cache-key }}
           cache-hit: ${{ needs.swiftpm.outputs.cache-hit }}
+
+      # A cold Ghostty cache builds GhosttyKit from source, about 9 minutes. Inside the test step that
+      # build ate the margin of the 38 minutes, and run 48966876233's shard 0 was cut off in its last
+      # class with no test failed. On a warm cache this step only links the artifact.
+      - name: Build GhosttyKit when the cache missed
+        timeout-minutes: 15
+        run: make ghostty
 
       # Local UI runs have crashed apps that are not uniterm as they ended, passing runs included. The
       # marker bounds the crash reports this shard leaves, and the app lists name what a crash could

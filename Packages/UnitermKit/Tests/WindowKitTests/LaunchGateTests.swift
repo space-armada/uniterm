@@ -113,9 +113,10 @@ private final class GateFixture {
       visibleFrame: { _ in NSRect(x: 0, y: 0, width: 4000, height: 3000) },
       screens: { Self.screens },
       makeRestoredController: { identifier, restored in
-        try MainWindowController(
+        MainWindowController(
           appearance: appearance, settings: settings, identifier: identifier, commands: registry,
-          restoring: restored, restorers: restore, directories: .testing(), makeApplet: make
+          content: .restored(restored), restorers: restore, directories: .testing(),
+          makeApplet: make
         ).detachFromRealScreen()
       },
       makeRoutedController: { identifier, applet in

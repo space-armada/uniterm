@@ -3,6 +3,7 @@ import AppletKit
 import FileRouting
 import Foundation
 import PaneModel
+import StatusKit
 
 /// The pane a request came from. A routed pane opens beside it.
 public struct RouteAnchor {
@@ -200,13 +201,18 @@ public final class RoutedOpener {
     }
 
     switch await present(model, anchor?.controller.window) {
-    case .open(let typeID):
+    case .open(let typeID, let save):
       var ready: [Ready] = []
       make(file, typeID: typeID, startDirectory: startDirectory, into: &ready, report: &report)
 
       let live = Self.live(anchor)
       place(ready, anchor: live, batch: false, report: &report)
       summarize(report.failures, total: 1, anchor: live)
+
+      if save == .wroteNothing {
+        post(level: .warning, text: Self.choiceNotSavedNotice(forType: type), anchor: live)
+      }
+
       return report
 
     case .clearedSavedChoice:
@@ -315,10 +321,19 @@ public final class RoutedOpener {
       text = "\(failures.count) of \(total) files were not opened. \(named)\(rest)"
     }
 
+    post(level: .warning, text: text, anchor: anchor)
+  }
+
+  /// Tells the user that a pick they asked to save was not saved.
+  static func choiceNotSavedNotice(forType type: String) -> String {
+    "Your choice for \(type) files was not saved. " + SavedChoiceStore.unreadableWholeValueSentence
+  }
+
+  private func post(level: StatusLevel, text: String, anchor: RouteAnchor?) {
     if let anchor {
-      anchor.controller.statusCenter.post(level: .warning, text: text)
+      anchor.controller.statusCenter.post(level: level, text: text)
     } else {
-      windows.post(level: .warning, text: text)
+      windows.post(level: level, text: text)
     }
   }
 }

@@ -203,9 +203,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// one, so the Pending Requests panel lists them all.
   var adoptionRequests = AdoptionRequests()
 
-  /// The controller each group last belonged to, as the selector uniterm verified for it. It is a
-  /// hint for matching and display, and it grants nothing. A group with no entry has no record.
-  var groupRecords: [NodeID: ControllerSelector] = [:]
+  /// The controller each group last belonged to, as the selector uniterm verified for it, and the
+  /// record a restored group was read with. It is a hint for matching and display, and it grants
+  /// nothing. A group with no entry has no record.
+  var groupRecords = GroupRecordTable()
 
   /// The groups that came back from a saved layout and have had no owner since. Only these are
   /// offered to a run that asks to adopt.
@@ -380,6 +381,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// The mark of each pane as of the last snapshot of the window.
   private var savedMarks: [NodeID: SavedMark] = [:]
 
+  /// The focus the layout file named inside a stand-in's kept bytes, by stand-in pane.
+  private var keptFocus: [NodeID: NodeID] = [:]
+
   /// Runs when something a saved layout holds changes: the pane tree, the focus, the window's frame,
   /// or an applet's description.
   var onLayoutChange: (() -> Void)?
@@ -433,7 +437,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// before the window exists, as a restored window takes them from a saved layout. It calls
   /// `makeApplet` for none of them and starts no shell beside them. The window set applies the
   /// layout's control modes with `configurePreparedPanes` once it has registered the window.
-  public init(
+  public convenience init(
     appearance: AppearanceController, settings: SettingsStore,
     statusCenter: StatusCenter = StatusCenter(),
     identifier: String = "main-window",
@@ -451,6 +455,56 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     directories: DirectoryResolver,
     makeApplet: @escaping AppletFactory
   ) throws {
+    let content: Content
+
+    if let restored {
+      content = .restored(restored)
+    } else if let prepared {
+      content = .prepared(prepared)
+    } else if let routed {
+      content = .routed(routed, movedPane: movedPane)
+    } else {
+      content = .first(try makeApplet(.terminalShell, directory))
+    }
+
+    self.init(
+      appearance: appearance, settings: settings, statusCenter: statusCenter,
+      identifier: identifier, undoPolicy: undoPolicy, commands: commands,
+      appletTypes: appletTypes, content: content, restorers: restorers, places: places,
+      paletteExecutor: paletteExecutor, directories: directories, makeApplet: makeApplet)
+  }
+
+  /// Where a window's first panes come from.
+  public enum Content {
+    /// A window of a saved layout. Restoring it cannot fail.
+    case restored(RestoredWindow)
+
+    /// A program's layout, prepared before the window exists.
+    case prepared(PreparedWindowPanes)
+
+    /// One routed pane, or a pane that moved out of another window with its ID.
+    case routed(any Applet, movedPane: NodeID?)
+
+    /// A fresh window's first pane.
+    case first(any Applet)
+  }
+
+  /// Makes a window from content that is already built. It cannot fail, so a window of a saved
+  /// layout always opens once the reader has accepted it.
+  public init(
+    appearance: AppearanceController, settings: SettingsStore,
+    statusCenter: StatusCenter = StatusCenter(),
+    identifier: String = "main-window",
+    undoPolicy: CloseUndoPolicy = .standard,
+    commands: CommandRegistry = CommandRegistry(),
+    appletTypes: [AppletTypeDeclaration] = [],
+    content: Content,
+    restorers: AppletRestorers = AppletRestorers([]),
+    places: PlaceServices = .none,
+    paletteExecutor: PaletteWorkExecutor = .production(),
+    directories: DirectoryResolver,
+    makeApplet: @escaping AppletFactory
+  ) {
     self.directories = directories
     self.paletteExecutor = paletteExecutor
     self.places = places
@@ -465,33 +519,24 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     placement = StatusBarPlacement(store: settings, statusCenter: statusCenter)
     palettePlacement = PalettePlacement(store: settings, statusCenter: statusCenter)
 
-    let panes = try restored.map {
-      try PaneRestoration.restore($0, restorers: restorers)
-    }
-
-    for (pane, intent) in panes?.intents ?? [:] {
-      paneControls.remember(SavedPaneControl(access: intent.access, driver: .none), for: pane)
-    }
-
-    if let panes {
-      for (group, record) in panes.records {
-        if let selector = ControllerSelector(record: record) { groupRecords[group] = selector }
-      }
-
-      restoredGroups = Set(panes.tree.groups.filter { $0.source != nil }.map(\.id))
-    }
-
     let contentSize = NSSize(width: 960, height: 640)
+    var panes: RestoredPanes?
 
-    if let panes {
-      launchRestored = Set(panes.applets.values.map { ObjectIdentifier($0) })
+    switch content {
+    case .restored(let restored):
+      let built = PaneRestoration.restore(restored, restorers: restorers)
+      panes = built
+      launchRestored = Set(built.applets.values.map { ObjectIdentifier($0) })
+      keptFocus = built.keptFocus
       paneArea = PaneAreaView(
-        restoring: panes.tree, applets: panes.applets, focus: panes.focus, size: contentSize)
-    } else if let prepared {
+        restoring: built.tree, applets: built.applets, focus: built.focus, size: contentSize)
+
+    case .prepared(let prepared):
       paneArea = PaneAreaView(
         restoring: prepared.tree, applets: prepared.applets, focus: prepared.focus,
         size: contentSize)
-    } else if let routed {
+
+    case .routed(let routed, let movedPane):
       paneArea = PaneAreaView(firstApplet: routed, size: contentSize, preservingPane: movedPane)
       if movedPane != nil {
         // A second start would spawn a second shell, or load a second page, in a pane that runs.
@@ -501,9 +546,21 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
         // pass them, so Reopen Closed still brings back the newest close first.
         lastCloseStamp = routed.closedTabStamps.max() ?? 0
       }
-    } else {
-      paneArea = PaneAreaView(
-        firstApplet: try makeApplet(.terminalShell, directory), size: contentSize)
+
+    case .first(let applet):
+      paneArea = PaneAreaView(firstApplet: applet, size: contentSize)
+    }
+
+    for (pane, intent) in panes?.intents ?? [:] {
+      paneControls.remember(intent, for: pane)
+    }
+
+    if let panes {
+      for (group, record) in panes.records {
+        groupRecords.restore(record, for: group)
+      }
+
+      restoredGroups = Set(panes.tree.groups.filter { $0.source != nil }.map(\.id))
     }
 
     contentController = MainContentViewController(
@@ -536,7 +593,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     syncPaletteTree()
     refreshControlMarks()
 
-    for (pane, intent) in panes?.intents ?? [:] {
+    for (pane, intent) in panes?.intents ?? [:] where intent.isReadable {
       if let exec = intent.exec { try? declareExecDriver(exec, for: pane, restored: true) }
     }
 
@@ -1423,6 +1480,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   ///
   /// The host also binds a connection to the pane it acted from. One that this misses is refused
   /// in the new window, though the same root runs there.
+  ///
+  /// The pane's saved control moves with it, as its exec declaration does.
   func releaseMovedPane(_ pane: NodeID, applet: any Applet, to destination: MainWindowController) {
     let sourcedHere = controllerAuthority?.controllers(actingFrom: scriptWindowID, pane: pane)
     if let sourcedHere, !sourcedHere.isEmpty { controllerAuthority?.revokeControllers(sourcedHere) }
@@ -1430,6 +1489,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     (applet as? QuestionsApplet)?.didMoveToAnotherWindow()
 
     let declaration = execAttachments[pane]?.declaration
+    let carried = savedControl(of: pane)
     let refocus: NodeID?
 
     if paneArea.paneCount == 1 {
@@ -1474,6 +1534,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
           level: .warning, text: "The pane\u{2019}s exec driver did not move with it: \(error).")
       }
     }
+
+    destination.carry(carried, to: pane)
 
     if let refocus { paneArea.focus(refocus, keyboard: !isPaletteVisible) }
   }
@@ -1618,7 +1680,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     let closed = ClosedPane(
       stamp: issueCloseStamp(), placement: removed.placement, description: description,
       title: applet.title, preparation: ClosePreparation.start(description, restorers: restorers),
-      exec: execAttachments[pane]?.declaration)
+      exec: execAttachments[pane]?.declaration, control: savedControl(of: pane),
+      kept: (applet as? StandInApplet).map { KeptNode(bytes: $0.keptBytes, kind: $0.keptKind) })
 
     started.remove(ObjectIdentifier(applet))
     exitedApplets.remove(ObjectIdentifier(applet))
@@ -1723,11 +1786,20 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   ///
   /// The step ran off the main thread when the pane closed. A reopen typed before it ends blocks
   /// here until it does.
+  ///
+  /// The pane gets back the control it closed with.
   private func reopenPane(_ closed: ClosedPane) -> Bool {
     guard paneArea.canInsert(at: closed.placement) else { return false }
 
-    let restored = PaneRestoration.applet(
-      for: closed.description, prepared: closed.preparation.wait(), restorers: restorers)
+    let restored: (applet: any Applet, isPlaceholder: Bool)
+
+    if let kept = closed.kept {
+      restored = (StandInApplet(keeping: kept.bytes, kind: kept.kind), true)
+    } else {
+      restored = PaneRestoration.applet(
+        for: closed.description, prepared: closed.preparation.wait(), restorers: restorers)
+    }
+
     let applet = restored.applet
 
     adopt(applet)
@@ -1743,6 +1815,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     ledger.remove(stamp: closed.stamp)
 
     if let exec = closed.exec { try? declareExecDriver(exec, for: id, restored: true) }
+
+    if let control = closed.control { carry(control, to: id) }
 
     startPendingApplets()
     paneArea.focus(id)
@@ -1940,7 +2014,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     return SavedWindow(
       frame: window.frame, screen: window.screen?.frame, tree: tree,
-      focusedPane: paneArea.focusedPane, highWaterMark: paneArea.tree.highWaterMark)
+      focusedPane: savedFocus(), highWaterMark: paneArea.tree.highWaterMark)
+  }
+
+  /// The focus a save writes. A stand-in's own ID is not in its bytes, so focus on one writes the
+  /// focus the file named inside it, or none. A save with no change then keeps the file's focus.
+  private func savedFocus() -> NodeID? {
+    let focused = paneArea.focusedPane
+
+    guard paneArea.applet(for: focused) is StandInApplet else { return focused }
+
+    return keptFocus[focused]
   }
 
   /// Tells each applet in the window that the app is quitting and the layout is saved next.
@@ -1954,6 +2038,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     switch node {
     case .pane(let pane):
       guard let applet = paneArea.applet(for: pane.id) else { return nil }
+
+      // A stand-in writes its node's bytes in the pane's slot, never a pane around them.
+      if let standIn = applet as? StandInApplet {
+        marks[pane.id] = SavedMark(applet: applet, revision: nil, description: applet.describe())
+        return .kept(KeptNode(bytes: standIn.keptBytes))
+      }
 
       // The revision is read before the description. A change that lands between the two reads
       // then leaves the mark behind the description, so the next report saves again.
@@ -1974,7 +2064,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
 
       return .group(
         id: group.id, source: group.source, members: Array(members),
-        record: groupRecords[group.id]?.groupRecord, node: inner)
+        record: groupRecords.saved(of: group.id), node: inner)
 
     case .split(let split):
       var children: [SavedChild] = []

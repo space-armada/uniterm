@@ -153,7 +153,9 @@ struct PaneControlTable {
   private var generations: [NodeID: UInt64] = [:]
   private var lastGeneration: UInt64 = 0
 
-  /// The control each restored pane had when its layout was saved. It is shown, never applied.
+  /// The control each restored, moved, or reopened pane had when it was saved. It is shown, never
+  /// applied. One read from a file holds the file's bytes, which a save writes back until the
+  /// pane's control changes here.
   private var intents: [NodeID: SavedPaneControl] = [:]
 
   func control(of pane: NodeID) -> PaneControl {
@@ -192,6 +194,14 @@ struct PaneControlTable {
 
   mutating func remember(_ intent: SavedPaneControl, for pane: NodeID) {
     intents[pane] = intent == .disconnected ? nil : intent
+  }
+
+  /// Drops the bytes the pane's saved control was read with, since this build changed the control.
+  /// A readable mode stays shown. An unread control has nothing else, so it goes.
+  mutating func dropHeldBytes(of pane: NodeID) {
+    guard let intent = intents[pane], intent.verbatim != nil else { return }
+
+    remember(intent.withoutBytes, for: pane)
   }
 
   /// Drops a pane that left the tree. Its ID is retired, so nothing can name it again.

@@ -1,5 +1,6 @@
 import ControllerPackage
 import Foundation
+import KeptFile
 import SourceAccess
 import TableTestSupport
 import XCTest
@@ -128,7 +129,8 @@ final class ControllerPolicyFuzzTests: XCTestCase {
       let members = try PolicyFileScanner.members(of: bytes)
       let policies = try XCTUnwrap(
         members.first { Array(bytes[$0.key]) == Array("\"policies\"".utf8) })
-      let ranges = try PolicyFileScanner.elements(of: policies.value, in: bytes)
+      let ranges = try PolicyFileScanner.elements(
+        of: policies.value, in: bytes, named: "the policies")
 
       XCTAssertEqual(
         ranges.map { String(decoding: bytes[$0], as: UTF8.self) }, entries, at)

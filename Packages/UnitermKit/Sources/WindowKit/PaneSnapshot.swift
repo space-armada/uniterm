@@ -214,7 +214,7 @@ struct PaneSnapshot: Sendable, Equatable {
       })
     {
       if fields.contains(.groupRecord) {
-        storedGroupRecord = controller.groupRecords[group.id]?.groupRecord
+        storedGroupRecord = controller.groupRecords.saved(of: group.id)
       }
 
       if fields.contains(.adoption) {

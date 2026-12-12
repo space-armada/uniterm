@@ -1,0 +1,415 @@
+diff --git i/include/ghostty.h w/include/ghostty.h
+index d4e8b8e..be6a9ee 100644
+--- i/include/ghostty.h
++++ w/include/ghostty.h
+@@ -526,8 +526,35 @@ typedef struct {
+   const char* initial_input;
+   bool wait_after_command;
+   ghostty_surface_context_e context;
++  // The environment the child starts from, in place of libghostty's copy of the process
++  // environment. It is used only when use_base_env is true, so an empty base is a valid base.
++  //
++  // libghostty still does to it all it does to its own copy. It removes its own variables and
++  // the Xcode loader variables. It sets TERM, PATH, and the shell integration's variables. It
++  // applies env_vars last.
++  //
++  // A variable with an empty name or a name holding "=" is skipped.
++  //
++  // The surface copies the base, so the pointers need only outlive ghostty_surface_new.
++  ghostty_env_var_s* base_env_vars;
++  size_t base_env_var_count;
++  bool use_base_env;
+ } ghostty_surface_config_s;
+ 
++// The options of ghostty_init_with_options. Every field may be zero.
++typedef struct {
++  // The directory of Ghostty's resources, the one that holds shell-integration. It wins over
++  // GHOSTTY_RESOURCES_DIR and over the search beside the executable. Null or empty searches as
++  // ghostty_init does.
++  const char* resources_dir;
++  // Variables libghostty never reads from the process environment: the exact names, then the
++  // name prefixes. They are left out of libghostty's copy of the environment.
++  const char* const* scrub_names;
++  size_t scrub_name_count;
++  const char* const* scrub_prefixes;
++  size_t scrub_prefix_count;
++} ghostty_init_options_s;
++
+ typedef enum {
+   GHOSTTY_CAPTURE_OK,
+   GHOSTTY_CAPTURE_EMPTY,
+@@ -1181,7 +1208,15 @@ typedef enum {
+ //-------------------------------------------------------------------
+ // Published API
+ 
++// Both start libghostty once for the process. Each copies the process environment into memory
++// libghostty owns, after it settles LANG. From then on libghostty's own code reads only that copy,
++// so a later setenv or unsetenv by anyone can leave it stale, but never unsafe. C libraries
++// libghostty links, such as its crash reporter and gettext, may still read the process
++// environment.
++//
++// ghostty_init is ghostty_init_with_options with no options.
+ GHOSTTY_API int ghostty_init(uintptr_t, char**);
++GHOSTTY_API int ghostty_init_with_options(uintptr_t, char**, const ghostty_init_options_s*);
+ GHOSTTY_API void ghostty_cli_try_action(void);
+ GHOSTTY_API ghostty_info_s ghostty_info(void);
+ GHOSTTY_API const char* ghostty_translate(const char*);
+diff --git i/src/apprt/embedded.zig w/src/apprt/embedded.zig
+index 68e366c..b469014 100644
+--- i/src/apprt/embedded.zig
++++ w/src/apprt/embedded.zig
+@@ -458,6 +458,10 @@ pub const Surface = struct {
+     /// that getTitle works without the implementer needing to save it.
+     title: ?[:0]const u8 = null,
+ 
++    /// The environment the child starts from, in place of libghostty's copy of the process
++    /// environment. Null starts it from that copy. Owned.
++    base_env: ?std.process.Environ.Map = null,
++
+     /// Surface initialization options.
+     pub const Options = extern struct {
+         /// The platform that this surface is being initialized for and
+@@ -503,6 +507,12 @@ pub const Surface = struct {
+ 
+         /// Context for the new surface
+         context: apprt.surface.NewSurfaceContext = .window,
++
++        /// The environment the child starts from, used only when use_base_env is true. See the
++        /// header.
++        base_env_vars: ?[*]EnvVar = null,
++        base_env_var_count: usize = 0,
++        use_base_env: bool = false,
+     };
+ 
+     pub fn init(self: *Surface, app: *App, opts: Options) !void {
+@@ -523,6 +533,31 @@ pub const Surface = struct {
+         try app.core_app.addSurface(self);
+         errdefer app.core_app.deleteSurface(self);
+ 
++        // The base is copied here, since the caller's pointers need only outlive this call.
++        // defaultTermioEnv starts the child from it.
++        if (opts.use_base_env) {
++            var base: std.process.Environ.Map = .init(global.alloc());
++            errdefer base.deinit();
++
++            if (opts.base_env_var_count > 0) {
++                for (opts.base_env_vars.?[0..opts.base_env_var_count]) |env_var| {
++                    const key = std.mem.sliceTo(env_var.key, 0);
++                    if (key.len == 0 or std.mem.findScalar(u8, key, '=') != null) {
++                        log.warn("skipping a base environment variable with an invalid name", .{});
++                        continue;
++                    }
++
++                    try base.put(key, std.mem.sliceTo(env_var.value, 0));
++                }
++            }
++
++            self.base_env = base;
++        }
++        errdefer if (self.base_env) |*base| {
++            base.deinit();
++            self.base_env = null;
++        };
++
+         // Shallow copy the config so that we can modify it.
+         var config = try apprt.surface.newConfig(app.core_app, &app.config, opts.context);
+         defer config.deinit();
+@@ -634,6 +669,8 @@ pub const Surface = struct {
+ 
+         // Clean up our core surface so that all the rendering and IO stop.
+         self.core_surface.deinit();
++
++        if (self.base_env) |*base| base.deinit();
+     }
+ 
+     /// Initialize the inspector instance. A surface can only have one
+@@ -1204,8 +1241,12 @@ pub const Surface = struct {
+     }
+ 
+     pub fn defaultTermioEnv(self: *const Surface) !std.process.Environ.Map {
+-        _ = self;
+-        var env = try global.environMap();
++        // A handed-over base takes the place of libghostty's copy. Everything below still
++        // applies to it.
++        var env = if (self.base_env) |*base|
++            try base.clone(global.alloc())
++        else
++            try global.environMap();
+         errdefer env.deinit();
+ 
+         if (comptime builtin.target.os.tag.isDarwin()) {
+diff --git i/src/global.zig w/src/global.zig
+index 8b0612e..1188f56 100644
+--- i/src/global.zig
++++ w/src/global.zig
+@@ -47,10 +47,101 @@ pub const InitOpts = union(enum) {
+     c: struct {
+         argc: usize,
+         argv: [*][*:0]u8,
+-        environ: std.process.Environ,
++
++        /// The resources directory. When set, it wins over GHOSTTY_RESOURCES_DIR and over the
++        /// search beside the executable.
++        resources_dir: ?[]const u8 = null,
++
++        /// Variables left out of the copy of the environment, so nothing here reads them: the
++        /// exact names, then the name prefixes. See EnvironScrub.
++        scrub_names: []const [*:0]const u8 = &.{},
++        scrub_prefixes: []const [*:0]const u8 = &.{},
+     },
+ };
+ 
++/// The variables the C API's start leaves out of its copy of the process environment.
++pub const EnvironScrub = struct {
++    names: []const []const u8 = &.{},
++    prefixes: []const []const u8 = &.{},
++
++    /// Copies the C strings, which need only outlive the start.
++    fn initOwned(
++        gpa: std.mem.Allocator,
++        names: []const [*:0]const u8,
++        prefixes: []const [*:0]const u8,
++    ) !EnvironScrub {
++        const owned_names = try dupeAll(gpa, names);
++        errdefer freeAll(gpa, owned_names);
++
++        return .{ .names = owned_names, .prefixes = try dupeAll(gpa, prefixes) };
++    }
++
++    fn deinit(self: EnvironScrub, gpa: std.mem.Allocator) void {
++        freeAll(gpa, self.names);
++        freeAll(gpa, self.prefixes);
++    }
++
++    pub fn matches(self: EnvironScrub, key: []const u8) bool {
++        for (self.names) |name| if (std.mem.eql(u8, key, name)) return true;
++        for (self.prefixes) |prefix| if (std.mem.startsWith(u8, key, prefix)) return true;
++        return false;
++    }
++
++    fn dupeAll(gpa: std.mem.Allocator, strings: []const [*:0]const u8) ![]const []const u8 {
++        const out = try gpa.alloc([]const u8, strings.len);
++        var done: usize = 0;
++        errdefer {
++            for (out[0..done]) |v| gpa.free(v);
++            gpa.free(out);
++        }
++
++        for (strings) |string| {
++            out[done] = try gpa.dupe(u8, std.mem.sliceTo(string, 0));
++            done += 1;
++        }
++
++        return out;
++    }
++
++    fn freeAll(gpa: std.mem.Allocator, strings: []const []const u8) void {
++        for (strings) |v| gpa.free(v);
++        gpa.free(strings);
++    }
++};
++
++/// Copies the process environment, less the scrubbed variables, into memory `gpa` owns. The copy
++/// is a block that `PosixBlock.deinit` frees.
++///
++/// libc's `environ` is an array that `setenv` and `unsetenv` edit in place or reallocate. A slice
++/// of it, counted once, ends in a null entry after an `unsetenv` and can dangle after a `setenv`.
++/// A copy can only go stale.
++fn copyProcessEnviron(gpa: std.mem.Allocator, scrub: EnvironScrub) !std.process.Environ {
++    if (comptime std.process.Environ.Block != std.process.Environ.PosixBlock) {
++        return .{ .block = .{ .use_global = true } };
++    }
++
++    var entries: std.ArrayList(?[*:0]const u8) = .empty;
++    errdefer {
++        for (entries.items) |entry| gpa.free(std.mem.span(entry.?));
++        entries.deinit(gpa);
++    }
++
++    var i: usize = 0;
++    while (std.c.environ[i]) |entry| : (i += 1) {
++        const text = std.mem.span(entry);
++        const key = if (std.mem.findScalar(u8, text, '=')) |eq| text[0..eq] else text;
++        if (scrub.matches(key)) continue;
++
++        const copy = try gpa.dupeSentinel(u8, text, 0);
++        entries.append(gpa, copy.ptr) catch |err| {
++            gpa.free(copy);
++            return err;
++        };
++    }
++
++    return .{ .block = .{ .slice = try entries.toOwnedSliceSentinel(gpa, null) } };
++}
++
+ /// Initialize the global state.
+ pub fn init(opts: InitOpts) !void {
+     // Initialize ourself to nothing so we don't have any extra state.
+@@ -60,9 +151,10 @@ pub fn init(opts: InitOpts) !void {
+         .io_impl = undefined,
+         .gpa = null,
+         .alloc = undefined,
++        // The C API's copy of the environment is made below, once there is an allocator.
+         .environ = switch (opts) {
+             .main, .tool => |m| m.environ,
+-            .c => |c| c.environ,
++            .c => .empty,
+         },
+         .args = switch (opts) {
+             .main, .tool => |m| m.args,
+@@ -120,6 +212,20 @@ pub fn init(opts: InitOpts) !void {
+         .environ = self.environ,
+     });
+ 
++    // The C API reads only its own copy of the environment, from here on. The scrubbed variables
++    // are never in it, so GHOSTTY_LOG and the rest below cannot be read from an inherited value.
++    switch (opts) {
++        .main, .tool => {},
++        .c => |c| {
++            self.environ_scrub = try .initOwned(self.alloc, c.scrub_names, c.scrub_prefixes);
++            const copy = try copyProcessEnviron(self.alloc, self.environ_scrub);
++            self.environ = copy;
++            self.environ_owned = true;
++            self.io_impl.environ = .{ .process_environ = copy };
++            self.io_impl.environ_initialized = copy.block.isEmpty();
++        },
++    }
++
+     // Discover and save the temporary directory path
+     self.tmp_dir_path = try allocTmpDir(self.alloc, self.environ);
+ 
+@@ -216,7 +322,13 @@ pub fn init(opts: InitOpts) !void {
+ 
+     // Find our resources directory once for the app so every launch
+     // hereafter can use this cached value.
+-    self.resources_dir = try apprt.runtime.resourcesDir(self.alloc);
++    self.resources_dir = switch (opts) {
++        .c => |c| if (c.resources_dir) |dir|
++            .{ .app_path = try self.alloc.dupe(u8, dir) }
++        else
++            try apprt.runtime.resourcesDir(self.alloc),
++        .main, .tool => try apprt.runtime.resourcesDir(self.alloc),
++    };
+     errdefer self.resources_dir.deinit(self.alloc);
+ 
+     // Setup i18n
+@@ -243,6 +355,16 @@ pub fn deinit() void {
+     // Release our I/O instance
+     self.io_impl.deinit();
+ 
++    // Release the C API's copies of the environment
++    if (self.environ_owned) {
++        if (comptime std.process.Environ.Block == std.process.Environ.PosixBlock) {
++            for (self.environ_retired.items) |block| block.deinit(self.alloc);
++            self.environ.block.deinit(self.alloc);
++        }
++        self.environ_retired.deinit(self.alloc);
++    }
++    self.environ_scrub.deinit(self.alloc);
++
+     if (self.gpa) |*value| {
+         // We want to ensure that we deinit the GPA because this is
+         // the point at which it will output if there were safety violations.
+@@ -310,6 +432,27 @@ pub fn syncEnviron() void {
+         else => {
+             assert(builtin.link_libc);
+             assert(!builtin.is_test);
++
++            // The C API keeps its own copy, so it copies again instead of slicing `environ`. The
++            // old copy is kept until deinit, since strings taken from it may still be in use,
++            // such as the temporary directory.
++            if (state.?.environ_owned) {
++                const self = &state.?;
++                self.environ_retired.ensureUnusedCapacity(self.alloc, 1) catch |err| {
++                    std.log.warn("failed to refresh the environment copy err={}", .{err});
++                    return;
++                };
++                const fresh = copyProcessEnviron(self.alloc, self.environ_scrub) catch |err| {
++                    std.log.warn("failed to refresh the environment copy err={}", .{err});
++                    return;
++                };
++                self.environ_retired.appendAssumeCapacity(self.environ.block);
++                self.environ = fresh;
++                self.io_impl.environ = .{ .process_environ = fresh };
++                self.io_impl.environ_initialized = fresh.block.isEmpty();
++                return;
++            }
++
+             const new_environ: std.process.Environ = .{ .block = .{ .slice = std.c.environ[0..env_len: {
+                 var len: usize = 0;
+                 while (std.c.environ[len]) |_| : (len += 1) {}
+@@ -381,6 +524,16 @@ pub const GlobalState = struct {
+     gpa: ?GPA,
+     alloc: std.mem.Allocator,
+     environ: std.process.Environ,
++
++    /// True when `environ` is the C API's own copy, which deinit frees.
++    environ_owned: bool = false,
++
++    /// Copies a refresh replaced. Strings taken from them may still be in use.
++    environ_retired: std.ArrayList(std.process.Environ.PosixBlock) = .empty,
++
++    /// What the C API's copy leaves out. Owned.
++    environ_scrub: EnvironScrub = .{},
++
+     args: std.process.Args,
+     tmp_dir_path: ?[]const u8,
+     action: ?cli.ghostty.Action,
+diff --git i/src/main_c.zig w/src/main_c.zig
+index 9d926c3..5c535a2 100644
+--- i/src/main_c.zig
++++ w/src/main_c.zig
+@@ -106,25 +106,42 @@ pub const String = extern struct {
+     }
+ };
+ 
++/// ghostty_init_options_s
++pub const InitOptions = extern struct {
++    resources_dir: ?[*:0]const u8 = null,
++    scrub_names: ?[*]const [*:0]const u8 = null,
++    scrub_name_count: usize = 0,
++    scrub_prefixes: ?[*]const [*:0]const u8 = null,
++    scrub_prefix_count: usize = 0,
++};
++
+ /// Initialize ghostty global state.
+ pub export fn ghostty_init(argc: usize, argv: [*][*:0]u8) c_int {
++    return ghostty_init_with_options(argc, argv, null);
++}
++
++/// Initialize ghostty global state with a resources directory and a list of variables it never
++/// reads. The strings need only outlive the call.
++pub export fn ghostty_init_with_options(
++    argc: usize,
++    argv: [*][*:0]u8,
++    opts_: ?*const InitOptions,
++) c_int {
+     assert(builtin.link_libc);
+ 
++    const opts: InitOptions = if (opts_) |v| v.* else .{};
++    const resources_dir: ?[]const u8 = if (opts.resources_dir) |v| dir: {
++        const dir = std.mem.sliceTo(v, 0);
++        break :dir if (dir.len > 0) dir else null;
++    } else null;
++
+     global.init(.{
+         .c = .{
+             .argc = argc,
+             .argv = argv,
+-            .environ = if (std.process.Environ.Block == std.process.Environ.PosixBlock)
+-                // Asserting libc means that we can fast-path all POSIX blocks
+-                .{ .block = .{ .slice = std.c.environ[0..env_len: {
+-                    var len: usize = 0;
+-                    while (std.c.environ[len]) |_| : (len += 1) {}
+-                    break :env_len len;
+-                } :null] } }
+-            else
+-                // Anything that is not using PosixBlock is a global block for
+-                // purposes of initialization.
+-                .{ .block = .{ .use_global = true } },
++            .resources_dir = resources_dir,
++            .scrub_names = if (opts.scrub_names) |v| v[0..opts.scrub_name_count] else &.{},
++            .scrub_prefixes = if (opts.scrub_prefixes) |v| v[0..opts.scrub_prefix_count] else &.{},
+         },
+     }) catch |err| {
+         std.log.err("failed to initialize ghostty error={}", .{err});

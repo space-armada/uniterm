@@ -512,9 +512,9 @@ final class ReplAppletTests: XCTestCase {
     XCTAssertNil(applet.currentDirectory)
   }
 
-  /// Catches the trace flag being read from the scrubbed process environment. The app hands it over
-  /// through its services, and a launch carries it only when they say so. It cannot show that the
-  /// app reads the right snapshot key.
+  /// Catches the applet reading the trace flag itself instead of taking it from its services. The
+  /// app reads it once, in `main`, from its startup snapshot, and a launch carries it only when the
+  /// services say so. It cannot show that the app reads the right snapshot key.
   func testALaunchPassesTheTraceFlagOnlyWhenTheServicesAskForIt() throws {
     var traced = services
     traced.traceSigint = true

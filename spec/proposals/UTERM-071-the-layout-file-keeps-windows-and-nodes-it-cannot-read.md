@@ -1,8 +1,8 @@
 # UTERM-071: The Layout File Keeps the Windows and Nodes It Cannot Read
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
-**Updated:** 2026-12-09
+**Updated:** 2026-12-11
 
 ## Dependencies
 
@@ -23,9 +23,29 @@
 
 - ADR-18 P1, no carve-out: a file at a newer schema version still moves aside whole, as ADR-06 requires. The version
   moves only for a change this build cannot keep unread, so this build cannot tell which entries it could still use.
-- ADR-18 P2, no carve-out: a split weight or a window frame that is not usable is read as the value the writer already
-  writes for it, and saved that way. A window's screen that is not usable is left out. The value holds nothing a build
-  could use, and the split or window stays usable.
+- ADR-18 P2 and P4, no carve-out: the reader repairs or leaves out a part inside an entry it otherwise reads, which is
+  P4's case. It keeps no bytes for that part, against P2. The repairs are these:
+  - A split weight that is not a positive number reads as an equal share.
+  - A window frame that is missing or not usable reads as the default frame.
+  - A window's screen that is not usable is left out.
+  - A focused pane of the wrong type is left out. So is one that names neither a pane nor an ID the reader met inside
+    a kept node. A save then writes the window's first pane.
+  - A high-water mark of the wrong type, or one below an ID the reader met, reads as the largest ID the reader met. One
+    over the maximum reads as the maximum.
+  - A group that holds no stand-in drops a member that names no readable pane under it, as before this proposal. Any
+    group keeps one copy of a member its list repeats.
+  - A repeated unknown top-level key keeps only its last value, as a JSON reader reads it.
+
+  Each value holds nothing a build could use, and the split, window, group, or file stays usable. Amended 2026-12-11;
+  see Decision Log.
+- ADR-18 Consequences, no carve-out: "A user who wants one gone removes it in a build that understands it, or erases the
+  whole store under C2." Here the user can close a stand-in pane or a stand-in window, which discards an entry this
+  build cannot read. A closed pane's bytes sit on the reopen list first. The reason is the settled decision "How a
+  stand-in behaves", and the risks "A stand-in stays until the user closes it" and "Closing a stand-in window discards
+  a window the user cannot see into" accept it.
+- ADR-18 P1, no carve-out: a node or a window kept whole for an unknown member costs the readable panes inside it.
+  That follows P4 over P1. An entry read without a member is acted on with a meaning its writer did not give it. C1
+  covers the group kept whole around a stand-in, since its member list may name a pane inside the kept bytes.
 
 ## Summary
 
@@ -272,7 +292,8 @@ Turned down:
 ### Kept-aside copies take a name older builds do not count
 
 Decision: a new kept-aside copy, in either store, takes a name that a build from before this proposal does not count.
-The copies already there are renamed to it at launch.
+The layout store renames the copies already there to it at launch. The trust store renames them on every read and
+change, under its lock. Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -326,9 +347,11 @@ None.
 - **Closing a stand-in window discards a window the user cannot see into** — likelihood: low, impact: medium. No list
   of closed windows exists, so the close has no undo. Mitigation: the stand-in says that closing it discards the kept
   window.
-- **An ID inside kept bytes is above the window's stored mark** — likelihood: low, impact: low. Only a damaged file
-  holds one. This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps
-  that part unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread.
+- **An ID inside kept bytes that the reader never met is above the window's stored mark** — likelihood: low, impact:
+  low. Only a damaged file holds one. The mark rises to every ID the reader met, inside kept nodes too, so only an ID
+  under a node the reader stopped on before it got there is left. This build could then hand out that ID, and a build
+  that reads the bytes later finds it twice and keeps that part unread. Accepted: nothing is lost, and a scan of kept
+  bytes would read what ADR-18 P4 keeps unread. Amended 2026-12-11; see Decision Log.
 - **Scrollback text is gone when a kept part is read again** — likelihood: medium, impact: low. Scrollback files older
   than 30 days are swept. A stand-in or a kept-aside copy read after that restores its terminal tabs without their
   text. Accepted: the scrollback store promises its text only from a quit to the next launch.
@@ -339,7 +362,7 @@ None.
 
 ### M1: The reader keeps what it cannot read
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A node of an unknown kind, a node with no valid ID, and a split with a bad child each cost only that node. Its
   sibling panes and every other window restore
@@ -360,11 +383,17 @@ None.
 - The group rule is checked against the IDs in the file. A stand-in's fresh ID never counts as a member the list names
 - A stand-in window is absent from what a program can list, is never the target of a pane move or a drop, and offers
   no window action but Close
-- A known member whose value this build cannot read makes its node a stand-in, apart from a weight and a frame
-- A repeated ID costs only the later node
+- A known member whose value this build cannot read makes its node a stand-in, with these exceptions. A weight or a
+  frame is repaired. A screen, a focus, or a mark is left out or repaired. A pane's `control` and a group's
+  `controller` are held unread. An `applet` description makes its pane a placeholder. Amended 2026-12-11; see Decision
+  Log
+- A repeated ID costs only the later node. When the earlier holder sits inside kept bytes, the later readable node
+  keeps the ID, and the file keeps its duplicate. Amended 2026-12-11; see Decision Log
 - A member this build does not know at the top of the file is written back as read
 - A bad weight reads as an equal share, and an unusable frame as the default frame
-- A focused pane inside kept bytes puts the focus on its stand-in, and a save with no change keeps the file's focus
+- A focused pane inside kept bytes puts the focus on its stand-in when the reader met the pane's ID before it stopped
+  reading that node. A save with no change then keeps the file's focus. Otherwise the window focuses its first pane,
+  and a save writes that pane's ID. Amended 2026-12-11; see Decision Log
 - A program's command on a stand-in pane acts as on a placeholder pane, and never on the kept bytes
 - A launch whose every window is a stand-in also opens a usable default window
 - The stand-in pane and the stand-in window say what they hold, and the window says that closing it discards it
@@ -378,9 +407,28 @@ None.
   range for every value the reader repairs or leaves out
 - A file with a node kind this build does not know, at this build's version, restores every other pane and window
 
+**As built:**
+
+- The version list is the doc comment on the shipped migration steps, and the current version points to it. The
+  pinned-members test names that list in its failure. A second test checks that the writer puts only pinned members in
+  a file, so this build's own files never read back as stand-ins.
+- The stand-in pane is an applet type of its own beside the placeholder. A program sees its type and an empty
+  description, never the kept bytes. A closed stand-in goes on the reopen list as its bytes, apart from the
+  description path, so no description in a file can become a stand-in.
+- A focus inside kept bytes finds its stand-in through the IDs the reader met, not by a scan of the bytes. A focus
+  under a node the reader stopped on before it reached the focused pane is left out. The focus bullet is narrowed to
+  match.
+- A window's mark covers every ID the reader met, kept nodes included, so a stand-in's fresh ID is never one its bytes
+  name.
+- A stand-in window opens at a default size, cascaded from the active window, and counts apart from the main windows.
+- The restore step has no failure path left. A tree built outside the reader with a zero or repeated ID restores with
+  a fresh ID in its place. A window set wired with no restore factory stops on a precondition.
+- The save queue's job path went with the copy aside, since nothing else used it.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
+
 ### M2: A control and a group record are kept as written
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A pane's control with its declaration, and a group's controller record, are written back byte for byte while this
   build has not changed that control or record
@@ -394,15 +442,60 @@ None.
   placeholder pane keeps its declaration through both
 - A saved mode carried in held bytes shows on the pane after a move as it does after the next launch
 
+**As built:**
+
+- A saved control and a group record each keep the bytes they were read from, and the writer puts those bytes back in
+  place of its own spelling. The members a control, its declaration, and a record may hold are listed in a table of
+  their own, apart from the members the version pins.
+- A control reads in full only when each of its members is known, its access mode is known, its driver is absent or
+  known, an exec driver has a declaration, and the declaration has only known members and passes its own checks.
+  Anything else is unread: it reads as disconnected with no declaration and keeps only its bytes. A record counts as
+  read only when the controller selector accepts it. Any other record, one of the right shape that the selector refuses
+  included, is held unread with its bytes, and nothing shows its strings.
+- A declaration with a member this build does not know, such as a hand-added environment value, now makes its control
+  unread. Its bytes are written back as read, and nothing in them is declared. Before, the reader dropped that member
+  and declared the rest. An interpreter path is such a member, so the reader's own check for one went.
+- The bytes go when this build changes the control: the user enables or disconnects the pane, an adoption the user
+  allows enables a member, or a program claims a window's only pane. A record's bytes go when the user gives the group
+  to a controller. Run, a driver's end, a move, and a reopen keep them.
+- A moved or reopened pane gets the control a save would have written for it. Its mode shows as a saved mode and is not
+  live, and its bytes are written back.
+- The badge of a pane whose control is unread shows, says that it holds control this build cannot read, and adds
+  "holds unread control" to its accessibility value. The Pane Inspector says such a control or record is kept as
+  written.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
+
 ### M3: Kept-aside copies stay
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - A sixth and a later kept-aside copy of the layout file delete no earlier one
 - A build from before this proposal, with its limit of five, deletes no copy this build made or renamed
 - After an older build makes old-form copies again, a later rename replaces no copy and leaves none in the old form
 - The same three checks hold for the whole-file copies of `policy.json`. Its rename runs under the store's lock, and
   the store lists copies under the new name
+
+**As built:**
+
+- A new copy is named `layout.kept-N.json` or `policy.kept-N.json`. The limit of five and its prune are gone from both
+  stores.
+- Both stores share one helper for their copies. It moves a copy in with a rename that refuses a name already taken,
+  so no copy replaces another. The trust store's move used a rename that would replace a name taken after its listing.
+  A file system without the refusing rename gets a look under the lock, then a plain rename. No test reaches that path.
+- A copy takes the index above every copy of either name. The copies stay in the order they were made unless a rename
+  had to be retried. A copy whose rename failed and later succeeds lands above a newer copy. An older copy is renamed
+  the same way, oldest first.
+- The layout store renames older copies at the start of each launch's read, in the instance that holds the lock. The
+  trust store renames them in each read and each change, under its lock, right after it retires earlier stores. The
+  decision on the new name is amended to say so.
+- A copy that cannot be renamed stays under its older name, and the next launch or read tries it again. A rename never
+  stops a launch or a read.
+- The tests stand in for an older build with a copy of its prune rule: names of the older form, an integer index, and
+  the newest five kept. A control shows that rule deletes the older names it counts.
+- The trust store's lock test shows that the lockless listing renames nothing, and that a copy is already renamed
+  inside a change while the store holds the lock. It cannot show that a read waits for the lock before it renames,
+  since that would need a timed wait.
+- The reasons for these guesses are in the Decision Log entry of 2026-12-11.
 
 ## Decision Log
 
@@ -516,6 +609,68 @@ None.
   review chose. "A saved control travels with its pane" and "A member at the top of the file is written back" hold the
   two points the user chose inside "A part this build does not hold". No rule changed. (autonomous)
 - 2026-12-09: Scheduled as UTERM-071 M1-M3 in queue.md.
+- 2026-12-11: M1 built on these guesses, where the design left the mechanism open. The version list lives on
+  `LayoutMigrations.standard`, since no docs page covers layout versioning. The stand-in pane is its own applet type,
+  since it holds node bytes, not a description. A focus inside kept bytes is placed by the IDs the reader met before it
+  stopped, since the Risks section turns down a scan of kept bytes. A stand-in window opens at a default size, since
+  reading its frame would read what it keeps unread. A tree with a zero or repeated ID that reaches the restore step
+  from outside the reader takes a fresh ID, so the step has no failure path. (run best guess)
+- 2026-12-11: Narrowed M1's focus check to a focused pane whose ID the reader met before it stopped reading the node
+  that holds it. It said before: "A focused pane inside kept bytes puts the focus on its stand-in, and a save with no
+  change keeps the file's focus". A node can fail before its children are read, such as a split with a bad axis or a
+  node of an unknown kind. Finding a focus under it would need a scan of the kept bytes, which the Risks section turns
+  down. The focus is then left out, and the window focuses its first pane. (run best guess)
+- 2026-12-11: Scoped M1's focus check again. The 2026-12-11 text said: "A focused pane inside kept bytes puts the focus
+  on its stand-in when the reader met the pane's ID before it stopped reading that node, and a save with no change
+  keeps the file's focus". A save keeps the file's focus only when the reader met that ID. Otherwise the window
+  focuses its first pane, and a save writes that pane's ID. (run best guess)
+- 2026-12-11: The IDs inside a kept node do not count as taken for the rest of the tree. The reader rolls them back,
+  so a stand-in is opaque. This narrows M1's repeated-ID check. It said before: "A repeated ID costs only the later
+  node". When the earlier holder sits inside kept bytes, the later readable node keeps its ID, and the file keeps the
+  duplicate. Counting the kept IDs would make a readable node pay for bytes this build does not read. (run best guess)
+- 2026-12-11: A window's mark now rises to every ID the reader met, inside kept nodes too, so a stand-in never takes an
+  ID its own bytes name. Review found a stand-in that took one when the stored mark was missing or of the wrong type,
+  against ADR-02 P3. The risk on IDs inside kept bytes now covers only IDs the reader never met. It said before: "An ID
+  inside kept bytes is above the window's stored mark — likelihood: low, impact: low. Only a damaged file holds one.
+  This build could then hand out that ID, and a build that reads the bytes later finds it twice and keeps that part
+  unread. Accepted: nothing is lost, and a scan of kept bytes would read what ADR-18 P4 keeps unread." (run best guess)
+- 2026-12-11: M2 built on these guesses, where the design left the mechanism open. Starting a driver with Run and its
+  end keep a held control's bytes, since neither is in the save. An adoption the user allows keeps a held record, since
+  the record already names the controller that adopts. A driver set to exec with no declaration, or a declaration this
+  build cannot read, makes the control unread, since this build cannot declare what it holds. A record the controller
+  selector refuses is held unread, whatever its shape, so nothing shows its strings as a controller. A move and a
+  reopen carry the control a save would write, so a mode the user enabled shows as a saved mode in the new place. (run
+  best guess)
+- 2026-12-11: M3 built on these guesses, where the design left the mechanism open. The new name is `kept-` in place of
+  `aside-`, since it reads as what the copy is. A copy is numbered above every index of either name, so a renamed copy
+  sorts after the copies this build already kept. The layout store renames at the start of the launch read, under the
+  layout lock, since only the lock's holder may touch the folder. The trust store renames in every locked load, not at
+  launch alone, since it has no launch step and an older build can run beside it. A failed rename leaves the copy and
+  retries later, since a rename is no reason to stop a launch. The two stores share one helper in the atomic-file
+  module, since both already depend on it. (run best guess)
+- 2026-12-11: Amended "Kept-aside copies take a name older builds do not count" to say where each store renames. It
+  said before: "The copies already there are renamed to it at launch." The trust store has no launch step, and an
+  older build can make a copy while this one runs, so it renames on every read and change under its lock. (run best
+  guess)
+- 2026-12-11: Amended the ADR-18 deviation on repaired values to name P4 as well as P2, and to list every repair the
+  reader makes. Repairing a part inside an entry the build otherwise reads is P4's case. The entry said before: "ADR-18
+  P2, no carve-out: a split weight or a window frame that is not usable is read as the value the writer already writes
+  for it, and saved that way. A window's screen that is not usable is left out. The value holds nothing a build could
+  use, and the split or window stays usable." (run best guess)
+- 2026-12-11: Added an ADR-18 deviation for its Consequences, which say a user removes an unreadable entry in a build
+  that understands it or erases the whole store. Here the user can close a stand-in, which discards it. The reason is
+  "How a stand-in behaves" and the two risks that accept it. ADR Deviations also says now that a node or window kept
+  whole costs the readable panes inside it, by P4 over P1, and that C1 covers the group case. The section held neither
+  before. (run best guess)
+- 2026-12-11: Amended M1's check on known members whose value this build cannot read, to match what M2 built. A pane's
+  control and a group's record are held unread, a description makes its pane a placeholder, and a screen, focus, or
+  mark is left out or repaired. It said before: "A known member whose value this build cannot read makes its node a
+  stand-in, apart from a weight and a frame". (run best guess)
+- 2026-12-11: Corrected M3's As built line on the order of copies. A rename that fails and succeeds later lands above
+  a newer copy. It said before: "A copy takes the index above every copy of either name, so the copies stay in the
+  order they were made." (run best guess)
+- 2026-12-11: Implemented. M1 to M3 are built and reviewed. The UI classes for the row did not run, and stay a check
+  left to the user.
 
 ## References
 

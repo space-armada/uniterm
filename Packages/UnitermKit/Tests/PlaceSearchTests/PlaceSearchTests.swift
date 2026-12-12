@@ -236,3 +236,19 @@ final class PlaceSearchViewTests: XCTestCase {
     XCTAssertTrue(searcher.cancelled)
   }
 }
+
+final class PlaceServicesDebugTests: XCTestCase {
+  /// Catches a debug environment whose `UNITERM_PLACE_NAMES=off` still asks for place names, as
+  /// the UI tests set it so no test map sends its center to Apple. The search stays either way.
+  func testPlaceNamesOffDropsOnlyTheNames() {
+    let off = PlaceServices.apple(debugEnvironment: ["UNITERM_PLACE_NAMES": "off"])
+    XCTAssertNil(off.names)
+    XCTAssertNotNil(off.search)
+
+    for environment in [[:], ["UNITERM_PLACE_NAMES": "on"]] {
+      let on = PlaceServices.apple(debugEnvironment: environment)
+      XCTAssertNotNil(on.names, "\(environment)")
+      XCTAssertNotNil(on.search, "\(environment)")
+    }
+  }
+}

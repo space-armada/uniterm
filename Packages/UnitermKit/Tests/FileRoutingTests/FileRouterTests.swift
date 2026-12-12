@@ -125,6 +125,22 @@ final class FileRouterTests: XCTestCase {
     XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "other")
   }
 
+  /// Catches a saved choice that decides a file matched only through its extension. Neither the
+  /// file's own type nor the extension's type may consult a saved choice, so the rank decides.
+  /// Both are saved for the rank's loser, so either lookup would move the file.
+  func testASavedChoiceNeverDecidesAFileMatchedOnlyThroughItsExtension() throws {
+    let viewer = applet("viewer", [("net.daringfireball.markdown", .owner)])
+    let other = applet("other", [("net.daringfireball.markdown", .alternate)])
+    let types = FixtureTypes(
+      parents: Self.markdownParents, byExtension: ["md": "com.unknown.md"],
+      registered: ["md": ["net.daringfireball.markdown"]])
+    let router = FileRouter(
+      declarations: [viewer, other], types: types,
+      savedChoices: ["com.unknown.md": "other", "net.daringfireball.markdown": "other"])
+
+    XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "viewer")
+  }
+
   /// Catches a router that sends unsupported-looking files through the viewer's own import. The
   /// Markdown-typed file still routes with no extension types registered at all.
   func testAMarkdownTypedFileRoutesWithoutExtensionTypes() throws {

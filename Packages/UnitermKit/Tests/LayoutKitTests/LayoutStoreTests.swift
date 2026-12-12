@@ -217,12 +217,11 @@ final class LayoutStoreTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: store.keptAsideFiles[0], encoding: .utf8), text)
   }
 
-  /// Catches a keep-aside that overwrites an earlier one, or one that never prunes. Seven files
-  /// are set aside with a limit of five. The newest five stay, each with its own bytes.
-  func testRepeatedKeepAsidesNeverOverwriteAndAreBounded() throws {
+  /// Catches a keep-aside that overwrites an earlier one, or a sixth or later one that deletes the
+  /// oldest. Seven files are set aside, and all seven stay in order, each with its own bytes.
+  func testEveryKeptAsideCopyStaysAndNoneReplacesAnother() throws {
     let directory = try makeScratch(self)
-    let store = makeStore(
-      directory, policy: LayoutStorePolicy(crashedLaunchBound: 3, keepAsideLimit: 5))
+    let store = makeStore(directory)
     XCTAssertTrue(try store.acquire())
 
     for number in 1...7 {
@@ -233,7 +232,151 @@ final class LayoutStoreTests: XCTestCase {
 
     let kept = try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) }
 
-    XCTAssertEqual(kept, ["bad 3", "bad 4", "bad 5", "bad 6", "bad 7"])
+    XCTAssertEqual(kept, (1...7).map { "bad \($0)" })
+    XCTAssertEqual(
+      store.keptAsideFiles.map(\.lastPathComponent), (1...7).map { "layout.kept-\($0).json" })
+  }
+
+  // MARK: Builds from before copies were kept
+
+  /// What a build from before kept copies did after each move aside: it kept the newest five names
+  /// of the form `layout.aside-N.json`, by an integer N, and deleted the rest. Returns the names it
+  /// deleted.
+  private func pruneAsAnOlderBuild(in directory: URL) -> [String] {
+    let prefix = "layout.aside-"
+    let suffix = ".json"
+
+    let entries = names(in: directory).compactMap { name -> (Int, String)? in
+      guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return nil }
+
+      guard let index = Int(name.dropFirst(prefix.count).dropLast(suffix.count)) else {
+        return nil
+      }
+
+      return (index, name)
+    }.sorted { $0.0 < $1.0 }
+
+    let deleted = entries.prefix(max(0, entries.count - 5)).map(\.1)
+
+    for name in deleted {
+      try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
+    return deleted
+  }
+
+  private func plantCopy(_ name: String, _ text: String, in directory: URL) throws {
+    try Data(text.utf8).write(to: directory.appendingPathComponent(name))
+  }
+
+  /// The texts of every file in the folder whose name holds `aside` or `kept`.
+  private func copyTexts(in directory: URL) throws -> [String] {
+    try names(in: directory).filter { $0.contains(".aside-") || $0.contains(".kept-") }.map {
+      try String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8)
+    }.sorted()
+  }
+
+  /// Catches an older build's limit of five that reaches a copy this build made or renamed. Seven
+  /// copies this build made, and six it renamed from the older form, all survive that build's
+  /// prune. A control shows the prune does delete the older form it counts.
+  func testAnOlderBuildsLimitDeletesNoCopyThisBuildMadeOrRenamed() throws {
+    let control = try makeScratch(self)
+
+    for index in 1...7 {
+      try plantCopy("layout.aside-\(index).json", "old \(index)", in: control)
+    }
+
+    XCTAssertEqual(
+      pruneAsAnOlderBuild(in: control), ["layout.aside-1.json", "layout.aside-2.json"],
+      "the stand-in for an older build prunes the names it counts")
+
+    let directory = try makeScratch(self)
+
+    for index in 1...6 {
+      try plantCopy("layout.aside-\(index).json", "old \(index)", in: directory)
+    }
+
+    let store = makeStore(directory)
+    XCTAssertTrue(try store.acquire())
+
+    for number in 1...7 {
+      try plant("bad \(number)", in: directory)
+      _ = try store.beginLaunch()
+      store.finishLaunch()
+    }
+
+    let before = try copyTexts(in: directory)
+
+    XCTAssertEqual(before.count, 13)
+    XCTAssertEqual(pruneAsAnOlderBuild(in: directory), [])
+    XCTAssertEqual(try copyTexts(in: directory), before)
+  }
+
+  /// Catches a rename that replaces a copy, or leaves one in the older form. This build has kept
+  /// three copies, and an older build has made two more under the older name since. The next
+  /// launch renames them after the kept ones, and every text is there exactly once.
+  func testCopiesAnOlderBuildMadeAgainAreRenamedWithoutReplacingAny() throws {
+    let directory = try makeScratch(self)
+
+    for index in 1...3 {
+      try plantCopy("layout.kept-\(index).json", "kept \(index)", in: directory)
+    }
+
+    try plantCopy("layout.aside-1.json", "older 1", in: directory)
+    try plantCopy("layout.aside-2.json", "older 2", in: directory)
+
+    let store = makeStore(directory)
+    XCTAssertTrue(try store.acquire())
+    _ = try store.beginLaunch()
+
+    XCTAssertFalse(names(in: directory).contains { $0.hasPrefix("layout.aside-") })
+    XCTAssertEqual(
+      try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) },
+      ["kept 1", "kept 2", "kept 3", "older 1", "older 2"])
+    XCTAssertEqual(
+      store.keptAsideFiles.map(\.lastPathComponent), (1...5).map { "layout.kept-\($0).json" })
+  }
+
+  /// Catches a rename numbered from the new form alone, which would put an older copy before a
+  /// newer one, and a new copy that takes a name an older copy still holds. Older copies are
+  /// numbered above every index of either form.
+  func testRenamedAndNewCopiesAreNumberedAboveEveryOlderIndex() throws {
+    let directory = try makeScratch(self)
+
+    try plantCopy("layout.kept-2.json", "kept 2", in: directory)
+    try plantCopy("layout.aside-4.json", "older 4", in: directory)
+    try plantCopy("layout.aside-9.json", "older 9", in: directory)
+    try plant("bad", in: directory)
+
+    let store = makeStore(directory)
+    XCTAssertTrue(try store.acquire())
+    _ = try store.beginLaunch()
+
+    XCTAssertEqual(
+      store.keptAsideFiles.map(\.lastPathComponent),
+      ["layout.kept-2.json", "layout.kept-10.json", "layout.kept-11.json", "layout.kept-12.json"])
+    XCTAssertEqual(
+      try store.keptAsideFiles.map { try String(contentsOf: $0, encoding: .utf8) },
+      ["kept 2", "older 4", "older 9", "bad"])
+  }
+
+  /// Catches an instance without the lock that renames copies the owner may be using. Only the
+  /// instance that holds the lock renames.
+  func testOnlyTheLockHolderRenamesOlderCopies() throws {
+    let directory = try makeScratch(self)
+    let owner = makeStore(directory)
+    XCTAssertTrue(try owner.acquire())
+
+    try plantCopy("layout.aside-1.json", "older 1", in: directory)
+
+    let other = makeStore(directory)
+    XCTAssertFalse(try other.acquire())
+    XCTAssertThrowsError(try other.beginLaunch())
+    XCTAssertTrue(names(in: directory).contains("layout.aside-1.json"))
+
+    _ = try owner.beginLaunch()
+
+    XCTAssertEqual(owner.keptAsideFiles.map(\.lastPathComponent), ["layout.kept-2.json"])
   }
 
   // MARK: Crash loop
@@ -308,7 +451,7 @@ final class LayoutStoreTests: XCTestCase {
 
   func testTheCrashBoundComesFromThePolicy() throws {
     let directory = try makeScratch(self)
-    let policy = LayoutStorePolicy(crashedLaunchBound: 1, keepAsideLimit: 5)
+    let policy = LayoutStorePolicy(crashedLaunchBound: 1)
 
     let seed = makeStore(directory, policy: policy)
     XCTAssertTrue(try seed.acquire())
@@ -320,21 +463,6 @@ final class LayoutStoreTests: XCTestCase {
     XCTAssertTrue(try second.acquire())
 
     guard case .fresh = try second.beginLaunch() else { return XCTFail("one crash is the bound") }
-  }
-
-  func testACopyKeptAsideLeavesTheLayoutInPlace() throws {
-    let directory = try makeScratch(self)
-    let store = makeStore(directory)
-    XCTAssertTrue(try store.acquire())
-    _ = try store.beginLaunch()
-    try store.save(sample)
-
-    let kept = try store.keepCopyAside()
-
-    XCTAssertNotNil(kept)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: store.layoutURL.path))
-    XCTAssertEqual(try Data(contentsOf: kept!), try Data(contentsOf: store.layoutURL))
-    XCTAssertEqual(try permissions(of: kept!), 0o600)
   }
 
   // MARK: The two halves of a launch
