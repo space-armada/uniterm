@@ -93,7 +93,8 @@ private final class PendingFirstApplet {
 }
 
 /// One window over an isolated defaults suite, a manual clock, and fake applets. The first applet
-/// is the first pane's.
+/// is the first pane's. `makeChoice` makes the applet for each choice it answers, such as a real
+/// viewer, and every other choice gets a fake.
 @MainActor
 final class WindowFixture {
   let testDefaults = TestDefaults(prefix: "uniterm-window-test")
@@ -114,7 +115,9 @@ final class WindowFixture {
     commands: CommandRegistry = .testing(),
     appletTypes: [AppletTypeDeclaration] = [WindowFixture.fakeType],
     firstApplet: (@MainActor () -> any Applet)? = nil,
-    paletteExecutor: PaletteWorkExecutor = InlinePaletteExecutor.make()
+    paletteExecutor: PaletteWorkExecutor = InlinePaletteExecutor.make(),
+    makeChoice: (@MainActor (AppletChoice) -> (any Applet)?)? = nil,
+    restorers: AppletRestorers = AppletRestorers([])
   ) throws {
     let defaults = testDefaults.defaults
     if let storedPosition {
@@ -140,10 +143,12 @@ final class WindowFixture {
 
     controller = try MainWindowController(
       appearance: AppearanceController(store: store), settings: store, statusCenter: center,
-      commands: commands, appletTypes: appletTypes, paletteExecutor: paletteExecutor,
-      directories: .testing()
-    ) { _, _ in
+      commands: commands, appletTypes: appletTypes, restorers: restorers,
+      paletteExecutor: paletteExecutor, directories: .testing()
+    ) { choice, _ in
       if let applet = pendingFirst.take() { return applet }
+
+      if let applet = makeChoice?(choice) { return applet }
 
       let applet = FakeApplet()
       log.made.append(applet)

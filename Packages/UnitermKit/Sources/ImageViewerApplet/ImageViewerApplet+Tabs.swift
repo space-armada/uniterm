@@ -319,3 +319,7 @@ extension ImageViewerApplet {
     [selected.inspectionSection()]
   }
 }
+
+extension ImageViewerApplet: FirstFileAsking {
+  public var awaitsFirstFile: Bool { placeholder != nil }
+}

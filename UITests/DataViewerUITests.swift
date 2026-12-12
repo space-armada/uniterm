@@ -242,6 +242,14 @@ final class DataViewerUITests: UnitermUITestCase {
     XCTAssertTrue(waitUntilGone(launcher(in: window)))
     XCTAssertTrue(viewer(in: window).appears(timeout: 10), "no data viewer pane")
 
+    // A viewer the user picks for a new pane asks for its file at once, and Escape cancels the
+    // system's panel and leaves the empty pane with its Open button. Each query while the panel
+    // shows takes seconds, so the waits allow 20 s.
+    let panel = window.sheets.firstMatch
+    XCTAssertTrue(panel.appears(timeout: 20), "the new pane showed no open panel")
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(waitUntilGone(panel, timeout: 20), "Escape left the open panel up")
+
     let open = window.buttons["data-viewer-open"]
     XCTAssertTrue(open.appears(timeout: 5), "an empty viewer has no Open button")
     open.click()
@@ -649,6 +657,11 @@ final class DataViewerUITests: UnitermUITestCase {
 
     app.typeKey("3", modifierFlags: .command)
     app.typeKey(.return, modifierFlags: [])
+
+    // A viewer the user picks for a new pane asks for its file at once, and a cancel leaves the
+    // empty pane with its Open button.
+    XCTAssertNotNil(answerOpenPanel(choosing: []), "the new pane showed no open panel")
+
     XCTAssertTrue(window.buttons["data-viewer-open"].appears(timeout: 10))
 
     let bar = app.menuBars

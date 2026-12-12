@@ -293,3 +293,7 @@ extension DataViewerApplet {
       of: beginAsideLoad(in: tab, of: file, startDirectory: own), for: file)
   }
 }
+
+extension DataViewerApplet: FirstFileAsking {
+  public var awaitsFirstFile: Bool { placeholder != nil }
+}

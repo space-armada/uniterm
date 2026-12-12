@@ -215,6 +215,10 @@ final class TextViewerUITests: UnitermUITestCase {
     XCTAssertTrue(waitUntilGone(launcher(in: window)))
     XCTAssertTrue(viewer(in: window).appears(timeout: 10), "no text viewer pane")
 
+    // A viewer the user picks for a new pane asks for its file at once, and a cancel leaves the
+    // empty pane with its Open button.
+    XCTAssertNotNil(answerOpenPanel(choosing: []), "the new pane showed no open panel")
+
     let open = window.buttons["text-viewer-open"]
     XCTAssertTrue(open.appears(timeout: 5), "an empty viewer has no Open button")
     attachScreenshot("text viewer, empty state", of: window, in: app)
@@ -482,9 +486,7 @@ final class TextViewerUITests: UnitermUITestCase {
     app.typeKey(.return, modifierFlags: [])
     XCTAssertTrue(waitUntilGone(launcher(in: window)))
 
-    let open = window.buttons["text-viewer-open"]
-    XCTAssertTrue(open.appears(timeout: 10))
-    open.click()
+    // A viewer the user picks for a new pane asks for its file at once.
     choose(file, in: app, window: window)
     XCTAssertTrue(waitFor(segment(0, in: window), timeout: 20) { $0 == "Page 1 of 1" })
 

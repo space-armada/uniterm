@@ -175,6 +175,10 @@ final class ImageViewerUITests: UnitermUITestCase {
     XCTAssertTrue(waitUntilGone(launcher(in: window)))
     XCTAssertTrue(viewer(in: window).appears(timeout: 10), "no image viewer pane")
 
+    // A viewer the user picks for a new pane asks for its file at once, and a cancel leaves the
+    // empty pane with its Open button.
+    XCTAssertNotNil(answerOpenPanel(choosing: []), "the new pane showed no open panel")
+
     let open = window.buttons["image-viewer-open"]
     XCTAssertTrue(open.appears(timeout: 5), "an empty viewer has no Open button")
     open.click()
