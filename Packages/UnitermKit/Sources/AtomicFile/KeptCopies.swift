@@ -6,9 +6,12 @@ import Foundation
 ///
 /// Builds that pruned their copies named them `<base>.aside-N.json`, and such a build deletes all
 /// but its newest five of those. It counts only names of that older form, so a copy under the new
-/// name is safe from it. A store renames copies of the older form under its lock, before it keeps a
-/// new one. Every copy is numbered above every index of either form, so the copies stay in the
-/// order they were made.
+/// name is safe from it. A store that has copies of the older form renames them under its lock,
+/// before it keeps a new one.
+///
+/// A new copy is numbered above every index of either form, and numbering never replaces a copy.
+/// So the order of the numbers is the order the copies were made, except for an older copy whose
+/// rename failed and was retried later. It lands above the copies kept in between.
 ///
 /// The caller serializes calls, under the lock it holds on the folder.
 public struct KeptCopies: Sendable {
@@ -38,8 +41,7 @@ public struct KeptCopies: Sendable {
   }
 
   /// Renames every copy of the older form to the new form, oldest first. A copy that cannot move
-  /// stays as it is. The layout store's next launch tries it again, and so does the trust store's
-  /// next locked load.
+  /// stays as it is, and the caller's next call tries it again.
   public func renameOlderCopies() {
     let older = entries(olderPrefix)
 

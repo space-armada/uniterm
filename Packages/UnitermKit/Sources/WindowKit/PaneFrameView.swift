@@ -225,7 +225,7 @@ struct PaneControlMark: Equatable {
     }
 
     if holdsUnreadControl {
-      lines.append("Holds control this build cannot read. It is kept as it was.")
+      lines.append("Holds control this version of uniterm cannot read. It is kept as it was.")
     }
 
     return lines

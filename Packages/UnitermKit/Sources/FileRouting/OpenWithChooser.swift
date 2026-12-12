@@ -114,8 +114,8 @@ public final class OpenWithChooser: NSObject {
   /// It names no way to remove the value. No uniterm build writes one, and the way out is a
   /// destructive step outside uniterm.
   static let unreadableWholeValueLine =
-    "This version of uniterm cannot read what is stored for saved Open With choices. "
-    + "It is kept as it is. No choice can be saved while it is there."
+    SavedChoiceStore.unreadableWholeValueSentence
+    + " It is kept as it is. No choice can be saved while it is there."
 
   /// Shows the chooser over `window`, or on its own when there is none, and returns what the user
   /// did. Choosing Open asks to save the pick when the checkbox is on, and the outcome says whether

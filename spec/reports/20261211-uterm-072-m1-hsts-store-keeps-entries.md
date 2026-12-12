@@ -21,18 +21,16 @@ drives Clear Website Data. The full package suite takes about 17 minutes on this
 
 ## Awaiting the user's ruling
 
-Two pending overrides sit under decisions the user made on 2026-12-08. The user's text stands as written in both, and
-`proposals.py check` reports each until the user answers.
+One pending override sits under a decision the user made on 2026-12-08. The user's text stands as written, and
+`proposals.py check` reports it until the user answers.
 
 - **"How builds without this reader share the file".** One bullet says a build from before this proposal fails its
   whole decode on a version 2 file that holds a kept entry with a short `\u` escape, starts empty, and overwrites the
   file. The accepted risk "A build from before this proposal overwrites a version 2 file" repeats it. On macOS 26, the
   deployment target, such a build reads only the version, sees a newer file, and leaves it untouched. A test pins
   that. Recommended: correct the bullet and the risk.
-- **"What a newer version does".** It says a file at a newer version is left untouched. A newer file past the 4 MiB
-  read bound whose `version` is not its first member is set aside instead. No build can write such a file, since
-  every build writes `version` first, and a test pins that for this build. Recommended: accept the edge, or say that
-  a writer puts `version` first.
+
+A second override, under "What a newer version does", was withdrawn by the run. See "Final review" below.
 
 ## M1: the HSTS file keeps what it cannot read
 
@@ -193,3 +191,65 @@ Each is in the proposal's "Row review fixes" Decision Log entry, dated 2026-12-1
 - A clear whose write lands while reading back the new file's identity fails. The same fix covers it, and no test
   can force that failure.
 - The fallback claim that an older build's write gives a new inode rests on Apple's documentation of atomic writes.
+
+## Final review
+
+Commit: "Judge an HSTS file past the read bound from the whole file, off the main thread".
+
+The run's final review found that the row had shipped the run's own recommendation in place of a user decision. The
+user decided that a file at a newer version is left untouched. The row's code left a file past the 4 MiB bound
+untouched only when `version` was its first member, and recorded that as a pending override. Work builds on the
+user's decision until the user answers, so the code changed and the override was withdrawn.
+
+- The launch reads at most 4 MiB on the main thread, as before. A file past the bound whose first member is a newer
+  `version` is newer. Any other file past the bound is left in place, and the save queue decides it.
+- The queue reads the whole file in 64 KiB windows, from the same open file the bounded read used, under the lock. It
+  walks only the top-level members, and keeps at most 64 bytes of a key and 32 bytes of the `version` value. Memory
+  does not grow with the file.
+- A newer whole-number version, named once in a well-formed top-level object, leaves the file untouched. Everything
+  else goes aside, as within the bound: no version, 0, a negative or fractional number, 1, 2, a repeated `version`,
+  not an object, trailing bytes.
+- An all-digit `version` too long to capture reads as the largest number, the rule the normal path uses.
+- When the path holds another file than the one judged, the queue judges the new file. It moves a file aside only
+  while the path still holds the judged file.
+
+A first form of this used a memory map. Its review confirmed that another program shrinking the file in place would
+crash the app, with every terminal session, and that the map did not bound memory. ADR-07 allows a crashing path only
+where isolation is not possible. The windowed read replaced it before anything was committed.
+
+### Best guesses
+
+- The windowed scan checks the top-level structure, where strings end, and the nesting count. It does not check the
+  grammar inside a nested value, a top-level number or literal other than `version`, the escapes inside a string
+  value, or a key longer than 64 bytes. A file that names a newer version and has its only fault in one of those
+  places stays untouched past the bound, where it would go aside within it. That errs toward never moving a file
+  that names a newer version. The proposal's decision text and As built state it.
+- The trust stores now read through the same `pread` helper. The reviewer checked each case and found their
+  behavior unchanged.
+- A test-only hook, `HSTSFile.afterBoundedRead`, lets one test replace the file between the two reads. It is
+  internal and nil outside tests.
+
+### Also in this commit
+
+- UTERM-072's deviation for a newer file now reads "no carve-out", the reason UTERM-071 gives for the same case. A
+  new deviation names the cost of the read bound: a save that would pass it writes nothing, so hosts learned then are
+  lost at quit until a clear.
+- Two proposal sentences said every read is bounded in size. They now say the main-thread read is bounded in size
+  and every read is bounded in memory.
+- `KeptCopies`' doc no longer claims copies always stay in the order they were made.
+- The pane's control badge and the Pane Inspector say "this version of uniterm", as every other new string does.
+- The Open With sentence about a stored value that cannot be read has one source.
+
+### Bug filed
+
+`spec/bugs/20261211-a-failed-move-aside-past-the-read-bound-loses-a-carried-host.md`. When moving a file past the
+bound aside fails, the save carries its change with no remembered file state. The next save forgives it, and the
+earlier host is lost. Traced, not reproduced. It predates this commit, and its fix needs a design call.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`: pass.
+- `caffeinate -dimsu make test-package`, the full suite, after the last edit: pass, 7,076 tests, 1,013 s.
+- Reviewed twice before the commit: the mapped form, then the windowed form. The last three fixes follow that second
+  review's own instructions, and no reviewer read them after they were applied.
+- Not run: `BrowserUITests` and `PlaceholderPaneReviewUITests`, whose badge assertion changed with the wording.

@@ -279,8 +279,8 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     }
   }
 
-  /// Catches a read with no bound. A file one byte past the bound is kept aside like a damaged one
-  /// and never read whole.
+  /// Catches a read of entries with no bound. A version 2 file one byte past the bound puts no host
+  /// in use, and the queue keeps it aside whole, since this build reads no entries past the bound.
   func testAFilePastTheReadBoundIsKeptAside() async throws {
     var text = version2([entry("a.example")])
 
@@ -403,19 +403,15 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     await store.finishSaves()
 
     XCTAssertTrue(keptCopies.isEmpty, "a newer file was moved aside")
-    XCTAssertEqual(try contents(), text, "a newer file was written over")
+    XCTAssertTrue(try contents() == text, "a newer file was written over")
     XCTAssertTrue(store.contains(host: "c.example"))
   }
 
-  /// Catches a past-bound file left untouched when its start does not name a newer version. Its
-  /// version comes only after a list that spans the bound, and every writer puts `version` first,
-  /// so it is damaged. It goes aside, and a fresh list starts and saves. It writes a 5 MiB file,
-  /// about 0.5 s, since only a file past the bound reaches this rule.
+  /// Catches a past-bound file at version 2 left untouched once the launch stops judging files
+  /// whose version is not first. The queue's whole read finds version 2, which is not newer, so the
+  /// file goes aside, and a fresh list starts and saves. It writes one 4 MiB file.
   func testAPastBoundFileWhoseFirstMemberIsNotItsVersionGoesAside() async throws {
-    // A read past the bound may take one more chunk, so the list runs well past it.
-    let pad = String(repeating: "p", count: HSTSStore.maxBytes + (1 << 20))
-
-    try write(#"{"list":{"entries":[],"pad":"\#(pad)"},"version":2}"#)
+    try write(listFirstPastBound(tail: #","version":2"#))
 
     let store = store()
 
@@ -426,17 +422,17 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     XCTAssertEqual(try readableHosts(), ["c.example"])
   }
 
-  /// Catches a past-bound file left untouched when its start does not show a newer build's file,
-  /// or a newer one set aside. Only a complete newer `version` as the first member leaves it
-  /// untouched. A value cut off where the read stopped, a first member other than `version`, bytes
-  /// that are not an object, and any version that is not newer each send it aside. A version named
-  /// twice follows its first value.
+  /// Catches the launch judging a past-bound file its start cannot prove, or missing a newer one.
+  /// Only a complete newer `version` as the first member leaves it untouched at launch. A value cut
+  /// off where the read stopped, a first member other than `version`, bytes that are not an
+  /// object, and any version that is not newer each leave it to the queue. A version named twice
+  /// follows its first value.
   func testOnlyANewerFirstVersionLeavesAPastBoundFileUntouched() {
     func outcome(_ prefix: String) -> String {
       switch HSTSFile.pastBound(Array(prefix.utf8)) {
-      case .setAside: "aside"
+      case .undecided: "queue"
       case .newer: "untouched"
-      case .missing, .readable, .failed: "other"
+      case .missing, .readable, .setAside, .failed: "other"
       }
     }
 
@@ -450,8 +446,120 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
       #"{"version":1.5,"list":{"#, #"{"version":"3","list":{"#,
       #"{"version":2,"version":3,"list":{"#,
     ] {
-      XCTAssertEqual(outcome(prefix), "aside", prefix)
+      XCTAssertEqual(outcome(prefix), "queue", prefix)
     }
+  }
+
+  /// A file past the read bound whose list comes first, so its start shows no version. `tail`
+  /// follows the list inside the object.
+  ///
+  /// The bounded read may take one 64 KiB chunk past the bound. The file runs 128 KiB past it, so
+  /// `tail` lies beyond every byte the launch reads, and only the queue's whole read finds it.
+  private func listFirstPastBound(tail: String) -> String {
+    let head = #"{"list":{"entries":[],"pad":""#
+    let rest = #""}\#(tail)}"#
+    let size = HSTSStore.maxBytes + (128 << 10)
+    let pad = String(repeating: "p", count: size - head.utf8.count - rest.utf8.count)
+
+    return head + pad + rest
+  }
+
+  /// Catches a newer build's file past the bound moved aside because its version is not its first
+  /// member. The queue reads all of it, finds version 3, and leaves it byte for byte. A later host
+  /// writes nothing. It writes one 4 MiB file.
+  func testANewerFilePastTheBoundWhoseVersionComesLastIsLeftUntouched() async throws {
+    let text = listFirstPastBound(tail: #","version":3"#)
+
+    try write(text)
+
+    let store = store()
+
+    await store.finishSaves()
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertTrue(keptCopies.isEmpty, "a newer file was moved aside")
+    XCTAssertTrue(try contents() == text, "a newer file was written over")
+    XCTAssertTrue(store.contains(host: "c.example"), "this session lost the host it learned")
+  }
+
+  /// Catches a past-bound file with no version left untouched once the launch stops judging it. The
+  /// queue reads all of it, keeps it aside, and the next host saves a fresh version 2 file. It
+  /// writes one 4 MiB file.
+  func testAPastBoundFileWithNoVersionIsKeptAsideByTheQueue() async throws {
+    let text = listFirstPastBound(tail: "")
+
+    try write(text)
+
+    let store = store()
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(try keptCopies.map { try Data(contentsOf: $0) }, [Data(text.utf8)])
+    XCTAssertTrue(try contents().hasPrefix(#"{"version":2,"#))
+    XCTAssertEqual(try readableHosts(), ["c.example"])
+  }
+
+  /// Catches version 0 read as newer, or kept, when only the whole read finds it. It comes after a
+  /// list that spans the bound, and it goes aside like version 0 within the bound. It writes one
+  /// 4 MiB file.
+  func testAPastBoundFileAtVersion0FoundByTheWholeReadGoesAside() async throws {
+    let text = listFirstPastBound(tail: #","version":0"#)
+
+    try write(text)
+
+    let store = store()
+
+    store.record(host: "c.example", header: "max-age=100")
+    await store.finishSaves()
+
+    XCTAssertEqual(keptCopies.count, 1, "the file was not kept aside")
+    XCTAssertEqual(try readableHosts(), ["c.example"])
+  }
+
+  /// Catches the queue judging one file and acting on another. Between the bounded read of a file
+  /// past the bound and the scan of the rest, a small version 1 file takes its place, as an older
+  /// build writing without the lock could leave. The past-bound file is judged from the
+  /// descriptor that read it, and the move aside sees that the path now holds another file. The
+  /// queue reads that file again and uses its host. Nothing goes aside as "over the bound". It
+  /// writes one 4 MiB file.
+  func testAFileReplacedBeforeTheWholeReadIsReadAsItself() throws {
+    let small = version1([v1Member("old.example")])
+    let url = file
+
+    try write(listFirstPastBound(tail: #","version":2"#))
+
+    var hsts = HSTSFile(url: url, now: { [start] in start })
+
+    hsts.afterBoundedRead = { try? Data(small.utf8).write(to: url, options: .atomic) }
+
+    var pending = HSTSFile.Pending()
+    let outcome = hsts.apply(.reread, pending: &pending)
+
+    XCTAssertTrue(keptCopies.isEmpty, "the small file was moved aside")
+    XCTAssertEqual(try contents(), small)
+    XCTAssertEqual(outcome.list?.contains(host: "old.example", now: start), true)
+  }
+
+  /// Catches the launch deciding a past-bound file itself, by reading all of it on the main thread.
+  /// The launch returns while the test holds the lock. The test then puts bytes that are not JSON
+  /// in its place. The queue decides from what it reads under the lock, so those bytes go aside. A
+  /// launch that had judged the newer file would leave them in place. It writes one 4 MiB file.
+  func testTheLaunchLeavesAPastBoundFileItCannotJudgeToTheQueue() async throws {
+    try write(listFirstPastBound(tail: #","version":3"#))
+
+    let lock = try HeldLock(lockFile)
+    let store = store()
+
+    XCTAssertEqual(store.count, 0)
+
+    try write("not json")
+    lock.release()
+    await store.finishSaves()
+
+    XCTAssertEqual(try keptCopies.map { try Data(contentsOf: $0) }, [Data("not json".utf8)])
   }
 
   /// Catches a save that would pass the read bound writing a file its own reader then refuses.
@@ -970,9 +1078,10 @@ final class HSTSStoreKeptEntriesTests: XCTestCase {
     XCTAssertEqual(entries.first?["includeSubDomains"] as? Bool, true)
   }
 
-  /// Catches a writer that puts any member before `version`. A reader that stops at the bound
-  /// tells a newer file only from its first member, so every file this build writes starts with
-  /// it: a saved list with members this build does not know, and the empty file a clear leaves.
+  /// Catches a writer that puts any member before `version`. The launch tells a newer file past the
+  /// bound from its first member, without the whole read, so every file this build writes starts
+  /// with it: a saved list with members this build does not know, and the empty file a clear
+  /// leaves.
   func testEveryFileThisBuildWritesNamesItsVersionFirst() async throws {
     try write(#"{"origin":1,"version":2,"list":{"note":2,"entries":[]}}"#)
 

@@ -17,14 +17,16 @@ import Foundation
 /// The file keeps what this build cannot read. See `HSTSFile`. Clear Website Data calls
 /// `removeAll`, which removes all of it.
 ///
-/// Every build writes `version` as the file's first member. A file past the read bound is left
-/// untouched only when it starts with a newer version, so a newer build must keep this rule.
-///
 /// The one read on the main thread is at launch, bounded by `maxBytes`. A file that must go aside
 /// is moved by the queue, so the main thread never waits on the lock.
+///
+/// A file past the bound is left untouched at launch only when it starts with a newer version.
+/// Every build writes `version` as the file's first member, so a newer build's file does. Any
+/// other file past the bound is scanned by the queue in fixed windows, which decides it before any
+/// save issued after the launch runs.
 @MainActor
 public final class HSTSStore {
-  /// The most bytes a read of the file takes.
+  /// The most bytes a read of the file's entries takes.
   public static let maxBytes = HSTSFile.maxBytes
 
   private var list: HSTSList
@@ -55,7 +57,7 @@ public final class HSTSStore {
     self.now = now
     list = HSTSList()
 
-    let (reading, state) = file.read()
+    let (reading, state, _) = file.read(whole: false)
 
     pending.value.seen = state
 
@@ -64,7 +66,7 @@ public final class HSTSStore {
       list = contents.list
       list.prune(now: now())
 
-    case .setAside:
+    case .setAside, .undecided:
       enqueue(.reread)
 
     case .missing, .newer, .failed:

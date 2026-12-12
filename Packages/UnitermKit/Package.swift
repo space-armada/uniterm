@@ -78,11 +78,13 @@ let package = Package(
     .target(name: "ProcessInspection"),
     // Writes a file so a crash leaves the old one or the new one. The layout store and the
     // controller policy store write private files. The map's Save As and the screenshot save replace
-    // a file a person chose. It has no dependencies.
+    // a file a person chose. It also numbers the copies a store keeps of a file it set aside, which
+    // the layout, trust, and HSTS stores share. It has no dependencies.
     .target(name: "AtomicFile"),
     // The scanner that finds where each entry of a JSON store file begins and ends, and the bounded
-    // read and the lock the stores share. The trust stores and the browser's HSTS file use it, so
-    // a fault inside one entry costs only that entry in each. It has no dependencies.
+    // read, the reader of one open file at any offset, and the lock the stores share. The trust
+    // stores and the browser's HSTS file use it, so a fault inside one entry costs only that entry
+    // in each. It has no dependencies.
     .target(name: "KeptFile"),
     // The palette's tokens, flavors, color values, and color math, with no AppKit. GeoData reads the
     // accent set from it. Theme adds the AppKit colors and re-exports it, so `import Theme` still

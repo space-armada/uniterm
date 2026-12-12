@@ -161,7 +161,9 @@ extension PaneInspection {
 
     if let intent = snapshot.controlIntent, !intent.isReadable {
       fields.append(
-        text("intent", "Saved control intent", "kept as written, this build cannot read it"))
+        text(
+          "intent", "Saved control intent",
+          "kept as written, this version of uniterm cannot read it"))
     } else if let intent = snapshot.controlIntent {
       fields.append(
         text(
@@ -430,7 +432,7 @@ extension PaneInspection {
 extension SavedGroupRecord {
   /// The record as one line of raw strings. The inspector escapes it when it draws.
   fileprivate var inspectorLine: String {
-    guard isReadable else { return "kept as written, this build cannot read it" }
+    guard isReadable else { return "kept as written, this version of uniterm cannot read it" }
 
     return "\(artifact) \(kind) \(id.map { "\($0) " } ?? "")\(value)"
   }

@@ -61,7 +61,8 @@ final class HeldControlTests: XCTestCase {
     controller.paneArea.paneView(for: pane)?.controlMark
   }
 
-  private static let unreadLine = "Holds control this build cannot read. It is kept as it was."
+  private static let unreadLine =
+    "Holds control this version of uniterm cannot read. It is kept as it was."
 
   private func assertInert(
     _ controller: MainWindowController, _ pane: NodeID, _ label: String,
@@ -221,7 +222,7 @@ final class HeldControlTests: XCTestCase {
     let fields = PaneInspection.build(from: snapshot).sections.flatMap(\.fields)
     let shown = try XCTUnwrap(fields.first { $0.id == "group-record" })
 
-    XCTAssertEqual(shown.value, .text("kept as written, this build cannot read it"))
+    XCTAssertEqual(shown.value, .text("kept as written, this version of uniterm cannot read it"))
     XCTAssertTrue(try written(controller).contains(#""controller":\#(record),"node""#))
   }
 

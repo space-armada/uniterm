@@ -233,7 +233,7 @@ final class PlaceholderPaneReviewUITests: UnitermUITestCase {
     XCTAssertTrue(badge.appears(timeout: 10), "a pane holding an unread control shows no badge")
     XCTAssertEqual(badge.value as? String, "disconnected, holds unread control")
 
-    let line = "Holds control this build cannot read. It is kept as it was."
+    let line = "Holds control this version of uniterm cannot read. It is kept as it was."
 
     func capture(_ appearance: String) {
       settleForScreenshot()

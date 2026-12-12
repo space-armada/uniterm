@@ -33,6 +33,11 @@ public final class SavedChoiceStore: @unchecked Sendable {
       && defaults.dictionary(forKey: Self.defaultsKey) == nil
   }
 
+  /// The sentence that every notice of an unreadable whole value carries. The chooser and the
+  /// status line both use it, so the two cannot drift apart.
+  public static let unreadableWholeValueSentence =
+    "This version of uniterm cannot read what is stored for saved Open With choices."
+
   /// The entries that decode. A whole value that is not a dictionary yields none, and stays.
   public func choices() -> [String: String] {
     guard let stored = defaults.dictionary(forKey: Self.defaultsKey) else { return [:] }

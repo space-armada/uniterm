@@ -21,8 +21,13 @@ import os
 /// that is not a whole number above zero is moved aside, and a fresh list starts. A newer version
 /// is never written over. A clear removes all of it.
 ///
-/// Every build writes `version` as the file's first member. A reader that stops at the read bound
-/// can then tell a newer file from its start. See `pastBound`.
+/// A file past the read bound is judged by the same envelope rules, from its top-level members, on
+/// the queue. The queue reads it in windows, so memory stays bounded at any size. Only a newer
+/// version keeps it, since this build reads no entries past the bound. See `pastBound` and
+/// `judgeWhole`.
+///
+/// Every build writes `version` as the file's first member. The launch can then tell a newer file
+/// past the bound from its start, without the whole read.
 struct HSTSFile: Sendable {
   enum Change: Sendable {
     /// Replaces every entry this build reads for `host`, or removes them when `entry` is nil.
@@ -31,8 +36,9 @@ struct HSTSFile: Sendable {
     /// Empties the file, kept entries and kept-aside copies included.
     case clear
 
-    /// Reads the file again and moves it aside if it still must go. Writes nothing else, and never
-    /// makes the folder, unless this build still owes the file a clear or a change.
+    /// Reads the file again, all of it when it is past the bound, and moves it aside if it must go.
+    /// Writes nothing else, and never makes the folder, unless this build still owes the file a
+    /// clear or a change.
     case reread
   }
 
@@ -54,6 +60,10 @@ struct HSTSFile: Sendable {
     case newer(Int)
     case setAside(String)
     case failed(String)
+
+    /// A file past the bound whose start does not show a newer version. Only a read of all of it
+    /// can tell, and only the queue makes that read.
+    case undecided
   }
 
   /// The file as one read found it: missing, or one file's identity and its bytes by length and
@@ -149,15 +159,19 @@ struct HSTSFile: Sendable {
 
   static let currentVersion = 2
 
-  /// The most bytes a read takes. A file past it is never read whole. See `pastBound` for what
-  /// happens to it. Version 2 holds at most 2,048 readable entries of under 200 bytes, so this
-  /// leaves room for the entries other builds keep.
+  /// The most bytes a read takes, apart from the queue's scan of a file past it. See `pastBound`
+  /// for what happens to such a file. Version 2 holds at most 2,048 readable entries of under 200
+  /// bytes, so this leaves room for the entries other builds keep.
   static let maxBytes = 4 << 20
 
   private static let logger = Logger(subsystem: "dev.uniterm.app", category: "hsts")
 
   let url: URL
   let now: @Sendable () -> Date
+
+  /// Runs between the bounded read of a file past the bound and the scan of the rest of it. Tests
+  /// replace the file there, as an older build writing without the lock could.
+  var afterBoundedRead: (@Sendable () -> Void)? = nil
 
   private var directory: URL { url.deletingLastPathComponent() }
   private var base: String { url.deletingPathExtension().lastPathComponent }
@@ -169,42 +183,79 @@ struct HSTSFile: Sendable {
 
   /// Reads the file without the lock. A write replaces the file whole, so a read sees one version
   /// of it. Anything that moves the file takes the lock and reads it again first.
-  func read() -> (reading: Reading, state: FileState?) {
-    let data: Data
-    let identity: LockedFile.FileIdentity
-
+  ///
+  /// A file past the bound is judged from its start when `whole` is false, as at launch on the main
+  /// thread. When `whole` is true, as on the queue, the rest of it is scanned in windows from the
+  /// same open file. See `judgeWhole`.
+  ///
+  /// `identity` names the file the read judged, so a move aside can tell when the path holds
+  /// another file since. It is nil when the read found no file or failed.
+  func read(whole: Bool) -> (
+    reading: Reading, state: FileState?, identity: LockedFile.FileIdentity?
+  ) {
     do {
-      (data, identity) = try LockedFile.readBoundedWithIdentity(
-        url, maxBytes: Self.maxBytes, fail: { HSTSFileError(message: $0) })
+      return try LockedFile.withOpenFile(
+        url, fail: { HSTSFileError(message: $0) },
+        { identity, readAt in
+          let data = try LockedFile.readBounded(readAt, maxBytes: Self.maxBytes)
+
+          guard data.count > Self.maxBytes else {
+            return (Self.parse([UInt8](data)), FileState(data, identity: identity), identity)
+          }
+
+          guard whole else { return (Self.pastBound([UInt8](data)), nil, identity) }
+
+          afterBoundedRead?()
+
+          return (try Self.judgeWhole(readAt), nil, identity)
+        })
     } catch CocoaError.fileReadNoSuchFile {
-      return (.missing, .missing)
+      return (.missing, .missing, nil)
     } catch {
-      return (.failed(String(describing: error)), nil)
+      return (.failed(String(describing: error)), nil, nil)
     }
-
-    guard data.count <= Self.maxBytes else { return (Self.pastBound([UInt8](data)), nil) }
-
-    return (Self.parse([UInt8](data)), FileState(data, identity: identity))
   }
 
-  /// What to do with a file past the bound, judged from the start of it that was read.
+  /// What the start of a file past the bound proves, as the launch reads it.
   ///
-  /// Every build writes `version` first. So the file is left untouched only when its first member
-  /// is a complete `version` that names a newer whole number, as a newer build's file would.
+  /// Every build writes `version` first. So a complete first member `version` that names a newer
+  /// whole number shows a newer build's file, which stays untouched.
   ///
-  /// Everything else goes aside, as it would within the bound: bytes that are not an object, a
-  /// first member other than `version`, a value cut off where the read stopped, and any version
-  /// that is not newer. No writer of this build's passes the bound, so such a file is damaged or
-  /// hostile.
+  /// Anything else is undecided, since the start alone cannot prove what the file is. Its version
+  /// may come later. The queue decides it with `judgeWhole`.
   static func pastBound(_ prefix: [UInt8]) -> Reading {
-    let aside = Reading.setAside("it is over \(maxBytes) bytes")
-
     guard let first = PolicyFileScanner.leadingMembers(of: prefix).first,
       string(prefix[first.key]) == "version", first.value.upperBound < prefix.count,
       let version = wholeNumber(prefix[first.value]), version > currentVersion
-    else { return aside }
+    else { return .undecided }
 
     return .newer(version)
+  }
+
+  /// Judges a file past the bound from its top-level members, read in windows through `readAt`
+  /// from the start. A newer version stays untouched. Everything else goes aside, versions 1 and 2
+  /// included, since this build reads no entries past the bound. See `HSTSWholeScan` for what the
+  /// scan checks.
+  ///
+  /// A file cut short while the scan runs is judged as the shorter file. A failed read throws, and
+  /// the file stays untouched.
+  static func judgeWhole(
+    window: Int = HSTSWholeScan.window, _ readAt: LockedFile.ReadAt
+  ) throws -> Reading {
+    var scan = HSTSWholeScan()
+    var offset = 0
+
+    while true {
+      let chunk = try readAt(offset, window)
+
+      if chunk.isEmpty { break }
+
+      offset += chunk.count
+
+      guard scan.feed(chunk) else { break }
+    }
+
+    return scan.finish()
   }
 
   static func parse(_ bytes: [UInt8]) -> Reading {
@@ -308,7 +359,7 @@ struct HSTSFile: Sendable {
 
   /// A version as a writer spells one: digits with no sign, fraction, exponent, or leading zero,
   /// above 0. Nil when it is not. A number past `Int` is `Int.max`, which is newer than any build.
-  private static func wholeNumber(_ digits: ArraySlice<UInt8>) -> Int? {
+  static func wholeNumber(_ digits: ArraySlice<UInt8>) -> Int? {
     guard let first = digits.first, (UInt8(ascii: "1")...UInt8(ascii: "9")).contains(first),
       digits.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
     else { return nil }
@@ -363,7 +414,7 @@ struct HSTSFile: Sendable {
   }
 
   /// The text of one JSON string token, or nil when it is not a string the strict reader takes.
-  private static func string(_ token: ArraySlice<UInt8>) -> String? {
+  static func string(_ token: ArraySlice<UInt8>) -> String? {
     guard token.first == UInt8(ascii: "\"") else { return nil }
 
     return (try? JSONSerialization.jsonObject(with: Data(token), options: .fragmentsAllowed))
@@ -415,7 +466,8 @@ struct HSTSFile: Sendable {
   /// What failed is owed to the next save, tied to the file as this clear read it. A clear that
   /// could not read the file owes nothing, since no later save could tell that nobody wrote since.
   private func clear(pending: inout Pending) -> Outcome {
-    let (_, state) = read()
+    // A clear removes the file whatever it holds, so it needs no scan past the bound.
+    let (_, state, _) = read(whole: false)
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     let leftovers = names.filter { $0.hasPrefix(url.lastPathComponent + AtomicFile.tempMarker) }
 
@@ -444,10 +496,27 @@ struct HSTSFile: Sendable {
   }
 
   private func update(_ own: [String: HSTSList.Entry?], pending: inout Pending) -> Outcome {
-    let (reading, state) = read()
+    var (reading, state, judged) = read(whole: true)
 
-    if case .failed(let reason) = reading {
-      Self.logger.error("the HSTS list could not be read: \(reason)")
+    // An older build writes without the lock. When the path holds another file than the one just
+    // judged, that file is read and judged instead, so a move aside never takes a file unread.
+    if case .setAside = reading, !isAtPath(judged) {
+      (reading, state, judged) = read(whole: true)
+    }
+
+    let unread: String?
+
+    switch reading {
+    case .failed(let reason): unread = reason
+
+    // A whole read never leaves a file undecided. Should one, nothing is written over it.
+    case .undecided: unread = "its version is not known"
+
+    case .missing, .readable, .newer, .setAside: unread = nil
+    }
+
+    if let unread {
+      Self.logger.error("the HSTS list could not be read: \(unread)")
 
       pending.carry(own, now: now())
 
@@ -465,7 +534,7 @@ struct HSTSFile: Sendable {
     // An owed clear erases the file it saw, whatever that file holds.
     if !pending.clearsFile {
       switch reading {
-      case .missing, .failed:
+      case .missing, .failed, .undecided:
         break
 
       case .readable(let read):
@@ -481,7 +550,13 @@ struct HSTSFile: Sendable {
         return Outcome(list: nil, done: false)
 
       case .setAside(let reason):
-        guard moveAside(because: reason) else {
+        let unchanged = isAtPath(judged)
+
+        if !unchanged {
+          Self.logger.error("the HSTS list changed while it was read, so it stays for now")
+        }
+
+        guard unchanged, moveAside(because: reason) else {
           pending.carry(own, now: now())
           pending.seen = state
 
@@ -551,6 +626,11 @@ struct HSTSFile: Sendable {
     pending.seen = writtenState(data)
 
     return Outcome(list: contents.list, done: true)
+  }
+
+  /// Whether the path still holds the file a read judged, unchanged since it was opened.
+  private func isAtPath(_ judged: LockedFile.FileIdentity?) -> Bool {
+    judged != nil && LockedFile.identity(of: url) == judged
   }
 
   /// The state of the file this save just wrote. An older build writes without the lock, so the

@@ -26,13 +26,20 @@
   `list`. It covers a `list` that cannot be scanned, a missing or mistyped `list` or `entries`, and a `version` that
   is missing, zero, negative, fractional, or not a number. Which entries the file holds depends on the part this build
   cannot read. Added 2026-12-11; see Decision Log.
-- ADR-18 P1 under C1: a file at a newer version is left untouched, and the entries in it that this build could read go
-  unused, per "What a newer version does". A newer version may have changed what any entry means. Added 2026-12-11;
+- ADR-18 P1, no carve-out: a file at a newer version is left untouched, and the entries in it that this build could
+  read go unused, per "What a newer version does". A newer version may have changed what any entry means. Corrected
+  2026-12-11; see Decision Log.
+- ADR-18 P1, for the proposal's own reason: a file past the 4 MiB read bound that is not at a newer version is set
+  aside whole, at version 1 or 2 too, and the hosts it holds go unused. The launch reads at most 4 MiB on the main
+  thread, as ADR-08 asks, and a save never writes a file that read would refuse. The save queue judges a file past the
+  bound from all of its top-level members, by the envelope rules a file within the bound gets as far as its windowed
+  scan checks them, so a newer file is left untouched. A newer file whose only fault lies where that scan does not
+  look is left untouched too. Corrected 2026-12-11; see Decision Log.
+- ADR-18 P1, for the proposal's own reason: a file whose kept entries fill the 4 MiB bound stops taking new hosts this
+  build reads. A save that would pass the bound writes nothing. Its change stays in the list in memory and rides with
+  each later save, which fails the same way, so the hosts this build learns are lost when it quits. A clear empties the
+  file. The bound keeps the launch read short, and this build cannot prune entries it cannot read. Added 2026-12-11;
   see Decision Log.
-- ADR-18 P1, for the proposal's own reason: a file past the 4 MiB read bound is set aside unless its first member is a
-  complete `version` that names a newer whole number. ADR-08 asks for a bounded read, and this build cannot find each
-  entry without reading the whole file. Every build writes `version` first, so a newer build's file is left untouched.
-  Added 2026-12-11; see Decision Log.
 - ADR-18 P2, for the proposal's own reason: a version 1 entry this build cannot read is copied aside with the whole
   version 1 file, and is not written back into the version 2 file, per "How builds without this reader share the
   file". Every version 1 writer wrote the same two fields, so such an entry comes only from damage. Added 2026-12-11;
@@ -74,8 +81,10 @@ Decision: the reader reads each entry alone. Every entry it reads in full stays 
 kept as its exact bytes and written back unchanged on every save. An entry with a key this build does not know is one
 it cannot read. A member this build does not know, at the top of the file or inside `list`, is written back as read. A
 file that is not JSON is kept aside with a notice, and a fresh list starts. So is a file whose envelope this build
-cannot read, and a file past the read bound that does not start with a newer `version`. Every build writes `version` as
-the file's first member, so a reader can tell a newer file from its start. Amended 2026-12-11; see Decision Log.
+cannot read, and a file past the read bound that is not at a newer version. The save queue judges a file past the
+bound from all of its top-level members. Past the bound, a file that names a newer version stays untouched even when
+its only fault lies where that scan does not look. Every build writes `version` as the file's first member, so the
+launch can tell a newer file from its start without that read. Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -135,14 +144,15 @@ Original question: the list keeps at most 2,048 hosts and prunes the soonest to 
 entry's expiry, so it cannot prune it by date.
 
 Decision: kept entries do not count toward the cap, and this build never prunes them. Each build prunes the entries it
-reads by its own cap. A read takes at most 4 MiB, and a save that would pass that bound writes nothing. Amended
-2026-12-11; see Decision Log.
+reads by its own cap. A read of the entries takes at most 4 MiB, and a save that would pass that bound writes nothing.
+Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
 Rationale: counting them would evict readable entries. A file with 2,048 kept entries would leave this build no room
-to record a host. Dropping them deletes data this build cannot read, against ADR-18 P2. The byte bound keeps a read
-bounded, as ADR-08 asks, since a file full of entries this build cannot read has no cap this build knows.
+to record a host. Dropping them deletes data this build cannot read, against ADR-18 P2. The byte bound keeps the read
+on the main thread short, as ADR-08 asks, since a file full of entries this build cannot read has no cap this build
+knows.
 
 Turned down: counting kept entries, and dropping kept entries past the cap.
 
@@ -160,10 +170,6 @@ again after it reads the file, and writes nothing over a file at a newer version
 with an older file is part of "How builds without this reader share the file".
 
 **Decided by:** user, 2026-12-08
-**Pending override:** a file past the 4 MiB read bound is left untouched only when its first member is a newer
-`version`. A newer file past the bound whose `version` is not first would be set aside. No build writes one, since
-every build writes `version` first, and a reader that stops at the bound cannot otherwise tell a newer file from a
-damaged one. Recommended by work-queue (run best guess).
 
 Rationale: reading a newer file as an older one would act on a changed field with its old meaning, against ADR-18 P3
 and P4. Today's store checks the version only at launch, so a save could write a version 1 envelope over a file a
@@ -290,9 +296,9 @@ None.
   show that: a second store over the first one's folders sent the offer over plain HTTP. The impact stays medium.
   Mitigation: the entries a build can read stay in use. Amended 2026-12-11; see Decision Log.
 - **Keeping bytes grows the file** — likelihood: low, impact: low. Kept entries sit outside the cap of 2,048 hosts.
-  Accepted: each build prunes the entries it reads. A read takes at most 4 MiB, and a save that would pass that bound
-  writes nothing, so a file full of kept entries stops taking new hosts instead of growing. A damaged entry is never
-  pruned, and comes only from damage. Amended 2026-12-11; see Decision Log.
+  Accepted: each build prunes the entries it reads. A read of the entries takes at most 4 MiB, and a save that would
+  pass that bound writes nothing, so a file full of kept entries stops taking new hosts instead of growing. A damaged
+  entry is never pruned, and comes only from damage. Amended 2026-12-11; see Decision Log.
 - **A clear in an older build deletes a newer build's entries** — likelihood: medium, impact: low. Accepted by the
   user: the user asked for the clear, the same click already clears that build's site data, and each entry returns at
   the host's next header.
@@ -336,7 +342,8 @@ None.
 - A header for a host with a kept entry writes a second entry. The kept entry survives byte for byte, and the host is
   covered
 - A file is moved aside only under the lock, after it is read again
-- A read of the file is bounded in size, and the As built block names the bound
+- The read on the main thread is bounded in size, every read is bounded in memory, and the As built block names both
+  bounds
 - The version 2 file is `{"version":2,"list":{"entries":[…]}}`, and the version 1 reader finds the members of the
   nested `entries` object
 - The lock helper is shared with the trust store, not copied
@@ -370,10 +377,28 @@ None.
 - The relaunch case is not proven. A probe built a second persistent store over the first one's folders in a
   temporary directory, after the first store was gone. WebKit wrote nothing to its HSTS folder within 15 seconds, and
   the second store sent the offer over plain HTTP. The first risk's impact stays medium.
-- A read takes at most 4 MiB. A file past it is left untouched only when its first member is a newer `version`, and a
-  save beside it writes nothing. Everything else past the bound goes aside. Every build writes `version` first, and a
-  test pins that for this build's writer. A save whose file would pass the bound writes nothing. The one read on the
-  main thread is at launch, under that bound.
+- Two bounds hold. The launch reads at most 4 MiB, on the main thread. The save queue reads a file past that bound in
+  64 KiB windows, and keeps at most 64 bytes of a key and 32 bytes of the `version` value, so its memory stays bounded
+  at any file size or count of members.
+- A file past the 4 MiB bound is left untouched at launch only when its first member is a newer `version`. The launch
+  leaves any other file past the bound in place, starts the list in memory empty, and hands the file to the save
+  queue. Under the lock, the queue reads the rest of the same open file the bounded read used, and scans only its
+  top-level members. It judges them by the envelope rules a file within the bound gets, as far as the scan checks
+  them. A newer version named once in a well-formed object is left untouched, and every save beside it writes nothing.
+  Everything else goes aside, versions 1 and 2 included. Saves issued meanwhile run after that decision, in the queue's
+  order.
+- The scan checks the top-level object's structure, where every string ends, and the count of brackets in nested
+  values. It does not look at four things: the grammar inside a nested value; the grammar of a top-level number or
+  literal other than `version`, such as `{"a":+++,"version":3}`; the escapes inside a string value; and a key longer
+  than 64 bytes, which is never decoded. A file that names a newer version stays untouched even when its only fault
+  lies there. Within the bound it would go aside. Untouched is the safe direction, since it never moves a file that
+  names a newer version.
+- A `version` longer than 32 bytes is judged without keeping it. All digits with a first digit other than 0 read as
+  the largest number, as a number past the integer range does within the bound, so the file counts as newer. Anything
+  else goes aside. A file cut short while it is scanned is judged as the shorter file. A failed read leaves the file untouched, and the save writes nothing. A file goes aside only
+  while the path still holds the file that was judged. Otherwise the queue reads the new file instead.
+- Every build writes `version` first, and a test pins that for this build's writer. It lets the launch know a newer
+  build's file without the scan. A save whose file would pass the bound writes nothing.
 - A change whose save failed at its write is carried with the state of the file as that save read it: the file's
   device, inode, and modification time, and its bytes by length and digest. A save that could not take the lock or
   read the file learned nothing, so it carries its change with the last state this build saw. A later save applies
@@ -388,7 +413,7 @@ None.
   HTTPS-only. Beside a newer file nothing is carried, since nothing can land there and the list in memory already
   holds every change.
 - The reasons for these rules are in the Decision Log entries "M1's guesses", "M1's review fixes", "Row review fixes",
-  and "A newer file past the bound", all of 2026-12-11.
+  and "Final review fixes", all of 2026-12-11.
 - The scanner and the lock helper moved to a new package target, `KeptFile`. The trust stores and the HSTS store
   import it, and their names stayed.
 - Kept-aside copies use the shared kept-copies helper as `hsts.kept-N.json`. A clear removes them, and any staging
@@ -591,6 +616,67 @@ None.
 - 2026-12-11: Implemented. M1 is built and reviewed. Two pending overrides wait on the user, under "How builds
   without this reader share the file" and "What a newer version does". The browser UI class did not run, and stays a
   check left to the user.
+- 2026-12-11: Final review fixes. Correction of fact: the store now honors "What a newer version does" for a file past
+  the read bound, and the run withdrew its own pending override. The override let a newer file past the bound go aside
+  when its `version` was not its first member. The run built on it, though work builds on the user's decision until the
+  user answers. A file past the bound is now judged in two steps. The launch, on the main thread, keeps a file untouched
+  when its first member is a newer `version`, and otherwise leaves it undecided. Under the lock, the save queue reads
+  the undecided file in fixed windows from the one open file, scans its top-level members, and judges them by the
+  envelope rules a file within the bound gets, as far as the scan checks them. A newer version stays untouched, and
+  anything else goes aside. Saves issued meanwhile wait behind that decision. So the code no longer departs from the decision, and no override is
+  pending on it. This also keeps "How builds without this reader share the file" for a file at version 0 or with no
+  version. (run best guess)
+  - The line removed under "What a newer version does" said: "**Pending override:** a file past the 4 MiB read bound is
+    left untouched only when its first member is a newer `version`. A newer file past the bound whose `version` is not
+    first would be set aside. No build writes one, since every build writes `version` first, and a reader that stops at
+    the bound cannot otherwise tell a newer file from a damaged one. Recommended by work-queue (run best guess)."
+  - The `## ADR Deviations` entry for a file past the bound said: "- ADR-18 P1, for the proposal's own reason: a file
+    past the 4 MiB read bound is set aside unless its first member is a complete `version` that names a newer whole
+    number. ADR-08 asks for a bounded read, and this build cannot find each entry without reading the whole file.
+    Every build writes `version` first, so a newer build's file is left untouched. Added 2026-12-11; see Decision
+    Log."
+  - "What an entry this build cannot read does" said: "cannot read, and a file past the read bound that does not start
+    with a newer `version`. Every build writes `version` as the file's first member, so a reader can tell a newer
+    file from its start. Amended 2026-12-11; see Decision Log."
+  - "Kept entries and the cap" said: "reads by its own cap. A read takes at most 4 MiB, and a save that would pass
+    that bound writes nothing. Amended 2026-12-11; see Decision Log." The queue's scan of a file past the bound reads
+    past 4 MiB, so the decision now bounds the read of the entries. The risk "Keeping bytes grows the file" says the
+    same now. It said: "Accepted: each build prunes the entries it reads. A read takes at most 4 MiB, and a save that would pass that bound writes
+    nothing, so a file full of kept entries stops taking new hosts instead of growing. A damaged entry is never
+    pruned, and comes only from damage. Amended 2026-12-11; see Decision Log."
+  - The As built bullet on the bound said: "A read takes at most 4 MiB. A file past it is left untouched only when its
+    first member is a newer `version`, and a save beside it writes nothing. Everything else past the bound goes aside.
+    Every build writes `version` first, and a test pins that for this build's writer. A save whose file would pass the
+    bound writes nothing. The one read on the main thread is at launch, under that bound." Its list of reasons said:
+    "and "A newer file past the bound", all of 2026-12-11."
+  - The rule for a file past the bound in "Row review fixes", and the entry "A newer file past the bound", record the
+    first-member rule this entry replaces. The first member now only lets the launch know a newer file without the
+    whole read. Those entries stay as written, since the freeze allows no edit to an earlier log entry.
+- 2026-12-11: Correction of fact in `## ADR Deviations`. The entry for a newer file named carve-out C1, whose remedy is
+  to keep the store aside whole and start it fresh. A newer file is left untouched instead, so C1 does not cover it. It
+  is now a deviation with no carve-out, for the proposal's own reason that a newer version may change what any entry
+  means. It said: "- ADR-18 P1 under C1: a file at a newer version is left untouched, and the entries in it that this
+  build could read go unused, per "What a newer version does". A newer version may have changed what any entry means.
+  Added 2026-12-11; see Decision Log." A new entry names the cost of the read bound, which sat only under Risks: a file
+  whose kept entries fill the bound stops taking new hosts, and each save's change stays in memory only. (run best
+  guess)
+- 2026-12-11: Correction of fact on the read bounds. The queue reads a file past the 4 MiB bound in 64 KiB windows from
+  the one open file, with small fixed captures, so every read is bounded in memory and only the read on the main
+  thread is bounded in size. One pending override remains, on "How builds without this reader share the file". (run
+  best guess)
+  - The M1 check said: "- A read of the file is bounded in size, and the As built block names the bound". It now names
+    both bounds, and As built names the 4 MiB launch read and the 64 KiB window.
+  - The rationale of "Kept entries and the cap" said: "to record a host. Dropping them deletes data this build cannot
+    read, against ADR-18 P2. The byte bound keeps a read bounded, as ADR-08 asks, since a file full of entries this
+    build cannot read has no cap this build knows."
+  - The windowed scan does not look at four things: the grammar inside a nested value, the grammar of a top-level
+    number or literal other than `version`, the escapes inside a string value, and a key longer than 64 bytes. A file
+    past the bound that names a newer version stays untouched even when its only fault lies there. That is the safe
+    direction, since it never moves a file that names a newer version. "What an entry this build cannot read does"
+    now says so in one sentence after "The save queue judges a file past the bound from all of its top-level
+    members." The `## ADR Deviations` entry for a file past the bound said: "The save queue judges a file past the
+    bound from all of its top-level members, by the rules a file within the bound gets, so a newer file is left
+    untouched." It now says the rules hold as far as the windowed scan checks them, and names the gap.
 
 ## References
 
