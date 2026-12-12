@@ -906,10 +906,13 @@ expect_evidence "a job with no log is listed apart, not judged" \
 printf '{"artifacts":[{"name":"ui-test-results-shard-0-attempt-1"}]}' >"$evidence/artifacts-3.json"
 expect_evidence "a job at the limit names its upload" "ui-test-results-shard-0-attempt-1 was uploaded"
 
-expect_evidence "only a finished pull request run that ran the tests after the first measurement counts" \
+# The script's own start moves with each measurement, so the fixture names the start its runs sit around.
+export CI_WAITING_EVIDENCE_REMEASURE_SINCE=2026-12-05T19:08:00Z
+expect_evidence "only a finished pull request run that ran the tests after the last measurement counts" \
   "WAITING: 1 of 50."
-CI_WAITING_EVIDENCE_REMEASURE_RUNS=1 expect_evidence "enough later pull request runs fire the second measurement" \
+CI_WAITING_EVIDENCE_REMEASURE_RUNS=1 expect_evidence "enough later pull request runs fire the next measurement" \
   "FIRED: 1 of 1. Run make ci-first-try-report"
+unset CI_WAITING_EVIDENCE_REMEASURE_SINCE
 
 # The collector's predicate is the contract for what the kept log can show. A stub `log` records it.
 collector_bin="$scratch/collector-bin"
