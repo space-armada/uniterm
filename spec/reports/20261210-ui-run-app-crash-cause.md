@@ -185,8 +185,7 @@ This is the proof:
 - Which of the user's apps a run reaches. WezTerm and Chrome were never driven by a test, yet each held a session.
   The 00:16 run's log adds two more: Preview and CharacterPalette each logged "Automation Mode has been disabled"
   once as the run ended, so each held one session, and no test drives either. XCUITest reaches apps beyond the ones
-  a test names. The 22:13 and 22:41 windows hold no such line, perhaps because the log dropped it. The guard does
-  not depend on the answer, since it names every open app.
+  a test names. The 22:13 and 22:41 windows hold no such line, perhaps because the log dropped it.
 
 ## Why the daemon restarted
 
@@ -228,17 +227,10 @@ authentication.
 
 ## What follows
 
-The user chose a guard in the Makefile's UI targets, and it is built: `scripts/ui-run-daemon-guard.sh`. An app is at
-risk when a run reaches it under a daemon other than the one that gave it its session. That happens in two ways. A
-run under a new daemon can reach any app that was open during the last run. A run under the same daemon can reach
-an app that still holds a session from a daemon before that, such as an app left open after an accepted risk. The
-guard records the daemon, the last run's end, and a stale time for the second case. It stops a run that would reach
-either kind of app, and names them. CI skips the guard, since every runner starts fresh.
+Never end `testmanagerd`. A new daemon is what puts open apps at risk. `CLAUDE.md` carries the rule.
 
-Since 2026-12-11 the guard leaves out an app that never loaded `XCTAutomationSupport`, since such an app holds no
-session. It reads each app's regions with `vmmap`. The framework sits in the shared cache, so only a process that
-loaded it lists the framework's `__TEXT` segment. On the day of the change this cut the named apps from ten to four.
-An app `vmmap` cannot read stays named.
+An app can hold a session only when it has loaded `XCTAutomationSupport`. `vmmap` shows it: the framework sits in
+the shared cache, so only a process that loaded it lists the framework's `__TEXT` segment.
 
 The user decided on 2026-12-10 not to report either bug to Apple.
 

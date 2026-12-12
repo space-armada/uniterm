@@ -3,7 +3,7 @@
 **Status:** open
 **Validation:** confirmed. Reproduced on CI runners in 2 of 2 jobs, and absent in 2 of 2 control jobs. The method
 and the proof are in `spec/reports/20261210-ui-run-app-crash-cause.md`.
-**Estimate:** small to medium. The cause is known, and the user chose the guard. See "Fix".
+**Estimate:** small to medium. The cause is known. See "Fix".
 **Found:** 2026-12-09, in the work for UTERM-062 M5
 
 ## Observed
@@ -275,32 +275,12 @@ that drove Finder now bring Calculator forward through one helper, `UITests/Othe
 Calculator when it is not running, and quits it only when the test launched it. No UI test drives Finder now. A
 Calculator the user had open before the run is still exposed, since the helper leaves it running.
 
-- **Guard a local run against a new daemon.** Chosen on 2026-12-10, and built as "Stop a UI run that would
-  crash apps an earlier run reached". `scripts/ui-run-daemon-guard.sh` runs from `scripts/run-ui-tests.sh`, which
-  every local UI target goes through. After each run it records `testmanagerd`'s pid and start time, the run's end,
-  and a stale time. Before the next run it names two kinds of app:
-
-  - When the run will start a new daemon, every app already running at the last run's end.
-  - Under any daemon, every app launched before the stale time. Such an app may hold a session from a daemon that
-    is gone, and no run has reached it since. A run that accepted the risk leaves such apps, and so does the first
-    guarded run on a machine, which cannot know which daemons came before.
-
-  The lists hold regular apps and the menu bar agents a test drives, which today is Control Center. The first check
-  on a machine writes a record that holds its own time as the bound, so an app reopened after it passes the next
-  check.
-
-  When either list has an app, the run exits 3 and names them. The user reopens them, or reruns with
-  `UI_NEW_DAEMON_OK=1`. The stop recurs on every run until each named app is reopened, since accepting the risk
-  does not remove it. CI skips the guard, since every runner starts fresh. `make test-ci` covers each decision with
-  fixtures.
-
-  One gap stays open. A daemon that restarts in the middle of a run can still crash an app that the run reached
-  before the restart.
+- **Never end `testmanagerd`.** In place. `CLAUDE.md` carries the rule. Two of the three restarts were a kill of the
+  daemon typed by hand. The daemon's own crash is the case this does not cover.
 - **Make the suspect class opt-in on a local machine.** Done on 2026-12-10, then removed the same day.
   `PaneInspectorUITests` skipped on a local run unless the make target got `UI_CRASH_RISK=1`. The class was never
   the cause. Every run that crashed an app was also the first run under a new `testmanagerd`, and the CI repro
-  crashed apps with a test that reaches them under a second daemon, with no `PaneInspectorUITests` at all. The
-  guard covers the real cause for every class.
+  crashed apps with a test that reaches them under a second daemon, with no `PaneInspectorUITests` at all.
 - **Drive a test-owned app in place of Finder.** Done, with Calculator as the app. `TextViewerUITests.swift:1506` and
   `MenuBarUITests.swift:642` already did the same. A small helper app built with the UI test bundle would also cover
   a Calculator the user left open.
@@ -312,13 +292,10 @@ Calculator the user had open before the run is still exposed, since the helper l
   UI run starts. A macOS virtual machine is the complete fix. It costs no money. It costs 60 to 100 GB of disk and
   the time to set it up. Three points are unchecked: which tool runs it, how much slower the UI suite gets, and
   whether the display, WebKit, and MapKit tests behave the same inside it.
-- **Report it to Apple.** Not taken. On 2026-12-10 the user decided not to report it. The guard or isolation must
-  carry the bug for as long as Apple's code has it.
+- **Report it to Apple.** Not taken. On 2026-12-10 the user decided not to report it.
 
 ## Workarounds
 
-Until the guard reaches the branch a local run uses, check by hand before each local UI run. An app is at risk when
-it has been open since before a UI run that ran under a different `testmanagerd` from the coming run's. A run under
-the same daemon is not enough, since an app may still hold an older daemon's session. Quit and reopen every app that
-was open during an earlier UI run, unless every UI run since it opened used the daemon running now. Finder reopens
+Leave `testmanagerd` running. After it crashes, an app that loaded `XCTAutomationSupport` may crash as the next UI
+run ends. Quitting and reopening that app first avoids it. Finder reopens
 with `killall Finder`.
