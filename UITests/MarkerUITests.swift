@@ -783,9 +783,31 @@ final class MarkerUITests: UnitermUITestCase {
     let tabMenu = try XCTUnwrap(
       openMenu(holding: controlling), "the browser tab's menu has no frame on screen")
 
-    XCTAssertTrue(
-      tabMenu.frame.contains(revoke.frame) && tabMenu.frame.contains(closeRight.frame),
-      "the menu found does not hold the whole tab menu")
+    // CI once saw this fail with no frame in the message, so the cause went unnamed. The message
+    // now carries each frame it compared, read once, plus how many items match the Revoke query and
+    // every open menu. A second Revoke match, a frame that moved, or a second menu holding the go-to
+    // each names a different cause.
+    let menuFrame = tabMenu.frame
+    let revokeFrame = revoke.frame
+    let closeRightFrame = closeRight.frame
+
+    if !(menuFrame.contains(revokeFrame) && menuFrame.contains(closeRightFrame)) {
+      let revokeMatches = app.menuItems.matching(
+        NSPredicate(format: "identifier BEGINSWITH 'tab-menu-revoke-'")
+      ).allElementsBoundByIndex.map { "\($0.identifier) \($0.frame)" }
+      let openMenus = app.menus.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+
+      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+
+      shot.name = "\(appearance)-tab-menu-frames.png"
+      shot.lifetime = .keepAlways
+      add(shot)
+
+      XCTFail(
+        "the menu found does not hold the whole tab menu: menu \(menuFrame), go-to "
+          + "\(controlling.frame), revoke \(revokeFrame), close right \(closeRightFrame), "
+          + "revoke matches \(revokeMatches), open menus \(openMenus)")
+    }
 
     keepForReview(
       tabMenu, check: Self.controllerMenuCheck, name: "\(appearance)-controlled-tab-menu")

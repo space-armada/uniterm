@@ -73,6 +73,28 @@ fixed ones.
 
 ## Potential
 
+### `MarkerUITests.testTheControllerSectionsOfATabMenuForReview`, the Revoke item fell outside the menu found
+
+- Seen: 2026-12-12, once in CI, in `app (1)` of PR #248's run 48971427335, attempt 1. `MarkerUITests.swift:786`
+  failed with "the menu found does not hold the whole tab menu" after 10.97 s. The test did not run first in its shard.
+  It ran right after `testTheBadgeMenuNamesItsControllerForReviewDark`. The shard's selection was
+  `InputRecordingProofTest LaunchServicesOpenUITests LauncherUITests LayoutUITests MapViewerUITests MarkerUITests
+  MenuBarUITests MessageHistoryUITests OpenPanelUITests PaneControlUITests PaneInspectorUITests PaneTreeUITests
+  PendingRequestsUITests PlaceholderPaneReviewUITests PresentationUITests`.
+- The run before it on the same PR, run 48966876233, ran the same app and test code, and this test passed there in
+  shard 1. The PR changes neither the tab menu nor this test.
+- Evidence: the menu that held the go-to item lay at {{622, 73}, {314, 217}}. The test read the Revoke item's frame
+  next and failed at once, so that frame lay outside the menu. The message named no frame. The `.xcresult` holds no
+  attachment for the failure, and the kept log holds only the issue mark.
+- Cause: unknown. Three causes fit. The Revoke query's first match could be an item in another menu. The menu's frame
+  could still be moving when it was read. A second open menu could hold the go-to item.
+- Tracing: the failure message now carries the menu's frame, the go-to, Revoke, and Close Tabs to the Right frames,
+  each Revoke match with its frame, and every open menu's frame. A screenshot of the screen is attached as
+  `<appearance>-tab-menu-frames.png`. At the next sighting, a second Revoke match names the query, a Revoke frame
+  just below the menu names a frame read mid-layout, and two open menus holding the go-to name the menu search.
+- No N: one sighting and no fix yet.
+- Status: tracing added. Stays under Potential until a sighting names the cause.
+
 ### The `package` job, cut off by its 45-minute cap with no test failed
 
 - Seen: 2026-12-11, once in CI, in the package job of PR #244's run 48735698981, attempt 1. Every test passed. The
