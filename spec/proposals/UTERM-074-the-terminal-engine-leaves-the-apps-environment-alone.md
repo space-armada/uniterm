@@ -1,6 +1,6 @@
 # UTERM-074: The Terminal Engine Leaves the App's Environment Alone
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-11-27
 **Updated:** 2026-12-12
 
@@ -435,6 +435,9 @@ Amended 2026-12-11; see Decision Log.
 - 2026-12-12: (run best guess) "Who picks the shell a new terminal runs" carried a sentence the run had added under the
   user's three sentences: "The copy can drift from libghostty's rule when the pin moves. See Risks." It was not part of
   the user's decision, so it was removed. The Risks section still carries that drift.
+- 2026-12-12: Implemented. M1 and M2 are built and reviewed. One pending override waits on the user, under "How the
+  engine shapes the environment its children see". The terminal, map, tab, and REPL UI classes did not run, and stay
+  a check left to the user.
 
 ## References
 
