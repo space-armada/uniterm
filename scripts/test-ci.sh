@@ -1231,6 +1231,7 @@ run_guard() {
     UNITERM_UI_GUARD_BOOT=1000 \
     UNITERM_UI_GUARD_NOW="${guard_now:-5000}" \
     UI_NEW_DAEMON_OK="${guard_ok:-}" \
+    UNITERM_UI_GUARD_HOLDERS="${guard_holders:-}" \
     bash "$root/scripts/ui-run-daemon-guard.sh" "$command" $run_start >"$guard_dir/out" 2>&1
 }
 
@@ -1312,6 +1313,23 @@ expect_record "a run that ends with no daemon keeps the last one and moves the e
 printf '77\nThu Dec 10 00:16:22 2026\n900\n800\n' >"$guard_dir/record"
 guard_now=9500 run_guard record "$daemon_b" '' 9400
 expect_record "the first run after a boot leaves nothing stale" $'88\nThu Dec 10 09:00:00 2026\n9500'
+
+# An app that never loaded Apple's framework holds no session, however long it has run.
+old_preview='1600\t303\tPreview\n'
+printf '303\n' >"$guard_dir/holders"
+
+rm -f "$guard_dir/record"
+guard_holders="$guard_dir/holders" expect_guard "only the app that loaded the framework is at risk" 3 \
+  "$daemon_a" "$old_finder$old_preview"
+if grep -q 'Finder (pid' "$guard_dir/out" || ! grep -q 'Preview (pid' "$guard_dir/out"; then
+  echo "FAIL: ui guard: the check named an app that never loaded the framework, or missed one that did" >&2
+  cat "$guard_dir/out" >&2
+  exit 1
+fi
+
+rm -f "$guard_dir/record"
+guard_holders="$guard_dir/holders" expect_guard "an old app that never loaded the framework is not at risk" 0 \
+  "$daemon_a" "$old_finder"
 
 status=0
 CI=true UNITERM_UI_GUARD_STATE="$guard_dir/record" UNITERM_UI_GUARD_DAEMONS=/dev/null \

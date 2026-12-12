@@ -235,6 +235,11 @@ an app that still holds a session from a daemon before that, such as an app left
 guard records the daemon, the last run's end, and a stale time for the second case. It stops a run that would reach
 either kind of app, and names them. CI skips the guard, since every runner starts fresh.
 
+Since 2026-12-11 the guard leaves out an app that never loaded `XCTAutomationSupport`, since such an app holds no
+session. It reads each app's regions with `vmmap`. The framework sits in the shared cache, so only a process that
+loaded it lists the framework's `__TEXT` segment. On the day of the change this cut the named apps from ten to four.
+An app `vmmap` cannot read stays named.
+
 The user decided on 2026-12-10 not to report either bug to Apple.
 
 ## Appendix: the repro

@@ -19,6 +19,9 @@
 #   session from a daemon that is gone, and no later run has reached it. A run that accepted the
 #   risk, or the first guarded run on a machine, leaves such apps behind.
 #
+# Of those, only an app that has loaded XCTAutomationSupport can hold a session. An app that never
+# loaded it is left out, however long it has run. An app the check cannot read stays at risk.
+#
 # The check names those apps, and the run starts only once they are reopened, or UI_NEW_DAEMON_OK=1
 # accepts the risk. CI skips the guard. Every runner starts with a new daemon and new apps.
 #
@@ -28,6 +31,7 @@
 #   UNITERM_UI_GUARD_APPS     a file of running apps, one "launch-epoch<TAB>pid<TAB>name" per line
 #   UNITERM_UI_GUARD_BOOT     the boot time, in epoch seconds
 #   UNITERM_UI_GUARD_NOW      the current time, in epoch seconds
+#   UNITERM_UI_GUARD_HOLDERS  a file of the pids that have loaded the framework, one per line
 
 set -euo pipefail
 
@@ -68,6 +72,30 @@ apps() {
       print("\(started)\t\(app.processIdentifier)\t\(app.localizedName ?? "?")")
     }
   '
+}
+
+# Whether the process may hold a session. The framework sits in the shared cache, so only a process
+# that loaded it has its text segment among its regions. A fixture app has no process to read, so
+# it counts as a holder unless the holders file says otherwise.
+may_hold_session() {
+  local pid="$1" regions
+
+  if [[ -n "${UNITERM_UI_GUARD_HOLDERS:-}" ]]; then
+    grep -qxF "$pid" "$UNITERM_UI_GUARD_HOLDERS"
+    return
+  fi
+
+  if [[ -n "${UNITERM_UI_GUARD_APPS:-}" ]]; then
+    return 0
+  fi
+
+  regions="$(vmmap "$pid" 2>/dev/null || true)"
+
+  if ! grep -q '^__TEXT' <<<"$regions"; then
+    return 0
+  fi
+
+  grep -q '^__TEXT.*XCTAutomationSupport' <<<"$regions"
 }
 
 boot_time() {
@@ -129,8 +157,15 @@ check() {
     return 0
   fi
 
-  local at_risk
-  at_risk="$(apps | awk -F '\t' -v bound="$bound" '$1 < bound { print "  " $3 " (pid " $2 ")" }')"
+  local at_risk="" started pid name
+
+  while IFS=$'\t' read -r started pid name; do
+    if ((started < bound)) && may_hold_session "$pid"; then
+      at_risk+="  $name (pid $pid)"$'\n'
+    fi
+  done < <(apps)
+
+  at_risk="${at_risk%$'\n'}"
 
   if [[ -z "$at_risk" ]]; then
     return 0
