@@ -82,12 +82,15 @@ final class DropThroughPDFView: PDFView {
 final class BodyHostView: NSView {
   var onLayout: (() -> Void)?
 
-  /// True while the host holds the keyboard for a body that is gone. Only then can it become first
-  /// responder, so a click on a message or its margin leaves the keyboard where it was.
+  /// True while the host holds the keyboard for a body that is gone, or for a pane asked to focus
+  /// while it shows only a message. Only then can it become first responder, so AppKit never hands
+  /// it the keyboard unasked. A click on a message or its margin goes up to the pane, which asks
+  /// the viewer for focus.
   var isParking = false
 
-  /// Holds the keyboard while one body is gone and the next has not shown. It is no key view, so
-  /// Tab never stops here, and it adopts no key protocol, so it delivers no key to a controller.
+  /// Holds the keyboard while one body is gone and the next has not shown, and while a focused pane
+  /// shows only a message. It is no key view, so Tab never stops here, and it adopts no key
+  /// protocol, so it delivers no key to a controller.
   override var acceptsFirstResponder: Bool { isParking }
 
   override var canBecomeKeyView: Bool { false }
@@ -170,12 +173,17 @@ final class TextViewerView: NSView {
 
   override var isFlipped: Bool { true }
 
-  /// The responder that held the keyboard when the pane asked for focus with no document to take
-  /// it, or the body host after it took the keyboard from a body that went. A pane routed a file is
-  /// focused before its document shows. A Markdown page that a message replaces leaves the keyboard
-  /// with the host. The next document takes the keyboard once it shows, but only from this same
-  /// responder, so a focus the user moved meanwhile stays where it is. A pane nobody asked to focus
-  /// never takes the keyboard.
+  /// The responder the next document takes the keyboard from once it shows.
+  ///
+  /// It is the body host once the host holds the keyboard. The host takes it for a pane asked to
+  /// focus with no document to take it, and from a body that went. When the host could not take
+  /// the keyboard, it is the responder that held it instead.
+  ///
+  /// A pane routed a file is focused before its document shows. A Markdown page that a message
+  /// replaces leaves the keyboard with the host.
+  ///
+  /// The document takes the keyboard only from this same responder, so a focus the user moved
+  /// meanwhile stays where it is. A pane nobody asked to focus never takes the keyboard.
   private weak var focusWaitsOn: NSResponder?
   private var focusWanted = false
 
@@ -340,6 +348,13 @@ final class TextViewerView: NSView {
       return
     }
 
+    parkKeyboard()
+  }
+
+  /// Puts the keyboard on the body host, and the next document that shows takes it from there.
+  /// Returns false when the window would not move the keyboard.
+  @discardableResult
+  private func parkKeyboard() -> Bool {
     bodyHost.isParking = true
 
     guard window?.makeFirstResponder(bodyHost) == true else {
@@ -347,13 +362,15 @@ final class TextViewerView: NSView {
       FocusTrace.log(
         "the text viewer could not park the keyboard on its body host. "
           + FocusTrace.describe(window: window))
-      return
+      return false
     }
 
     FocusTrace.log("the text viewer parks the keyboard on its body host")
 
     focusWanted = true
     focusWaitsOn = bodyHost
+
+    return true
   }
 
   func show(_ body: TextViewerBody) {
@@ -474,6 +491,11 @@ final class TextViewerView: NSView {
     case .text: window?.makeFirstResponder(textView)
     case .markdown: markdownView?.focusPage()
     case .message:
+      // The pane asked for the keyboard, so it holds it now, as a pane that shows a document
+      // does. Left with the responder that had it, the keyboard stays in the pane the user left,
+      // and the window's focus mark follows it back there.
+      if parkKeyboard() { return }
+
       focusWanted = true
       focusWaitsOn = window?.firstResponder
 

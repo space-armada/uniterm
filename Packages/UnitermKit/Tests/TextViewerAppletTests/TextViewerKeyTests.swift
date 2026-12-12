@@ -234,10 +234,11 @@ final class TextViewerKeyTests: XCTestCase {
     }
   }
 
-  /// Catches a click on a message body or its margin that takes the keyboard. The host holds the
-  /// keyboard only while it parks it, so with the keyboard elsewhere a click leaves it there, and the
-  /// next Markdown page does not take it from where the user left it. While parked, a key the host
-  /// does not handle makes no beep.
+  /// Catches a message body or its margin that takes a click's keyboard itself. The host holds the
+  /// keyboard only while it parks it, so the view leaves a click to its pane, and the next Markdown
+  /// page does not take the keyboard from where it was. In the window, the pane gets the click and
+  /// asks the viewer for focus, which a window test proves. While parked, a key the host does not
+  /// handle makes no beep.
   func testAClickOnAMessageNeverTakesTheKeyboardUnlessItIsParked() async throws {
     let scratch = try Scratch(self)
     let markdown = try scratch.write("a.md", Data("# Slide\n".utf8))
