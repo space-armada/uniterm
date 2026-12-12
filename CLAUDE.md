@@ -70,6 +70,9 @@ session. Runs crashed Finder, WezTerm, and Chrome this way. See
   could crash an app, it exits 3 and names the apps. A session never passes `UI_NEW_DAEMON_OK=1` to get past it.
   It tells the user the named apps, and records the UI classes as not run. Only the user reopens the apps or
   accepts the risk.
+- Never end `testmanagerd`, and never suggest ending it, with `killall`, `kill`, or `launchctl`. A new daemon is
+  what puts every open app at risk. Two of the three restarts behind the crashes were such a command, typed by hand.
+  The daemon does not restart by itself between runs. See "Why the daemon restarted" in the report above.
 - After each local UI run, list `~/Library/Logs/DiagnosticReports` and its `Retired` folder. Look for reports
   newer than the run's start that are not uniterm's, such as `testmanagerd`, Finder, or another app.
 - Read each such report before acting on it. It counts against the run only when its process is `testmanagerd`, or

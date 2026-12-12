@@ -150,6 +150,7 @@ check() {
     echo "Each was running during an earlier UI run, under a daemon this run will not use. Quit and"
     echo "reopen each one, or run again with UI_NEW_DAEMON_OK=1 to accept the risk. Finder reopens with"
     echo "killall Finder. See spec/bugs/20261209-ui-test-run-crashed-finder-and-the-frontmost-app.md."
+    echo "Do not end testmanagerd. A new daemon puts every open app at risk, and clears nothing."
   } >&2
 
   return 3

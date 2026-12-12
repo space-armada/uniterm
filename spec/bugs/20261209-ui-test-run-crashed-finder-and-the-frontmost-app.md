@@ -170,8 +170,11 @@ were the first under a new daemon. The clean run at 01:22 lacked the class, and 
 
 - What reaches the user's apps. WezTerm and Chrome were never driven by a test. Whether XCUITest reaches only the
   frontmost app, or every app that becomes frontmost during a run, is unchecked.
-- Why `testmanagerd` restarts. The first restart followed its crash, which is a separate bug:
-  `spec/bugs/20261209-testmanagerd-crashed-as-a-ui-run-ended.md`. Why pid 71910 was gone by 00:16 is not in the log.
+- Why `testmanagerd` crashed at 22:21 on 2026-12-09. That is a separate bug:
+  `spec/bugs/20261209-testmanagerd-crashed-as-a-ui-run-ended.md`. The other two restarts are known. Pid 71910 was
+  ended at 22:56:34 by a `killall testmanagerd` typed in a terminal. Pid 14956 was ended at 03:58:34 on 2026-12-11 by
+  a `kill -9` typed in a terminal. See "Why the daemon restarted" in
+  `spec/reports/20261210-ui-run-app-crash-cause.md`.
 
 ### What uniterm's side did
 
