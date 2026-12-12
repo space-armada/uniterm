@@ -1,6 +1,6 @@
 # The scrubbed environment test crashes the test process when a scrubbed variable was set at launch
 
-**Status:** proposed (see [UTERM-074](../proposals/UTERM-074-the-terminal-engine-leaves-the-apps-environment-alone.md)); cause traced to libghostty's source, not yet run as a probe
+**Status:** fixed 2026-12-11 (see [UTERM-074](../proposals/UTERM-074-the-terminal-engine-leaves-the-apps-environment-alone.md))
 **Estimate:** medium; one non-trivial decision, shared with UTERM-074. Test-only fixes have no single correct form, and the engine-level fix belongs to that proposal.
 **Observed:** 2026-12-05, locally on macOS 26.7.3 (25G342), on `upstream/main` at "Merge pull request #174"
 
@@ -80,3 +80,18 @@ Traced 2026-12-08, during the review of UTERM-074.
 - The faulting read itself was not run as a probe. The Zig standard library that walks the slice was not read.
 - UTERM-074 is accepted. Its patch makes libghostty copy the environment at start, and its M1 adds the regression test
   this file's "Next step" asks for.
+
+## Fixed, 2026-12-11
+
+The test this file's "Next step" asks for is UTERM-074 M1's
+`GhosttyStartTests/testRemovingALaunchVariableAfterAnEngineStartedLeavesLaterEnginesWorking`. It starts an engine,
+unsets a variable present at launch, and starts a second engine and a shell. On the build without the new patch the
+probe died while the second engine loaded its config, so the traced cause is confirmed. With the patch it passes.
+
+libghostty now copies the environment at its start, and uniterm no longer unsets anything. The scrub list filters
+each shell's base instead.
+
+The repro now passes. `make test-package-select
+PACKAGE_TESTS=TerminalSessionIntegrationTests/testShellSeesTheScrubbedEnvironmentAndUnitermsIdentity` ran 1 test with 0
+failures, with `MAKELEVEL` from make in the environment. It passed again with `MFLAGS=-j` added. The whole class also
+passed under `make test-package-select`, 55 tests with 0 failures. Why CI escaped is still not explained.

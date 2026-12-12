@@ -1,6 +1,7 @@
 import AppKit
 import DirectoryTestSupport
 import FileCallProbe
+import TerminalTestSupport
 import Theme
 import XCTest
 
@@ -21,7 +22,6 @@ final class SurfaceCreationFileCallTests: XCTestCase {
   private var pasteboard: NSPasteboard!
   private var window: NSWindow!
   private var sessions: [any TerminalSession] = []
-  private var savedEnvironment: [String: String?] = [:]
 
   override func setUp() async throws {
     continueAfterFailure = false
@@ -35,25 +35,9 @@ final class SurfaceCreationFileCallTests: XCTestCase {
       at: sandbox.appending(path: "start"), withIntermediateDirectories: true)
     try Data().write(to: sandbox.appending(path: "home/.zshrc"))
 
-    for name in ["SHELL", "ZDOTDIR", "SSH_AUTH_SOCK", "SSH_ASKPASS", "MAKEFLAGS"] {
-      savedEnvironment[name] = getenv(name).map { String(cString: $0) }
-    }
-
-    setenv("SHELL", "/bin/zsh", 1)
-    setenv("ZDOTDIR", sandbox.appending(path: "home").path, 1)
-    setenv("SSH_AUTH_SOCK", "", 1)
-    unsetenv("SSH_ASKPASS")
-
-    let package = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let resources = package.appending(path: "Frameworks/GhosttyResources/ghostty")
-    let helper = package.deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Support/ghostty-bin", directoryHint: .isDirectory)
-
     pasteboard = NSPasteboard(name: NSPasteboard.Name("uniterm-test-\(UUID().uuidString)"))
-    engine = try GhosttyTerminalEngine(
-      configStore: TerminalConfigStore(directory: sandbox.appending(path: "config")),
-      resourcesDirectory: resources, helperDirectory: helper, palette: .latte,
+    engine = try TestTerminal.makeEngine(
+      configDirectory: sandbox.appending(path: "config"), home: sandbox.appending(path: "home"),
       pasteboard: pasteboard)
 
     window = NSWindow(
@@ -72,14 +56,6 @@ final class SurfaceCreationFileCallTests: XCTestCase {
     pasteboard.releaseGlobally()
     window.close()
     try? FileManager.default.removeItem(at: sandbox)
-
-    for (name, value) in savedEnvironment {
-      if let value {
-        setenv(name, value, 1)
-      } else {
-        unsetenv(name)
-      }
-    }
   }
 
   private func events() -> [fcp_event] {

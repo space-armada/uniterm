@@ -69,12 +69,13 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
   /// and picks shell integration for. A program launch ignores it.
   ///
   /// `baseEnvironment` is what the child starts from, in place of libghostty's copy of the process
-  /// environment. libghostty still applies its own removals and its own variables to it, then the
-  /// launch's environment. Nil starts the child from libghostty's copy.
+  /// environment. Its bytes reach the child unchanged. libghostty still applies its own removals and
+  /// its own variables to it, then the launch's environment. Nil starts the child from libghostty's
+  /// copy.
   init(
     app: ghostty_app_t, launch: TerminalLaunch, clipboardPolicy: TerminalClipboardPolicy,
     pasteboard: NSPasteboard, shellCommand: String? = nil,
-    baseEnvironment: [String: String]? = nil, registrar: (any ChildRegistrar)? = nil
+    baseEnvironment: BaseEnvironment? = nil, registrar: (any ChildRegistrar)? = nil
   ) throws {
     self.clipboardPolicy = clipboardPolicy
     self.pasteboard = pasteboard
@@ -120,14 +121,26 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
       config.command = UnsafePointer(copy(shellCommand))
     }
 
-    func variables(_ environment: [String: String]) -> [ghostty_env_var_s] {
-      environment.sorted { $0.key < $1.key }.map {
-        ghostty_env_var_s(key: UnsafePointer(copy($0.key)), value: UnsafePointer(copy($0.value)))
+    func copy(bytes: [UInt8]) -> UnsafeMutablePointer<CChar> {
+      let pointer = malloc(bytes.count + 1)!.bindMemory(to: CChar.self, capacity: bytes.count + 1)
+      for (index, byte) in bytes.enumerated() {
+        pointer[index] = CChar(bitPattern: byte)
       }
+      pointer[bytes.count] = 0
+      allocations.append(pointer)
+      return pointer
     }
 
-    var launchVariables = variables(launch.environment)
-    var baseVariables = baseEnvironment.map(variables) ?? []
+    var launchVariables = launch.environment.sorted { $0.key < $1.key }.map {
+      ghostty_env_var_s(key: UnsafePointer(copy($0.key)), value: UnsafePointer(copy($0.value)))
+    }
+
+    var baseVariables = (baseEnvironment?.variables ?? [:]).sorted {
+      $0.key.lexicographicallyPrecedes($1.key)
+    }.map {
+      ghostty_env_var_s(
+        key: UnsafePointer(copy(bytes: $0.key)), value: UnsafePointer(copy(bytes: $0.value)))
+    }
     config.use_base_env = baseEnvironment != nil
 
     let created = launchVariables.withUnsafeMutableBufferPointer { launchBuffer in

@@ -104,3 +104,18 @@ or a `make run` terminal. A child started after the unset did not hold the varia
 `testASuspendedReplForReview` failed at that assertion. With the fix it passes.
 
 Not checked: the app's console lines under Xcode itself. The probe stands in for that.
+
+## Note, 2026-12-11
+
+UTERM-074 M2 replaced the startup unset with a filter. uniterm's own process now keeps `OS_ACTIVITY_DT_MODE`, and the
+engine drops it, with the rest of the scrub list, from the base every terminal's child starts from. The REPL helper
+runs as a terminal session's program, so it still never sees the variable. The fix holds:
+
+- `InheritedEnvironment.names` still lists `OS_ACTIVITY_DT_MODE`, and
+  `InheritedEnvironmentTests/testListedVariablesAreRemovedAndOthersStay` still checks it.
+- `ChildEnvironmentTests/testAShellSeesNoScrubbedVariableEvenWhenItsBaseHoldsThem` puts every scrubbed name in an
+  engine's base, `OS_ACTIVITY_DT_MODE` among them, and a program in the session sees none of them.
+- The app's own log lines still reach a debugger, since the process keeps the variable, as the fix's probe found
+  it would.
+
+Not rerun: `ReplUITests`, since UI tests were out of this run's scope.

@@ -16,8 +16,8 @@ enum ShellPick {
   static let fallback = "/bin/sh"
 
   /// - Parameters:
-  ///   - environment: The process environment after the startup scrub, which is what libghostty
-  ///     reads.
+  ///   - environment: The engine's base without the scrubbed variables. libghostty reads its own
+  ///     copy of the process, which leaves out the same variables.
   ///   - parentIsInit: Whether the parent process is launchd. Finder, the Dock, and `open` start an
   ///     app that way.
   ///   - passwdShell: The shell of the user's passwd entry.
@@ -34,9 +34,12 @@ enum ShellPick {
     return fallback
   }
 
-  /// The pick for this process. The engine reads it once as it starts, since the parent can change
-  /// later, when the terminal that started uniterm closes.
-  static func forThisProcess() -> String {
+  /// The pick for this process, from the engine's filtered base. The engine reads it once as it
+  /// starts, since the parent can change later, when the terminal that started uniterm closes.
+  ///
+  /// The base carries no inherited `GHOSTTY_MAC_LAUNCH_SOURCE`, so that variable never decides
+  /// the pick, as it never decides libghostty's.
+  static func forThisProcess(environment: BaseEnvironment) -> String {
     var passwdShell: String?
 
     if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell {
@@ -44,7 +47,7 @@ enum ShellPick {
     }
 
     return path(
-      environment: ProcessInfo.processInfo.environment, parentIsInit: getppid() == 1,
+      environment: environment.strings, parentIsInit: getppid() == 1,
       passwdShell: passwdShell)
   }
 

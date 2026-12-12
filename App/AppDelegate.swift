@@ -75,12 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var scriptHost: ScriptHost?
   private var askingToQuit = false
 
-  /// The `UNITERM_` variables the process started with. The scrub of the inherited environment
-  /// removes them from the process, so they are read from here. Only debug builds honor them.
+  /// The `UNITERM_` variables the process started with, read once in `main`. Only debug builds
+  /// honor them.
   private let debugEnvironment: [String: String]
 
-  init(debugEnvironment: [String: String]) {
+  /// libghostty's start, made first in `main`. The terminal engine is built from it.
+  private let terminalStart: TerminalEngineStart
+
+  init(debugEnvironment: [String: String], terminalStart: TerminalEngineStart) {
     self.debugEnvironment = debugEnvironment
+    self.terminalStart = terminalStart
     let defaults = Self.makeDefaults(debugEnvironment)
     self.defaults = defaults
     self.settings = SettingsStore(defaults: defaults)
@@ -517,7 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The `ghostty` folder that the build copies into the bundle's resources. It holds the
   /// shell-integration scripts. The `terminfo` folder sits next to it.
-  private static func ghosttyResourcesDirectory() -> URL {
+  static func ghosttyResourcesDirectory() -> URL {
     let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
     return resources.appending(path: "ghostty", directoryHint: .isDirectory)
   }
@@ -540,8 +544,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let engine: GhosttyTerminalEngine
     do {
       engine = try GhosttyTerminalEngine(
+        start: terminalStart, base: terminalStart.environment,
         configStore: TerminalConfigStore(directory: try terminalConfigDirectory()),
-        resourcesDirectory: Self.ghosttyResourcesDirectory(),
         helperDirectory: Self.ghosttyHelperDirectory(), palette: appearance.palette,
         registrar: childGuard)
     } catch {
@@ -589,11 +593,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let settings = settings
 
-    // The UI tests turn off the place names, so a test's map never sends its center to Apple. The
-    // search stays, since it sends nothing until someone types.
-    let places =
-      ProcessInfo.processInfo.environment["UNITERM_PLACE_NAMES"] == "off"
-      ? PlaceServices(search: PlaceServices.apple.search) : PlaceServices.apple
+    #if DEBUG
+      let places = PlaceServices.apple(debugEnvironment: debugEnvironment)
+    #else
+      let places = PlaceServices.apple
+    #endif
 
     // Every viewer pane and File > Open ask through this panel. A debug build lets a UI test answer
     // it without showing the system's panel.

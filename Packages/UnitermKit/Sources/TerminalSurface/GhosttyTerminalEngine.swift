@@ -7,32 +7,73 @@ import Theme
 
 public enum TerminalEngineError: Error {
   case initFailed(code: Int32)
+
+  /// libghostty already started with other options. `started` says which: the resources directory
+  /// of the first start, or that another caller started it.
+  case startedWithOtherOptions(started: String)
   case invalidConfig([String])
   case appCreateFailed
   case surfaceCreateFailed
 }
 
+/// libghostty's one-time start, and the environment the process had right after it.
+///
+/// libghostty starts once per process. The app starts it first in `main`, so its own `LANG` and
+/// `LANGUAGE` edits happen before any uniterm or AppKit thread exists. The environment taken
+/// after them holds the `LANG` it chose.
+public struct TerminalEngineStart: Sendable {
+  /// libghostty's result, 0 for success. An engine given any other result refuses to start.
+  public let code: Int32
+
+  /// The process environment right after the start, unfiltered. The app gives it to its engine
+  /// as the base of every child.
+  public let environment: BaseEnvironment
+
+  /// Starts libghostty with uniterm's resources directory and its scrub list, then reads the
+  /// process environment. A later call returns the first call's result.
+  ///
+  /// - Throws: `TerminalEngineError.startedWithOtherOptions` when libghostty already started with
+  ///   another resources directory, or was started some other way. libghostty keeps the first
+  ///   start's options for the process.
+  @MainActor
+  public static func start(resourcesDirectory: URL) throws -> TerminalEngineStart {
+    if let first {
+      guard first.resources == resourcesDirectory.standardizedFileURL.path else {
+        throw TerminalEngineError.startedWithOtherOptions(started: first.resources)
+      }
+
+      return first.start
+    }
+
+    guard !GhosttyGlobal.hasStarted else {
+      throw TerminalEngineError.startedWithOtherOptions(started: "another caller's options")
+    }
+
+    let code = GhosttyGlobal.start(
+      resourcesDirectory: resourcesDirectory, scrubbedNames: InheritedEnvironment.names.sorted(),
+      scrubbedPrefixes: InheritedEnvironment.prefixes)
+    let start = TerminalEngineStart(code: code, environment: .ofThisProcess())
+
+    first = (resourcesDirectory.standardizedFileURL.path, start)
+    return start
+  }
+
+  @MainActor private static var first: (resources: String, start: TerminalEngineStart)?
+}
+
 /// Runs libghostty's one-time global setup. It passes a fixed argv, so command-line flags of
 /// uniterm never reach libghostty.
 ///
-/// libghostty starts once per process. The first start decides, and every later call returns its
-/// result.
-///
 /// At its start libghostty copies the process environment, and its own code reads only that copy.
 /// C libraries it links, such as its crash reporter and gettext, may still read the process.
+///
+/// Only `TerminalEngineStart` and single-process probes call this.
 @MainActor
 enum GhosttyGlobal {
   private static var result: Int32?
 
-  /// The start's result, 0 for success. It starts libghostty with no options when nothing has
-  /// started it yet.
-  static var initResult: Int32 {
-    if let result { return result }
-
-    let started = withProgramArguments { ghostty_init(1, $0) }
-    result = started
-    return started
-  }
+  /// True once anything has started libghostty in this process.
+  static var hasStarted: Bool { result != nil }
 
   /// Starts libghostty with the directory of its resources, which wins over an inherited
   /// `GHOSTTY_RESOURCES_DIR`, and the variables it must never read from the process environment.
@@ -107,30 +148,26 @@ public final class GhosttyTerminalEngine: TerminalEngine {
   /// them, so each instance writes them once before its first replay.
   private var launchersInstalled = false
 
-  /// The shell every tab runs, new or restored. It is read once, as the engine starts.
-  private let shell = ShellPick.forThisProcess()
+  /// The shell every tab runs, new or restored. It is chosen once, as the engine starts.
+  private let shell: String
 
-  /// What each new session's child starts its environment from.
-  enum ChildBase {
-    /// This process's environment as the session starts. libghostty keeps a copy of the
-    /// environment from its own start, so an edit made after that reaches a child only this way.
-    case process
+  /// What each new session's child starts its environment from: the given base without the
+  /// scrubbed variables. Nil starts the child from libghostty's own copy of the environment. Only
+  /// a test changes it, to see what libghostty does with a base of its own.
+  var childBase: BaseEnvironment?
 
-    /// libghostty's copy of the environment, taken at its start.
-    case libghosttyCopy
+  /// The `PATH` every shell gets, from the given base.
+  private let basePath: String?
 
-    case given([String: String])
-  }
-
-  var childBase = ChildBase.process
-
-  /// The search path a shell gets when uniterm itself was started with none.
+  /// The search path a shell gets when the base has none.
   static let defaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
   /// - Parameters:
-  ///   - resourcesDirectory: The `ghostty` directory that holds the shell-integration scripts, next
-  ///     to the `terminfo` directory. The engine always exports it as `GHOSTTY_RESOURCES_DIR`, so a
-  ///     value inherited from another Ghostty never decides which resources the shells use.
+  ///   - start: libghostty's start. A failed start makes this throw `initFailed`, before the
+  ///     engine writes anything.
+  ///   - base: The environment every child starts from. The app gives the environment of `start`.
+  ///     The engine filters it by `InheritedEnvironment` once, and takes `PATH` from it.
+  ///   - shell: The shell every tab runs. Nil picks by `ShellPick`'s rule from the filtered base.
   ///   - helperDirectory: The directory that holds uniterm's `ghostty` helper. Ghostty's shell
   ///     integration finds it through `GHOSTTY_BIN_DIR`. See `launchEnvironment`.
   /// `pasteboard` is the clipboard every session copies to, pastes from, and answers programs
@@ -139,22 +176,24 @@ public final class GhosttyTerminalEngine: TerminalEngine {
   /// `registrar` is told of every session's child, so the child ends if the app dies. Nil leaves
   /// the sessions unguarded.
   public init(
-    configStore: TerminalConfigStore, resourcesDirectory: URL, helperDirectory: URL,
-    palette: ThemePalette, pasteboard: NSPasteboard = .general,
-    registrar: (any ChildRegistrar)? = nil
+    start: TerminalEngineStart, base: BaseEnvironment, shell: String? = nil,
+    configStore: TerminalConfigStore, helperDirectory: URL, palette: ThemePalette,
+    pasteboard: NSPasteboard = .general, registrar: (any ChildRegistrar)? = nil
   ) throws {
+    guard start.code == 0 else {
+      throw TerminalEngineError.initFailed(code: start.code)
+    }
+
+    let filtered = InheritedEnvironment.filter(base)
+
+    self.childBase = filtered
+    self.basePath = filtered["PATH"]
+    self.shell = shell ?? ShellPick.forThisProcess(environment: filtered)
     self.pasteboard = pasteboard
     self.registrar = registrar
     self.store = configStore
     self.palette = palette
     self.helperDirectory = helperDirectory
-
-    setenv("GHOSTTY_RESOURCES_DIR", resourcesDirectory.path, 1)
-
-    let initResult = GhosttyGlobal.initResult
-    guard initResult == 0 else {
-      throw TerminalEngineError.initFailed(code: initResult)
-    }
 
     store.removeStaleFiles()
     let config = try makeConfig(for: palette)
@@ -210,8 +249,7 @@ public final class GhosttyTerminalEngine: TerminalEngine {
 
     var launch = launch
     launch.environment = Self.launchEnvironment(
-      launch.environment, helperDirectory: helperDirectory,
-      inheritedPath: ProcessInfo.processInfo.environment["PATH"])
+      launch.environment, helperDirectory: helperDirectory, inheritedPath: basePath)
 
     let replay = launch.program == nil ? launch.replay.flatMap(prepareReplay) : nil
 
@@ -219,19 +257,12 @@ public final class GhosttyTerminalEngine: TerminalEngine {
       launch.environment.merge(replay.environment) { $1 }
     }
 
-    let baseEnvironment: [String: String]? =
-      switch childBase {
-      case .process: ProcessInfo.processInfo.environment
-      case .libghosttyCopy: nil
-      case .given(let base): base
-      }
-
     let view: GhosttySurfaceView
     do {
       view = try GhosttySurfaceView(
         app: app, launch: launch, clipboardPolicy: clipboardPolicy, pasteboard: pasteboard,
         shellCommand: replay?.command ?? ShellPick.command(path: shell),
-        baseEnvironment: baseEnvironment, registrar: registrar)
+        baseEnvironment: childBase, registrar: registrar)
     } catch {
       if let file = replay?.file { try? FileManager.default.removeItem(at: file) }
       throw error
@@ -286,7 +317,7 @@ public final class GhosttyTerminalEngine: TerminalEngine {
   /// shell sees values uniterm chose. A launch's own value still wins.
   ///
   /// `GHOSTTY_BIN_DIR` names uniterm's helper, which stands in for `ghostty +ssh`. `PATH` is the
-  /// one uniterm inherited, without uniterm's own executable directory.
+  /// base's, without uniterm's own executable directory.
   static func launchEnvironment(
     _ environment: [String: String], helperDirectory: URL, inheritedPath: String?
   ) -> [String: String] {

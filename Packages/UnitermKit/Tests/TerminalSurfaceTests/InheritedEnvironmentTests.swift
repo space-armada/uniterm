@@ -3,14 +3,6 @@ import XCTest
 @testable import TerminalSurface
 
 final class InheritedEnvironmentTests: XCTestCase {
-  private func scrub(_ environment: [String: String]) -> (
-    kept: Set<String>, removed: [String: String]
-  ) {
-    var live = environment
-    let removed = InheritedEnvironment.scrub(environment: environment) { live[$0] = nil }
-    return (Set(live.keys), removed)
-  }
-
   /// Catches a scrub list that misses noise a shell would inherit, and one that removes what the
   /// user's session needs. Every listed name and prefix goes. `PATH`, `SSH_AUTH_SOCK`, `LANG`, and
   /// the names libghostty overwrites anyway stay.
@@ -23,44 +15,63 @@ final class InheritedEnvironmentTests: XCTestCase {
     ]
     let kept = ["PATH", "SSH_AUTH_SOCK", "LANG", "HOME", "TERM", "TERM_PROGRAM", "COLORTERM"]
 
-    let result = scrub(Dictionary(uniqueKeysWithValues: (noise + kept).map { ($0, "x") }))
+    let base = BaseEnvironment(
+      Dictionary(uniqueKeysWithValues: (noise + kept).map { ($0, "x") }))
 
-    XCTAssertEqual(result.kept, Set(kept))
-    XCTAssertEqual(Set(result.removed.keys), Set(noise))
-  }
-
-  /// Catches a scrub that drops `UNITERM_` values before the app can read them. The values come
-  /// back in the result, and the variables are gone from the live environment.
-  func testUnitermVariablesAreReturnedAfterBeingRemoved() {
-    let result = scrub(["UNITERM_DEFAULTS_PATH": "/tmp/d.plist", "PATH": "/usr/bin"])
-
-    XCTAssertEqual(result.removed, ["UNITERM_DEFAULTS_PATH": "/tmp/d.plist"])
-    XCTAssertEqual(result.kept, ["PATH"])
+    XCTAssertEqual(Set(InheritedEnvironment.filter(base).strings.keys), Set(kept))
   }
 
   /// Catches a prefix match that is looser than the listed prefixes. A name that only contains
   /// the prefix, or differs by case, stays.
   func testPrefixesMatchOnlyAtTheStart() {
-    let result = scrub(["MY_GHOSTTY_X": "1", "ghostty_x": "1", "UNITERMS": "1", "MAKEFLAGS2": "1"])
+    let names = ["MY_GHOSTTY_X", "ghostty_x", "UNITERMS", "MAKEFLAGS2"]
+    let base = BaseEnvironment(Dictionary(uniqueKeysWithValues: names.map { ($0, "1") }))
 
-    XCTAssertEqual(result.kept, ["MY_GHOSTTY_X", "ghostty_x", "UNITERMS", "MAKEFLAGS2"])
-    XCTAssertTrue(result.removed.isEmpty)
+    XCTAssertEqual(InheritedEnvironment.filter(base), base)
   }
 
-  /// Catches a process scrub that does not reach the real environment.
-  func testScrubProcessUnsetsRealVariables() {
-    setenv("MAKELEVEL", "3", 1)
-    setenv("UNITERM_TEST_KNOB", "on", 1)
-    defer {
-      unsetenv("MAKELEVEL")
-      unsetenv("UNITERM_TEST_KNOB")
+  /// Catches a filter that changes a kept value's bytes, or keeps a scrubbed name whose own bytes
+  /// are not valid UTF-8. Foundation would turn the bad bytes into U+FFFD.
+  func testTheFilterKeepsExactBytes() throws {
+    let base = BaseEnvironment.decoding(entries: [
+      Array("KEPT=".utf8) + [0xFF, 0x41],
+      Array("GHOSTTY_".utf8) + [0xFE] + Array("=gone".utf8),
+    ])
+
+    let filtered = InheritedEnvironment.filter(base)
+
+    XCTAssertEqual(filtered.variables, [Array("KEPT".utf8): [0xFF, 0x41]])
+  }
+
+  /// Catches a debug reader that drops a `UNITERM_` value or returns another variable.
+  func testDebugVariablesAreTheUnitermOnes() {
+    let base = BaseEnvironment(["UNITERM_DEFAULTS_PATH": "/tmp/d.plist", "PATH": "/usr/bin"])
+
+    XCTAssertEqual(
+      InheritedEnvironment.debugVariables(in: base), ["UNITERM_DEFAULTS_PATH": "/tmp/d.plist"])
+  }
+
+  /// Catches a snapshot that misreads `environ`: an entry with no `=`, an empty name, or a name
+  /// that appears twice, where the first entry wins as `getenv` reads it.
+  func testEntriesReadAsGetenvReadsThem() {
+    let base = BaseEnvironment.decoding(entries: [
+      Array("A=1".utf8), Array("NOEQUALS".utf8), Array("=empty-name".utf8), Array("A=2".utf8),
+      Array("B=x=y".utf8), Array("C=".utf8),
+    ])
+
+    XCTAssertEqual(base.strings, ["A": "1", "B": "x=y", "C": ""])
+  }
+
+  /// Catches a snapshot of this process that disagrees with Foundation's on a value Foundation can
+  /// hold. Only the names go in the message, since the values can hold the developer's secrets.
+  func testThisProcessMatchesFoundationsView() {
+    let snapshot = BaseEnvironment.ofThisProcess().strings
+    let foundation = ProcessInfo.processInfo.environment
+
+    let differing = Set(snapshot.keys).union(foundation.keys).filter {
+      snapshot[$0] != foundation[$0]
     }
-
-    let removed = InheritedEnvironment.scrubProcess()
-
-    XCTAssertEqual(removed["MAKELEVEL"], "3")
-    XCTAssertEqual(removed["UNITERM_TEST_KNOB"], "on")
-    XCTAssertNil(getenv("MAKELEVEL"))
-    XCTAssertNil(getenv("UNITERM_TEST_KNOB"))
+    XCTAssertEqual(
+      differing.sorted(), [], "the snapshot and Foundation disagree on these variables")
   }
 }

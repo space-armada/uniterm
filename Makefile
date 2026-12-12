@@ -310,7 +310,7 @@ lint: fmt-check ## Lint Swift sources and check the scripts parse
 	sh -n Support/ghostty-bin/ghostty
 
 .PHONY: check
-check: check-ghosttykit-imports check-private-webkit check-janet-isolation check-resolved-directory check-janet-vendor check-test-defaults check-test-pasteboards check-log-store-tests check-ui-wheel check-external-versions ## Check the Swift language mode, the GhosttyKit, private WebKit, and Janet boundaries, that no raw path reaches a terminal start, the vendored Janet, test defaults domains, test pasteboard names, log store tests, UI test wheels, external versions, and that the sandbox is off
+check: check-ghosttykit-imports check-private-webkit check-janet-isolation check-resolved-directory check-janet-vendor check-test-defaults check-test-pasteboards check-log-store-tests check-ui-wheel check-external-versions check-no-setenv ## Check the Swift language mode, the GhosttyKit, private WebKit, and Janet boundaries, that no raw path reaches a terminal start, the vendored Janet, test defaults domains, test pasteboard names, log store tests, UI test wheels, external versions, that nothing edits the process environment, and that the sandbox is off
 	scripts/check-swift-mode.sh
 	scripts/check-sandbox-off.sh
 
@@ -335,6 +335,11 @@ check-ui-wheel: ## Fail when a UI test sends an XCUI wheel outside the shared ca
 check-external-versions: ## Fail when an external version moves off 0 without being declared stable
 	scripts/check-external-versions.sh --self-test
 	scripts/check-external-versions.sh
+
+.PHONY: check-no-setenv
+check-no-setenv: ## Fail when code linked into the app or the package test process calls setenv, unsetenv, or putenv
+	scripts/check-no-setenv.sh --self-test
+	scripts/check-no-setenv.sh
 
 .PHONY: check-resolved-directory
 check-resolved-directory: ## Fail when a raw path could reach a terminal session start, or a second resolver is built

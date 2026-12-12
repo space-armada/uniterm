@@ -2,6 +2,7 @@ import AppKit
 import DirectoryTestSupport
 import ProcessInspection
 import ProcessTestSupport
+import TerminalTestSupport
 import Theme
 import XCTest
 
@@ -24,7 +25,6 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   private var pasteboard: NSPasteboard!
   private var window: NSWindow!
   private var sessions: [any TerminalSession] = []
-  private var savedEnvironment: [String: String?] = [:]
   private var baselineChildren: Set<pid_t> = []
 
   /// Folders whose permissions a test changed, restored in tearDown so the sandbox can be removed.
@@ -44,39 +44,21 @@ final class TerminalSessionIntegrationTests: XCTestCase {
       at: sandbox.appending(path: "fallback-home"), withIntermediateDirectories: true)
     try Data().write(to: sandbox.appending(path: "home/.zshrc"))
 
-    resources = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Frameworks/GhosttyResources/ghostty")
+    resources = TestTerminal.resources
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: resources.appending(path: "shell-integration").path),
       "run `make build` so Ghostty's resources exist")
 
-    helper = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Support/ghostty-bin", directoryHint: .isDirectory)
+    helper = TestTerminal.helper
     XCTAssertTrue(
       FileManager.default.isExecutableFile(atPath: helper.appending(path: "ghostty").path),
       "uniterm's ghostty helper is missing or not executable")
 
     // The shell must not read the developer's dotfiles, which may prompt for an ssh passphrase.
-    // ZDOTDIR goes in the process environment, since Ghostty's zsh integration reads it there and
-    // restores it for the user's startup files. A ZDOTDIR passed as a launch variable would
-    // override the integration's own.
-    for name in [
-      "SHELL", "ZDOTDIR", "SSH_AUTH_SOCK", "SSH_ASKPASS", "MAKEFLAGS", "GHOSTTY_RESOURCES_DIR",
-    ] {
-      savedEnvironment[name] = getenv(name).map { String(cString: $0) }
-    }
-
-    setenv("SHELL", "/bin/zsh", 1)
-    setenv("ZDOTDIR", sandbox.appending(path: "home").path, 1)
-    setenv("SSH_AUTH_SOCK", "", 1)
-    unsetenv("SSH_ASKPASS")
+    // The engine's base points ZDOTDIR at the sandbox and turns off the ssh agent and askpass.
     pasteboard = NSPasteboard(name: NSPasteboard.Name("uniterm-test-\(UUID().uuidString)"))
-    engine = try GhosttyTerminalEngine(
-      configStore: TerminalConfigStore(directory: sandbox.appending(path: "config")),
-      resourcesDirectory: resources, helperDirectory: helper, palette: .latte,
+    engine = try TestTerminal.makeEngine(
+      configDirectory: sandbox.appending(path: "config"), home: sandbox.appending(path: "home"),
       pasteboard: pasteboard)
 
     window = NSWindow(
@@ -114,15 +96,6 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     pasteboard.releaseGlobally()
     window.close()
     try? FileManager.default.removeItem(at: sandbox)
-
-    for (name, value) in savedEnvironment {
-      if let value {
-        setenv(name, value, 1)
-      } else {
-        unsetenv(name)
-      }
-    }
-    savedEnvironment = [:]
   }
 
   private func startShell(
@@ -397,6 +370,79 @@ final class TerminalSessionIntegrationTests: XCTestCase {
 
     let left = try FileManager.default.contentsOfDirectory(atPath: engine.replayDirectory.path)
     XCTAssertFalse(left.contains { $0.hasPrefix("replay-") }, "the replay file was kept: \(left)")
+  }
+
+  /// Catches an engine that runs any shell but the one it was given: for a new shell, for a
+  /// replay, or for a new shell after a palette change rebuilt its config. The given shell is a
+  /// script no developer has as a login shell, so the test cannot pass on the developer's own
+  /// shell.
+  func testEveryShellRunsTheGivenShellForNewTabsReplaysAndAfterAPaletteChange() async throws {
+    let (shell, noted) = try makeNotingShell()
+
+    engine = try TestTerminal.makeEngine(
+      configDirectory: sandbox.appending(path: "config-given"),
+      home: sandbox.appending(path: "home"), shell: shell.path, pasteboard: pasteboard)
+
+    _ = try startShell()
+    try await waitUntil("the given shell in a new tab") { noted().count == 1 }
+
+    let replay = try startShell(replay: "EARLIER-GIVEN\n")
+    try await waitUntil("the given shell in a replay") { noted().count == 2 }
+    try await waitUntil("the replayed text") { self.screen(replay).contains("EARLIER-GIVEN") }
+
+    try engine.apply(palette: .mocha)
+    _ = try startShell()
+    try await waitUntil("the given shell after a palette change") { noted().count == 3 }
+
+    XCTAssertEqual(noted(), Array(repeating: shell.path, count: 3))
+  }
+
+  /// Catches an engine given no shell that picks from the process or from its unfiltered base. The
+  /// base says uniterm was started from a terminal whose `SHELL` is the noting script. It also
+  /// holds `GHOSTTY_MAC_LAUNCH_SOURCE=app`, which the scrub list removes. Read from the unfiltered
+  /// base, that variable would mark a desktop start and pick the passwd shell. Read from the
+  /// process, the developer's own `SHELL` would win.
+  func testWithNoShellGivenTheEnginePicksFromItsFilteredBase() async throws {
+    try XCTSkipIf(getppid() == 1, "a test process started by launchd always takes the passwd shell")
+
+    let (shell, noted) = try makeNotingShell()
+    var base = try TestTerminal.shellBase(home: sandbox.appending(path: "home"))
+    base["TERM_PROGRAM"] = "uniterm-test-terminal"
+    base["SHELL"] = shell.path
+    base["GHOSTTY_MAC_LAUNCH_SOURCE"] = "app"
+
+    engine = try TestTerminal.makeEngine(
+      configDirectory: sandbox.appending(path: "config-picked"),
+      home: sandbox.appending(path: "home"), base: base, shell: nil, pasteboard: pasteboard)
+
+    _ = try startShell()
+    try await waitUntil("the base's shell in a new tab") { noted().count == 1 }
+
+    XCTAssertEqual(noted(), [shell.path])
+  }
+
+  /// Writes a shell that notes its own path in a file and then waits, and returns it with a
+  /// reader of the paths noted so far. The kernel runs a `#!` script with its path as `$0`, so the
+  /// login name libghostty gives it does not show.
+  private func makeNotingShell() throws -> (shell: URL, noted: () -> [String]) {
+    let runs = sandbox.appending(path: "shell-runs")
+    let shell = sandbox.appending(path: "bin/noting-shell")
+    try FileManager.default.createDirectory(
+      at: shell.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try """
+    #!/bin/sh
+    printf '%s\\n' "$0" >> '\(runs.path)'
+    exec /bin/sh -c 'read x'
+
+    """.write(to: shell, atomically: true, encoding: .utf8)
+    XCTAssertEqual(chmod(shell.path, 0o755), 0)
+
+    let noted = {
+      ((try? String(contentsOf: runs, encoding: .utf8)) ?? "").split(separator: "\n").map(
+        String.init)
+    }
+
+    return (shell, noted)
   }
 
   /// Catches a pane that stays open after its shell ends.
@@ -1503,19 +1549,21 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   }
 
   /// Catches a shell that inherits noise or another Ghostty's resources, and one that reports
-  /// libghostty's name. The test process starts with `MAKEFLAGS` set, runs the startup scrub, and
-  /// then inherits a `GHOSTTY_RESOURCES_DIR` that points nowhere. The shell sees no `MAKEFLAGS`,
-  /// the engine's own resources directory, and `TERM_PROGRAM=uniterm` with uniterm's version. The
-  /// harness cannot run the app's `main`, so it calls the same scrub function that `main` calls.
+  /// libghostty's name. The engine's base holds `MAKEFLAGS` and a `GHOSTTY_RESOURCES_DIR` that
+  /// points nowhere, as a uniterm started from `make` inside Ghostty would. The shell sees no
+  /// `MAKEFLAGS`, the start's own resources directory, and `TERM_PROGRAM=uniterm` with uniterm's
+  /// version.
+  ///
+  /// Under `make`, this process's own environment holds `MAKELEVEL` and others the scrub list
+  /// names, and they stay in it. Only the engine's filter keeps them from the shell.
   func testShellSeesTheScrubbedEnvironmentAndUnitermsIdentity() async throws {
-    setenv("MAKEFLAGS", "-j8", 1)
-    _ = InheritedEnvironment.scrubProcess()
-    setenv("GHOSTTY_RESOURCES_DIR", "/nonexistent/other-ghostty", 1)
+    var base = try TestTerminal.shellBase(home: sandbox.appending(path: "home"))
+    base["MAKEFLAGS"] = "-j8"
+    base["GHOSTTY_RESOURCES_DIR"] = "/nonexistent/other-ghostty"
 
-    engine = try GhosttyTerminalEngine(
-      configStore: TerminalConfigStore(directory: sandbox.appending(path: "config-env")),
-      resourcesDirectory: resources, helperDirectory: helper, palette: .latte,
-      pasteboard: pasteboard)
+    engine = try TestTerminal.makeEngine(
+      configDirectory: sandbox.appending(path: "config-env"), home: sandbox.appending(path: "home"),
+      base: base, pasteboard: pasteboard)
 
     let session = try startShell()
     try await waitUntil("an idle prompt") { !session.isRunningSomething }

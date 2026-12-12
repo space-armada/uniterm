@@ -410,6 +410,12 @@ let package = Package(
     .target(
       name: "ProcessTestSupport", dependencies: ["ProcessInspection"],
       path: "Tests/ProcessTestSupport"),
+    // The one way a package test starts libghostty and builds a terminal engine, and a reader of
+    // the environment a terminal's child saw.
+    .target(
+      name: "TerminalTestSupport",
+      dependencies: ["ChildGuardWire", "DirectoryTestSupport", "TerminalSurface", "Theme"],
+      path: "Tests/TerminalTestSupport"),
     // Reads this test process's own entries back from the unified log. Only the `*LogStoreTests`
     // classes use it, and `make test-package` runs them in a test process of their own.
     .target(name: "LogTestSupport", path: "Tests/LogTestSupport"),
@@ -579,7 +585,7 @@ let package = Package(
         "DirectoryTestSupport",
         "ReplApplet", "AppletKit", "ScriptHost", "ScriptWire", "StatusKit", "TerminalSurface",
         "WindowKit", "Preferences", "AppletTestSupport", "ScriptTestSupport", "DefaultsTestSupport",
-        "ProcessInspection", "ScriptHelper",
+        "ProcessInspection", "ScriptHelper", "TerminalTestSupport",
       ]),
     .testTarget(name: "PaneModelTests", dependencies: ["PaneModel"]),
     .testTarget(name: "ProcessInspectionTests", dependencies: ["ProcessInspection"]),
@@ -614,7 +620,7 @@ let package = Package(
       name: "TerminalSurfaceTests",
       dependencies: [
         "ChildGuardWire", "DirectoryTestSupport", "FileCallProbe", "TerminalSurface", "Theme",
-        "ProcessInspection", "ProcessTestSupport",
+        "ProcessInspection", "ProcessTestSupport", "TerminalTestSupport",
       ]),
     .testTarget(
       name: "WindowKitTests",

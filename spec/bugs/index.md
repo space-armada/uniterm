@@ -74,10 +74,10 @@
 | [20261127-image-load-messages-say-image-twice](20261127-image-load-messages-say-image-twice.md) | The image viewer's load messages say "image" twice | fixed |
 | [20261127-input-records-lost-to-log-quarantine](20261127-input-records-lost-to-log-quarantine.md) | The unified log can drop every input record of a UI test iteration, and the kept log shows no sign of it | fixed |
 | [20261127-reaper-log-test-reads-no-entries-in-some-full-runs](20261127-reaper-log-test-reads-no-entries-in-some-full-runs.md) | The reaper's log test reads no log entries in some full package runs | fixed |
-| [20261127-terminal-test-exits-silently-under-make-select](20261127-terminal-test-exits-silently-under-make-select.md) | A terminal test ends the test process with no result under `make test-package-select` | proposed |
+| [20261127-terminal-test-exits-silently-under-make-select](20261127-terminal-test-exits-silently-under-make-select.md) | A terminal test ends the test process with no result under `make test-package-select` | fixed |
 | [20261127-ui-test-run-fails-in-a-fresh-checkout](20261127-ui-test-run-fails-in-a-fresh-checkout.md) | A local UI test run fails at once in a checkout with no test build folder | fixed |
 | [20261127-closing-a-terminal-whose-shell-is-stopped-may-hang-the-app](20261127-closing-a-terminal-whose-shell-is-stopped-may-hang-the-app.md) | Closing a terminal whose shell is stopped may block the main thread until the shell continues | fixed |
-| [20261127-terminal-engine-changes-the-apps-own-environment](20261127-terminal-engine-changes-the-apps-own-environment.md) | Starting the terminal engine edits the whole process's environment, which leaks between tests | proposed |
+| [20261127-terminal-engine-changes-the-apps-own-environment](20261127-terminal-engine-changes-the-apps-own-environment.md) | Starting the terminal engine edits the whole process's environment, which leaks between tests | fixed |
 | [20261127-post-status-at-producer-limit-says-no-window](20261127-post-status-at-producer-limit-says-no-window.md) | `post-status` at the producer limit is refused as "uniterm has no window to show the message" | fixed |
 | [20261127-pending-request-line-shows-unmarked-self-reported-name](20261127-pending-request-line-shows-unmarked-self-reported-name.md) | A "Pending request:" line can show a program's self-reported name with no unverified marker | fixed |
 | [20261128-setuid-programs-cannot-find-xterm-ghostty](20261128-setuid-programs-cannot-find-xterm-ghostty.md) | A setuid program such as `top` cannot find the `xterm-ghostty` terminfo entry | wont-fix |
@@ -90,7 +90,7 @@
 | [20261128-open-history-misses-a-pane-close](20261128-open-history-misses-a-pane-close.md) | An open message history keeps a closed pane marked open | fixed |
 | [20261128-split-down-nudges-the-neighbor-pane](20261128-split-down-nudges-the-neighbor-pane.md) | Splitting a pane moves its untouched neighbor by a few points | fixed |
 | [20261128-controllers-detail-has-no-height-bound](20261128-controllers-detail-has-no-height-bound.md) | A long entry may push the Controllers window's Revoke button off the screen | fixed |
-| [20261129-scrubbed-environment-test-crashes-with-an-extra-variable](20261129-scrubbed-environment-test-crashes-with-an-extra-variable.md) | The scrubbed-environment terminal test crashes when the run's environment holds a variable it scrubs | proposed |
+| [20261129-scrubbed-environment-test-crashes-with-an-extra-variable](20261129-scrubbed-environment-test-crashes-with-an-extra-variable.md) | The scrubbed-environment terminal test crashes when the run's environment holds a variable it scrubs | fixed |
 | [20261129-history-cursor-lost-on-a-status-change](20261129-history-cursor-lost-on-a-status-change.md) | An open message history loses its row cursor whenever the status changes | fixed |
 | [20261129-superseded-discard-question-still-shows](20261129-superseded-discard-question-still-shows.md) | A map's superseded discard question still shows before the current one | fixed |
 | [20261129-unresolved-host-clears-the-address-bar](20261129-unresolved-host-clears-the-address-bar.md) | A typed address whose host does not resolve disappears from the address bar | fixed |
@@ -102,7 +102,7 @@
 | [20261201-debugger-pause-at-connect-shows-inspector](20261201-debugger-pause-at-connect-shows-inspector.md) | A page that pauses at once can show the hidden inspector's window while it connects | fixed |
 | [20261201-login-cookie-lost-on-quick-quit](20261201-login-cookie-lost-on-quick-quit.md) | A site's login can be lost when the user quits right after signing in | fixed |
 | [20261204-inspector-connect-failure-test-fails-alone](20261204-inspector-connect-failure-test-fails-alone.md) | The inspector connect-failure test fails when it runs alone | fixed |
-| [20261205-environment-test-crashes-ghostty-under-make](20261205-environment-test-crashes-ghostty-under-make.md) | The scrubbed environment test crashes the test process when a scrubbed variable was set at launch | proposed |
+| [20261205-environment-test-crashes-ghostty-under-make](20261205-environment-test-crashes-ghostty-under-make.md) | The scrubbed environment test crashes the test process when a scrubbed variable was set at launch | fixed |
 | [20261205-terminal-questions-outlive-their-tab](20261205-terminal-questions-outlive-their-tab.md) | The terminal's close-tabs and clipboard questions stay up after the tabs they ask about are gone | fixed |
 | [20261205-close-tab-question-names-the-tab-twice](20261205-close-tab-question-names-the-tab-twice.md) | The terminal's close-tab question names the selected tab twice | fixed |
 | [20261205-slide-alt-text-box-keeps-an-old-type-size](20261205-slide-alt-text-box-keeps-an-old-type-size.md) | A slide's alt-text box keeps the type size it was first measured at | fixed |

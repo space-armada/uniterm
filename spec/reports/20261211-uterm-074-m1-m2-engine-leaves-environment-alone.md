@@ -128,4 +128,92 @@ The As built block lists every read. Two matter for M2:
 
 ## M2: the engine leaves the process environment alone
 
-In progress.
+Commit: "Stop editing the app's own environment, and give each shell a filtered copy".
+
+`main` now starts libghostty first, before any AppKit object exists, with the resources directory and the scrub list.
+It then takes a snapshot of the environment from libc's `environ`, with each value's exact bytes. The engine is given
+the start result and that base. It filters the base once by the scrub list and hands it to each surface. The engine no
+longer starts libghostty, and no app or package code calls `setenv`, `unsetenv`, or `putenv`.
+
+- The scrub is now a pure filter over the base. `scrubProcess()` is gone.
+- `GHOSTTY_BIN_DIR`, `PATH`, and a launch's own values stay per-surface variables, applied last. `PATH` comes from
+  the base, read as text.
+- The shell pick reads the filtered base. An optional shell given to the engine replaces it, for new shells and
+  replay alike. Tests give zsh.
+- A second start with other options throws. So does a start after something else started libghostty.
+- `main` reads the `UNITERM_` debug variables without removing them. `UNITERM_PLACE_NAMES=off` now works in a debug
+  build, through a small package function with a test.
+- Six test classes stopped editing the process environment. They give the engine a base and a shell through one
+  shared test entry, `TestTerminal`.
+- `scripts/check-no-setenv.sh` fails on the three calls in code linked into the app or the package test process. It
+  leaves out the vendored Janet files and executable targets, and allows two calls, each pinned to its file: the
+  `uniterm` command's loader scrub and M1's probe. `make check` runs it with its self-test.
+
+### How the milestone was built
+
+A first implementer wrote most of it and then waited 35 minutes on a cg approval prompt. It had run the new script
+directly, and cg has no rule for it. The coordinator stopped it and started a second implementer on the work in the
+tree, with a brief that runs the script only through `make`. The second one verified the draft against each check and
+finished it. The first brief should have said that a new script runs only through its Makefile target.
+
+### Checks
+
+- `make fmt`, `make lint`, `make check` with the new target, `xcodebuild build-for-testing`: pass.
+- `caffeinate -dimsu make test-package`, three full runs in a row on one tree: 7,066 tests each, no failure, 1,027 s,
+  1,022 s, and 1,022 s. No run showed a "local hostname" failure. Three clean runs do not prove an intermittent
+  failure gone.
+- After those runs, the review's fixes touched comments, one test's failure message, the check script, and the
+  proposal. The four touched test classes, `make check`, and the test build passed on the final tree. The full suite
+  did not run again.
+- **Not run: `TerminalUITests`, `MapViewerUITests`, `TabsUITests`, `ReplUITests`.** The daemon guard exited 3, naming
+  the same ten apps as in the first row's report. This milestone changes the app's launch path, so these matter more
+  than the other rows' UI classes. No test drives the launch failure alert, and the wiring of
+  `UNITERM_PLACE_NAMES` from `main` to the map rests on `MapViewerUITests`.
+
+Scope: the plan's list. `TabsUITests` and `ReplUITests` joined the UI classes, since both run shells.
+
+### Best guesses
+
+Each is in the proposal's Decision Log, dated 2026-12-11.
+
+- The snapshot keeps exact bytes, read from `environ`. `PATH` is the one exception: the engine reads it as text and
+  sets it per surface, so a `PATH` that is not valid UTF-8 would reach a shell changed.
+- The start entry takes only the resources directory. The scrub list is fixed inside it.
+- The given-shell test's second shell is a script that notes it ran, not `/bin/bash`. A real bash login shell would
+  read the developer's dotfiles.
+- "Who picks the shell a new terminal runs" now states the user's decision of 2026-12-10, from the bug file "A new
+  tab and a restored tab can run different shells", in the user's words from that file. The 2026-12-08 choice moved
+  to the options not taken. The function's name, the filtered base, and the engine's optional shell are mechanism,
+  and sit in the run-decided decision beside it.
+
+### Review
+
+- No correctness or security defect. The reviewer traced every place the app starts a child: terminal sessions and
+  the REPL, the media helpers, the child guard, exec drivers, `NSWorkspace` opens, and libghostty's link opener. No
+  scrubbed variable reaches a child it could not reach before. The ADR check agrees, against ADR-10.
+- A debug-only side effect: the `UNITERM_` helper overrides, such as `UNITERM_IMAGE_HELPER`, work again in debug
+  builds. The old launch scrub removed them before anything read them. Release builds never read them.
+- Fixed: the shell decision used the marker for a frozen proposal, and its log entry named the function as if the
+  user had. It is rewritten as above.
+- Fixed: the decision on exact bytes did not name the `PATH` exception, and M2's shell check did not say which part
+  uses a script.
+- Fixed: a comment claimed libghostty's locale edits happen before any other thread can read the environment.
+  libghostty's own crash reporter thread may. The comment now claims only that no uniterm or AppKit thread exists.
+- Fixed: a test printed every environment value on failure. It prints names only now.
+- Fixed: the check script's string stripper misread an interpolation with an escaped quote inside, and could miss a
+  call on that line. A scanner that tracks nesting replaced it, and the new self-test cases failed before the fix.
+  The vendored list gained `CJanet/Unbuilt/shell.c`.
+- ADR check: no conflict, no deviation. No candidate: the 2026-12-08 review already ruled that "uniterm never edits
+  its process environment" does not earn an ADR.
+- Reviewer notes, not acted on: the launch-source branch of the shell pick is unreachable in the app now, as a
+  faithful copy of libghostty's rule. `UNITERM_REPL_TRACE_SIGINT` is read in release builds, as before this change.
+
+### Bug files
+
+- Closed as fixed, each checked against its own repro: `20261127-terminal-test-exits-silently-under-make-select`,
+  `20261129-scrubbed-environment-test-crashes-with-an-extra-variable`,
+  `20261205-environment-test-crashes-ghostty-under-make`.
+- Closed: `20261127-terminal-engine-changes-the-apps-own-environment`. Its "local hostname" failure showed in none of
+  the three runs, which is the mitigation the proposal's risk states. The file says the cause stays unexplained.
+- Noted, status unchanged: `20261206-repl-shows-os-log-errors-before-its-prompt`. Its fix still holds through the
+  filter, by a package test. `ReplUITests` did not run.

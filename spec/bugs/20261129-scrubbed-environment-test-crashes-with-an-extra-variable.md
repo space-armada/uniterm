@@ -1,6 +1,6 @@
 # The scrubbed-environment terminal test crashes when the run's environment holds a variable it scrubs
 
-**Status:** proposed (see [UTERM-074](../proposals/UTERM-074-the-terminal-engine-leaves-the-apps-environment-alone.md))
+**Status:** fixed 2026-12-11 (see [UTERM-074](../proposals/UTERM-074-the-terminal-engine-leaves-the-apps-environment-alone.md))
 **Estimate:** medium; one non-trivial decision, shared with UTERM-074. A test-only fix is small, but it has no single correct form. The engine-level fix belongs to that proposal.
 
 ## Observed
@@ -68,3 +68,14 @@ Re-verified 2026-12-05.
   A child-process shell keeps the process environment intact but changes what the test proves. A guard in
   `scrubProcess` that refuses to run after an engine exists changes a public behavior. Several options are equally
   correct, and the choice shapes UTERM-074's milestones. So the decision is non-trivial.
+
+## Fixed, 2026-12-11
+
+UTERM-074 took the engine-level change. Its M1 probe confirmed the cause this file gives: on the build without the new
+patch, the process died as its second engine loaded its config, right after the `unsetenv`. libghostty now copies the
+environment at its start. M2 removed `scrubProcess`. The scrub list now filters each shell's base, and the test gives
+its engine a base that holds `MAKEFLAGS` and a stale `GHOSTTY_RESOURCES_DIR`.
+
+Both repros now pass. `make test-package-select` with the one test ran 1 test with 0 failures. It passed again with
+`UNITERM_PROBE=1` added to make's environment. The same fix closes
+`20261127-terminal-test-exits-silently-under-make-select` and `20261205-environment-test-crashes-ghostty-under-make`.

@@ -1,5 +1,6 @@
 import AppKit
 import DirectoryTestSupport
+import TerminalTestSupport
 import XCTest
 
 @testable import TerminalSurface
@@ -58,6 +59,44 @@ final class GhosttyStartTests: XCTestCase {
     run.assertPassed()
   }
 
+  /// Catches an engine or a shell that edits the process environment, such as an engine that
+  /// exports its resources directory. The probe compares the process's own `environ`, byte for
+  /// byte, from before libghostty starts to after a shell has run. It launches with a `LANG`, so
+  /// libghostty's start has no locale to choose and leaves the process alone too.
+  func testStartingAnEngineAndAShellLeavesTheProcessEnvironmentAsItFoundIt() async throws {
+    let run = try await ProbeRun.run(
+      "TheProcessEnvironmentUntouched", environment: ["LANG": "en_US.UTF-8"],
+      by: .now + Self.budget)
+
+    run.assertPassed()
+  }
+
+  /// Catches a shell that loses the `LANG` libghostty chose for a uniterm started with none, as
+  /// Finder starts it. The app reads its base after libghostty's start, so the shell sees that
+  /// `LANG`.
+  ///
+  /// The probe needs a system locale with both a language and a region. libghostty turns it into
+  /// a `LANG` such as `en_US.UTF-8`. With only a language it chooses none, and the probe fails.
+  func testAShellOfAUnitermStartedWithNoLangSeesTheLangLibghosttyChose() async throws {
+    let run = try await ProbeRun.run(
+      "TheChosenLanguage", environment: [:], removing: ["LANG", "LANGUAGE"],
+      by: .now + Self.budget)
+
+    run.assertPassed()
+  }
+
+  /// Catches a shell that sees a variable's value through Foundation, which turns each byte that
+  /// is not valid UTF-8 into U+FFFD. The probe launches with such a value, and its shell must see
+  /// the same bytes.
+  func testAShellSeesTheExactBytesOfTheProcessEnvironment() async throws {
+    let run = try await ProbeRun.run(
+      "ExactBytes", environment: [:],
+      raw: [GhosttyStartProbes.bytesVariable: GhosttyStartProbes.bytesFormat],
+      by: .now + Self.budget)
+
+    run.assertPassed()
+  }
+
   /// Catches a start that reads a scrubbed variable from the process: a `GHOSTTY_LOG` that turns on
   /// libghostty's log, a `GHOSTTY_MAC_LAUNCH_SOURCE` that makes it take the process as started from
   /// the desktop and drop `LANGUAGE`, or a stale `GHOSTTY_RESOURCES_DIR`. Also catches a copy taken
@@ -95,12 +134,15 @@ private struct ProbeRun {
   /// `deadline`. The probe inherits this process's environment without any `GHOSTTY_` variable and
   /// without the names in `removing`. Then `environment` is added.
   ///
+  /// Foundation hands a process only text, so a value that is not valid UTF-8 goes in `raw`, as a
+  /// `printf` format. A `/bin/sh` between this process and the probe builds and exports it.
+  ///
   /// libghostty's crash reporter keeps its files under `XDG_STATE_HOME` and `HOME`. Both point
   /// into the probe's folder, so a probe never writes to the user's own. `XDG_CACHE_HOME` is
   /// removed, since a set value sends the reporter's cache to the user's Library caches folder.
   static func run(
     _ probe: String, environment: [String: String], removing: Set<String> = [],
-    by deadline: ContinuousClock.Instant
+    raw: [String: String] = [:], by deadline: ContinuousClock.Instant
   ) async throws -> ProbeRun {
     let runner = try XCTUnwrap(Bundle.main.executableURL, "the test runner has no executable")
     XCTAssertEqual(
@@ -132,11 +174,22 @@ private struct ProbeRun {
     FileManager.default.createFile(atPath: outputFile.path, contents: nil)
     FileManager.default.createFile(atPath: errorFile.path, contents: nil)
 
-    let process = Process()
-    process.executableURL = runner
-    process.arguments = [
+    let arguments = [
       "-XCTest", "TerminalSurfaceTests.GhosttyStartProbes/test\(probe)", bundle.bundlePath,
     ]
+
+    let process = Process()
+    if raw.isEmpty {
+      process.executableURL = runner
+      process.arguments = arguments
+    } else {
+      let exports = raw.sorted { $0.key < $1.key }.map { name, format in
+        "\(name)=\"$(printf '\(format)')\"; export \(name); "
+      }
+      process.executableURL = URL(fileURLWithPath: "/bin/sh")
+      process.arguments =
+        ["-c", exports.joined() + "exec \"$0\" \"$@\"", runner.path] + arguments
+    }
     process.environment = childEnvironment
     process.standardOutput = try FileHandle(forWritingTo: outputFile)
     process.standardError = try FileHandle(forWritingTo: errorFile)
@@ -166,27 +219,6 @@ private struct ProbeRun {
       reason == .exit && status == 0 && finished,
       "the probe \(ending), and \(finished ? "reached" : "did not reach") its end."
         + "\nstdout:\n\(output)\nstderr:\n\(errors)", file: file, line: line)
-  }
-}
-
-/// True when `stream` finishes by `deadline`. The deadline is a timer, the one wait here that is
-/// not a signal.
-private func finishes(
-  _ stream: AsyncStream<Void>, by deadline: ContinuousClock.Instant
-) async -> Bool {
-  await withTaskGroup(of: Bool.self) { group in
-    group.addTask {
-      for await _ in stream {}
-      return !Task.isCancelled
-    }
-    group.addTask {
-      try? await Task.sleep(until: deadline)
-      return false
-    }
-
-    let first = await group.next() ?? false
-    group.cancelAll()
-    return first
   }
 }
 
@@ -268,14 +300,33 @@ final class GhosttyStartProbes: XCTestCase {
   }
 
   /// An engine whose children start from libghostty's copy of the environment, unless a probe
-  /// gives a base.
+  /// gives a base. libghostty starts here, with no scrub list, unless the probe started it first.
   private func makeEngine() throws -> GhosttyTerminalEngine {
+    let code = GhosttyGlobal.start(
+      resourcesDirectory: resources, scrubbedNames: [], scrubbedPrefixes: [])
+    let start = TerminalEngineStart(code: code, environment: .ofThisProcess())
+
     let engine = try GhosttyTerminalEngine(
+      start: start, base: start.environment,
       configStore: TerminalConfigStore(
         directory: directory.appending(path: "config-\(engines.count)")),
-      resourcesDirectory: resources, helperDirectory: helper, palette: .latte,
-      pasteboard: pasteboard)
-    engine.childBase = .libghosttyCopy
+      helperDirectory: helper, palette: .latte, pasteboard: pasteboard)
+    engine.childBase = nil
+    engines.append(engine)
+
+    return engine
+  }
+
+  /// An engine built the way the app builds its own: libghostty's start with uniterm's options,
+  /// and that start's environment as the base, with no shell given.
+  private func makeAppEngine() throws -> GhosttyTerminalEngine {
+    let start = try TerminalEngineStart.start(resourcesDirectory: resources)
+
+    let engine = try GhosttyTerminalEngine(
+      start: start, base: start.environment,
+      configStore: TerminalConfigStore(
+        directory: directory.appending(path: "config-\(engines.count)")),
+      helperDirectory: helper, palette: .latte, pasteboard: pasteboard)
     engines.append(engine)
 
     return engine
@@ -384,7 +435,7 @@ final class GhosttyStartProbes: XCTestCase {
     for name in Self.removedWithTheXcodeMarker {
       base[name] = "/nonexistent/\(name)"
     }
-    engine.childBase = .given(base)
+    engine.childBase = BaseEnvironment(base)
 
     let fromBase = try await childEnvironment(
       of: engine, adding: ["UNITERM_TEST_REPLACED": "launch"])
@@ -404,7 +455,7 @@ final class GhosttyStartProbes: XCTestCase {
     let unmarked = base.filter {
       $0.key != "__XCODE_BUILT_PRODUCTS_DIR_PATHS" && $0.key != "DYLD_INSERT_LIBRARIES"
     }
-    engine.childBase = .given(unmarked)
+    engine.childBase = BaseEnvironment(unmarked)
 
     let fromUnmarked = try await childEnvironment(of: engine)
     for name in Self.removalsAShellCanSee
@@ -424,6 +475,13 @@ final class GhosttyStartProbes: XCTestCase {
     XCTAssertEqual(
       GhosttyGlobal.start(resourcesDirectory: resources, scrubbedNames: [], scrubbedPrefixes: []),
       0)
+
+    // That start gave no scrub list, so the shared entry must not hand it out as its own.
+    XCTAssertThrowsError(try TerminalEngineStart.start(resourcesDirectory: resources)) { error in
+      guard case TerminalEngineError.startedWithOtherOptions = error else {
+        return XCTFail("threw \(error), not startedWithOtherOptions")
+      }
+    }
 
     let child = try await childEnvironment(of: try makeEngine())
     XCTAssertEqual(child["GHOSTTY_RESOURCES_DIR"], resources.path)
@@ -465,7 +523,7 @@ final class GhosttyStartProbes: XCTestCase {
     let engine = try makeEngine()
     let child = try await childEnvironment(of: engine)
 
-    engine.childBase = .given([
+    engine.childBase = BaseEnvironment([
       "PATH": "/usr/bin:/bin", "HOME": directory.appending(path: "home").path,
       "LANGUAGE": Self.baseLanguage,
     ])
@@ -488,6 +546,69 @@ final class GhosttyStartProbes: XCTestCase {
     try finish()
   }
 
+  /// A variable whose launch value is not valid UTF-8, and the `printf` format that builds it.
+  nonisolated static let bytesVariable = "TEST_EXACT_BYTES"
+  nonisolated static let bytesFormat = #"\377A\303"#
+  nonisolated static let exactBytes: [UInt8] = [0xFF, 0x41, 0xC3]
+
+  func testTheProcessEnvironmentUntouched() async throws {
+    try enter("TheProcessEnvironmentUntouched")
+
+    let before = rawProcessEnvironment()
+    let engine = try makeAppEngine()
+    step("started an engine as the app does")
+
+    let child = try await dumpChildEnvironment(
+      of: engine, in: directory.appending(path: "work"), window: window,
+      launchEnvironment: ["HOME": directory.appending(path: "home").path],
+      keep: { self.sessions.append($0) })
+    XCTAssertNotNil(child["PATH"], "the shell saw no environment")
+
+    // Only the names go in the message, since the values can hold the developer's secrets.
+    let after = rawProcessEnvironment()
+    let changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+    XCTAssertEqual(
+      changed.map { String(decoding: $0, as: UTF8.self) }.sorted(), [],
+      "the engine or its shell changed these variables of the process")
+
+    try finish()
+  }
+
+  func testTheChosenLanguage() async throws {
+    try enter("TheChosenLanguage")
+    XCTAssertNil(getenv("LANG"), "the probe launched with a LANG")
+
+    let engine = try makeAppEngine()
+    let chosen = try XCTUnwrap(
+      getenv("LANG").map { String(cString: $0) }, "libghostty set no LANG at its start")
+
+    let child = try await dumpChildEnvironment(
+      of: engine, in: directory.appending(path: "work"), window: window,
+      launchEnvironment: ["HOME": directory.appending(path: "home").path],
+      keep: { self.sessions.append($0) })
+    XCTAssertEqual(child["LANG"], chosen)
+
+    try finish()
+  }
+
+  func testExactBytes() async throws {
+    try enter("ExactBytes")
+
+    XCTAssertEqual(
+      rawProcessEnvironment()[Array(Self.bytesVariable.utf8)], Self.exactBytes,
+      "the probe did not launch with the raw value")
+
+    let engine = try makeAppEngine()
+    let child = try await dumpChildEnvironment(
+      of: engine, in: directory.appending(path: "work"), window: window,
+      launchEnvironment: ["HOME": directory.appending(path: "home").path],
+      keep: { self.sessions.append($0) })
+
+    XCTAssertEqual(child.bytes[Self.bytesVariable], Self.exactBytes)
+
+    try finish()
+  }
+
   nonisolated static let baseLanguage = "xx"
   nonisolated static let inheritedResources = "/nonexistent/other-ghostty"
 
@@ -496,4 +617,27 @@ final class GhosttyStartProbes: XCTestCase {
     "GHOSTTY_MAC_LAUNCH_SOURCE": "app", "GHOSTTY_LOG": "stderr",
     "GHOSTTY_RESOURCES_DIR": inheritedResources,
   ]
+}
+
+/// This process's `environ`, entry by entry, as raw bytes. The first entry of a name wins, as
+/// `getenv` reads it.
+private func rawProcessEnvironment() -> [[UInt8]: [UInt8]] {
+  var entries: [[UInt8]: [UInt8]] = [:]
+  var cursor = environ
+
+  while let pointer = cursor.pointee {
+    let entry = UnsafeBufferPointer(start: pointer, count: strlen(pointer)).map {
+      UInt8(bitPattern: $0)
+    }
+    cursor += 1
+
+    guard let equals = entry.firstIndex(of: UInt8(ascii: "=")) else { continue }
+
+    let name = Array(entry[..<equals])
+    if entries[name] == nil {
+      entries[name] = Array(entry[(equals + 1)...])
+    }
+  }
+
+  return entries
 }

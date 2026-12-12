@@ -66,11 +66,14 @@ as the seventh after this decision was made. Recommended by the work-queue run (
 Four parts carry out the decision above.
 
 - **The engine gives each child its base environment.** The engine is given a base. The app gives a snapshot of its
-  own process environment. A test gives one it builds. The engine filters the base by the scrub list. A patched surface
-  option hands the filtered base to libghostty, which uses it where it would have read its own copy of the process.
-  Everything libghostty does to a base still happens: its own removals, its `TERM` and `PATH` handling, and shell
-  integration. uniterm's own variables and the launch's stay per-surface `env_vars`, as today. libghostty applies those
-  last, so uniterm's `GHOSTTY_BIN_DIR` and `PATH` still win over the values libghostty sets.
+  own process environment, read from libc's `environ` right after libghostty's start, with each value's exact bytes.
+  `PATH` is the exception: the engine reads it as text and sets it per surface, so its bytes that are not valid UTF-8
+  become U+FFFD. One public start entry starts libghostty and takes that snapshot. A later call returns the first
+  result, and a call with other options fails. A test gives a base it builds. The engine filters the base by the scrub
+  list. A patched surface option hands the filtered base to libghostty, which uses it where it would have read its own
+  copy of the process. Everything libghostty does to a base still happens: its own removals, its `TERM` and `PATH`
+  handling, and shell integration. uniterm's own variables and the launch's stay per-surface `env_vars`, as today.
+  libghostty applies those last, so uniterm's `GHOSTTY_BIN_DIR` and `PATH` still win over the values libghostty sets.
 - **libghostty starts once, at the start of `main`, with the resources directory as an input.** The patch lets that
   one-time start take the resources directory, and the given value wins over an inherited `GHOSTTY_RESOURCES_DIR`. The
   directory stops being a parameter of each engine, since libghostty caches it once for the process. libghostty's own
@@ -84,8 +87,8 @@ Four parts carry out the decision above.
   `GHOSTTY_MAC_LAUNCH_SOURCE`. That stays true. The list still lives in one place, in Swift.
 - **uniterm calls no `setenv` or `unsetenv`.** `main` reads the `UNITERM_` debug variables without removing them.
   `scrubProcess` goes away. The scrub list stays, as the filter over the base. A check script fails the build when app
-  or package source calls `setenv`, `unsetenv`, or `putenv`. The `uniterm` command's loader scrub is the one exception,
-  since it runs in its own process.
+  or package source calls `setenv`, `unsetenv`, or `putenv`. The `uniterm` command's loader scrub is one exception,
+  since it runs in its own process. M1's regression probe is the other, since it runs in a probe process of its own.
 
 The review read the pinned libghostty source for this. These facts decided it:
 
@@ -124,41 +127,40 @@ Amended 2026-12-11; see Decision Log.
 
 ### Who picks the shell a new terminal runs
 
-uniterm passes no command for a plain shell. libghostty picks the shell when it loads a config. It takes the process's
-`SHELL` when uniterm was started from a terminal, and the passwd entry's shell otherwise. Three test classes set `SHELL`
-in the process to get zsh. They can no longer do that.
+uniterm picks the shell for new tabs and restored tabs alike, with one function that copies libghostty's rule. No shell
+changes for a new tab. The pick is explicit, and the two cannot disagree.
 
-The engine takes an optional shell, and replay uses the same value. When none is given, both behave as today. The
-tests give zsh. The app gives none, so libghostty keeps picking the app's shell, and the app's behavior does not
-change.
-
-The user kept libghostty's pick for the app knowing what it leaves. The pick is a hidden flow: it depends on `SHELL`,
-`TERM_PROGRAM`, and how uniterm was started. A uniterm started from a terminal can still run `SHELL` in a new tab and
-the login shell in a restored one.
-
-Replay is part of this because it picks its own shell, from the passwd entry first. The replay test asserts zsh, so
-today it passes only for a developer whose login shell is zsh. For anyone else it also reads their own dotfiles, which
-the test's sandbox exists to prevent.
+The copy can drift from libghostty's rule when the pin moves. See Risks.
 
 Options not taken:
 
-- The same input without replay. The replay test stays tied to the developer's login shell.
-- No change. The zsh tests then run whatever shell the developer has.
-- uniterm always picks the shell by one rule, the passwd entry first, for new shells and replay alike. It removes
-  libghostty's hidden pick, and it fixes a real difference: a uniterm started from a terminal can run one shell in a new
-  tab and another in a restored one. It also changes which shell such a uniterm runs, from `SHELL` to the passwd shell.
-  That is a change to the app's behavior that the Motivation does not ask for, so the user decides it.
-- uniterm always picks by a copy of libghostty's rule. The copy would drift each time the pin moves.
+- libghostty picks the shell for the app, and uniterm passes no command for a plain shell. The user chose this on
+  2026-12-08, and changed it on 2026-12-10. The pick is a hidden flow: it depends on `SHELL`, `TERM_PROGRAM`, and how
+  uniterm was started. A uniterm started from a terminal could run `SHELL` in a new tab and the login shell in a
+  restored one.
+- uniterm always picks the shell by one rule, the passwd entry first, for new shells and replay alike. It changes which
+  shell a uniterm started from a terminal runs, from `SHELL` to the passwd shell.
+- Replay alone switches to libghostty's rule, and new tabs keep libghostty's own pick.
+- No change. The zsh tests then run whatever shell the developer has, and replay keeps its own pick.
 - A patch that reads `SHELL` from the handed-over environment. libghostty's gate on `TERM_PROGRAM` would still ignore
   it in a test process, so the patch would have to grow.
 
-**Decided by:** user, 2026-12-08
+Amended 2026-12-11; see Decision Log.
+
+**Decided by:** user, 2026-12-10
 
 ### How a given shell reaches libghostty
 
-The engine writes the given shell into the config it generates, as the command. libghostty treats a command from its
-config the way it treats its own pick, with the same login wrapping and the same shell integration. The engine keeps
-the value, so a config rebuilt after a palette change still names it.
+The one function is `ShellPick`. It reads the engine's filtered base, not the process. The engine takes an optional
+shell, which replaces `ShellPick`'s result. The tests give zsh, so a test's shell never depends on the developer's own.
+The app gives none.
+
+The given shell, or `ShellPick`'s result when none is given, is each shell surface's own command, for a new shell and
+for a replay alike. The generated config names no command. libghostty runs a surface's command the way it runs its own
+pick, with the same login wrapping and the same shell integration. The engine keeps the value, so a session made after
+a palette change rebuilt the config still runs it.
+
+Amended 2026-12-11; see Decision Log.
 
 **Decided by:** proposal-reviewer (autonomous), 2026-12-08
 
@@ -179,6 +181,9 @@ None.
   and M2 check them.
 - **The "reported the local hostname" failure has another cause** — likelihood: low, impact: medium. The trace does
   not explain it. Mitigation: its bug file stays open until full package runs show it gone, and M2 records those runs.
+- **`ShellPick` drifts from libghostty's rule when the pin moves** — likelihood: low, impact: low. `ShellPick` copies
+  libghostty's rule from the pinned source, and libghostty no longer picks for a shell tab, so no test would show a
+  drift. Mitigation: `ShellPick`'s doc comment names the libghostty functions it copies, to reread at each pin move.
 
 ## Milestones
 
@@ -258,7 +263,9 @@ Log.
 
 ### M2: The engine leaves the process environment alone
 
-**Status:** NOT STARTED
+**Status:** DONE
+
+Amended 2026-12-11; see Decision Log.
 
 - Starting a real engine in a test leaves the process environment as it found it.
 - A shell started by the engine sees none of the scrubbed variables, even when its base holds them.
@@ -274,10 +281,52 @@ Log.
 - A libghostty start that fails still shows the app's launch failure message.
 - A debug build started with `UNITERM_PLACE_NAMES=off` asks for no place names.
 - The check script fails on a `setenv`, `unsetenv`, or `putenv` call in code linked into the app or the package test
-  process. It leaves out vendored code and separate executables by rule, and allows M1's regression test.
+  process. It leaves out vendored code and separate executables by rule, and allows M1's regression test and the
+  `uniterm` command's loader scrub.
 - A test that gives the engine zsh gets zsh for a new shell and for a replay, whatever the developer's own shell is.
-  After a palette change, a new session still runs the given shell.
+  A test that gives the engine a script as its shell gets the script for a new shell, for a replay, and for a new
+  session after a palette change.
 - The results of three full package runs are recorded in the As built block, with any "local hostname" failure.
+
+**As built:**
+
+- The app's start order is now: libghostty's start with the resources directory and the scrub list, then the
+  snapshot from `environ`, then the `UNITERM_` debug variables read from that snapshot, then the first AppKit object.
+  The app builds its engine from the start and the snapshot, with no shell. A start whose code is not zero makes the
+  engine throw `initFailed`, which reaches the existing launch failure message. A package test proves the throw and
+  that no config is written. No test drives the alert itself.
+- The snapshot keeps exact bytes, and each value reaches the surface as bytes. A probe launches with a value that is
+  not valid UTF-8, and its shell sees the same bytes. `PATH` is the exception: the engine reads it as text and hands it
+  back as a per-surface variable, so a `PATH` that is not valid UTF-8 would reach a shell with U+FFFD in it. See the
+  Decision Log.
+- The start entry throws for a second call with another resources directory, and for a call after something else
+  started libghostty. Package tests start libghostty through one shared test target. Only M1's probes, each in a process
+  of its own, start it another way.
+- `ShellPick` reads the filtered base. A test whose base marks a terminal start, with a noting script as `SHELL` and
+  `GHOSTTY_MAC_LAUNCH_SOURCE=app`, gets the script. It failed with `ShellPick` reading the unfiltered base, where it
+  got the developer's login shell instead. It skips in a test process started by launchd.
+- Nothing outside the terminal engine inherits the process environment, so keeping the scrubbed variables in the
+  process changes no other child. The media helpers and the child guard start with a fixed `PATH` alone. Exec drivers
+  start from the user database and a fixed `PATH`. No other code reads `environ`.
+- `make check-no-setenv` runs the check's self-test and then the check, and `make check` runs it. It leaves out the
+  executable targets in `Package.swift`, the vendored Janet files, and the folders it never scans, `Helpers/` and
+  `UITests/`. Each allowance is pinned to its file and its count of uses, so a stale one fails.
+- Which new tests could fail on the old code was settled by reading it, not by running it, since its engine API
+  differs. The old engine exported `GHOSTTY_RESOURCES_DIR` into the process, took `PATH` from the process, and read its
+  snapshot through Foundation. So the untouched-environment probe, the `PATH` check, and the exact-bytes probe would
+  each fail there.
+- The `LANG` probe needs a system locale with both a language and a region, as M1's check does.
+- Three full `caffeinate -dimsu make test-package` runs, one after another on 2026-12-11, on the same tree with no edit
+  between them. Each took about 17 minutes. No run had a failure, and none reported the local hostname:
+  - Run 1: 7066 tests, 47 skipped, 0 failures, then the 4 log store tests, 0 failures.
+  - Run 2: 7066 tests, 48 skipped, 0 failures, then the 4 log store tests, 0 failures.
+  - Run 3: 7066 tests, 48 skipped, 0 failures, then the 4 log store tests, 0 failures.
+  - The one extra skip in runs 2 and 3 is `TextAsideLoadTests/testTheStandbyPageIsVisibleToWebKitAsAShownPageIs`,
+    which skips when its window is not on screen.
+  - Three clean runs do not prove an intermittent failure gone. They only failed to show one.
+- After those runs, the review's fixes changed only comments, one test's failure message, the check script, and
+  `spec/`. No production behavior changed, so the full suite was not rerun. The touched test classes and the check
+  script's self-test passed on the final tree.
 
 ## Decision Log
 
@@ -345,6 +394,42 @@ Log.
 - 2026-12-11: (run best guess) The checks of libghostty's start run each probe in a fresh `xctest` process of the same
   test bundle, started by the test with the environment it needs. A Makefile pass, as the log store tests use, would
   need the environment set in the Makefile and would not run under `make test-package-select`.
+- 2026-12-11: The work-queue run updated "Who picks the shell a new terminal runs" to the user's decision of 2026-12-10,
+  recorded in the bug "A new tab and a restored tab can run different shells", section "Decision, 2026-12-10". The
+  decision's text before said that uniterm passes no command for a plain shell, and libghostty picks the app's shell:
+  the user's choice of 2026-12-08. The user's decision of 2026-12-10 reads: "uniterm picks the shell for new tabs and
+  restored tabs alike, with one function that copies libghostty's rule. No shell changes for a new tab. The pick is
+  explicit, and the two cannot disagree." The 2026-12-08 choice moved to the options not taken. The engine's optional
+  shell for tests and replay moved to "How a given shell reaches libghostty", as mechanism.
+- 2026-12-11: (run best guess) "How a given shell reaches libghostty" said "The engine writes the given shell into the
+  config it generates, as the command." and "a config rebuilt after a palette change still names it." Since the user's
+  2026-12-10 decision, the engine hands each shell surface its command: the given shell, or `ShellPick`'s result. The
+  generated config names none. The decision now says so. A risk was added that `ShellPick` drifts from libghostty's
+  rule when the pin moves.
+- 2026-12-11: (run best guess) The app's base keeps exact bytes. Foundation's view of the environment turns each byte
+  that is not valid UTF-8 into U+FFFD, while libghostty's own copy keeps them. So the snapshot is read from libc's
+  `environ` in `main`, right after the start and before AppKit starts a thread, and each value travels to the surface
+  as bytes. "How the patch and the engine divide the work" now says so.
+- 2026-12-11: (run best guess) The public start entry, `TerminalEngineStart.start`, takes only the resources
+  directory. The scrub list is fixed inside it, from `InheritedEnvironment`. A second call with another directory
+  throws, and so does a call after something else started libghostty, as M1's probes do in their own process. The M1
+  reviewer noted that a late start with other options returned the first result silently.
+- 2026-12-11: (run best guess) "How the patch and the engine divide the work" said "The `uniterm` command's loader scrub
+  is the one exception". M2's check said the script "allows M1's regression test". The script allows both, each pinned
+  to its file and its count of uses. Both texts now name both.
+- 2026-12-11: (run best guess) The engine keeps one internal switch for M1's probes: a test may set the filtered base
+  to nil, so a child starts from libghostty's copy, or to a base of its own. The interim process snapshot is gone.
+- 2026-12-11: (run best guess) The given-shell check uses a script as its second shell, beside the zsh every other
+  test gives. A script no developer has as a login shell proves the given shell runs, for a new tab, a replay, and a
+  session after a palette change. A real `/bin/bash` login shell would read the developer's own startup files, which
+  the tests' sandbox exists to prevent. M2's check said "After a palette change, a new session still runs the given
+  shell", next to the zsh checks. The palette change is proven with the script, not zsh, so the check now says which
+  part uses which.
+- 2026-12-11: (run best guess) The engine reads the base's `PATH` as text, and hands it to each surface as a
+  per-surface variable, as it handled the process's `PATH` before. A `PATH` byte that is not valid UTF-8 would reach a
+  shell as U+FFFD. Carrying `PATH` as bytes would mean making the launch's variables bytes too, for a case no real
+  `PATH` hits. Revisit if one does. "How the patch and the engine divide the work" said the snapshot carries "each
+  value's exact bytes", with no exception. It now names `PATH` as the exception.
 
 ## References
 
