@@ -146,3 +146,4 @@
 | [20261211-task-table-can-name-a-collected-fiber](20261211-task-table-can-name-a-collected-fiber.md) | Janet's task table can name a fiber the collector has freed | open, not confirmed |
 | [20261211-test-package-select-breaks-on-a-pipe-in-its-names](20261211-test-package-select-breaks-on-a-pipe-in-its-names.md) | `make test-package-select` exits 127 when its names hold a pipe | open |
 | [20261211-a-failed-async-terminal-test-ends-the-whole-test-run](20261211-a-failed-async-terminal-test-ends-the-whole-test-run.md) | A failed async test in the terminal integration class ends `xctest` with status 75 and no summary | open |
+| [20261211-a-failed-move-aside-past-the-read-bound-loses-a-carried-host](20261211-a-failed-move-aside-past-the-read-bound-loses-a-carried-host.md) | A failed move aside of a file past the read bound loses the host its save carried | open, not confirmed |
