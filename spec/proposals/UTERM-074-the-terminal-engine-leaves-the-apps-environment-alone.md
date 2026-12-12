@@ -51,15 +51,13 @@ unsetting at startup is the only way to keep a variable out of every shell. Any 
 
 ### How the engine shapes the environment its children see
 
-uniterm stops editing the process environment, and carries a seventh libghostty patch to do it. The engine hands each
+uniterm stops editing the process environment, and carries an eighth libghostty patch to do it. The engine hands each
 shell a filtered base environment. libghostty starts once in `main`, takes the resources directory and the scrub list
 there, and copies the environment it reads. uniterm calls no `setenv` or `unsetenv`.
 
 The user also kept the check script against `setenv` calls, as its own question.
 
 **Decided by:** user, 2026-12-08
-**Pending override:** the patch is the eighth that uniterm carries, not the seventh. "Scroll without writing" landed
-as the seventh after this decision was made. Recommended by the work-queue run (run best guess).
 
 ### How the patch and the engine divide the work
 
@@ -438,6 +436,11 @@ Amended 2026-12-11; see Decision Log.
 - 2026-12-12: Implemented. M1 and M2 are built and reviewed. One pending override waits on the user, under "How the
   engine shapes the environment its children see". The terminal, map, tab, and REPL UI classes did not run, and stay
   a check left to the user.
+- 2026-12-11: Pending override answered by the user, on "How the engine shapes the environment its children see": fix
+  the text to what is true. Correction of fact. It said: "uniterm stops editing the process environment, and carries a
+  seventh libghostty patch to do it. The engine hands each shell a filtered base environment." The patch is the
+  eighth, since "Scroll without writing" landed as the seventh after the decision was made. No pending override
+  remains.
 
 ## References
 

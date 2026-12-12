@@ -330,3 +330,17 @@ this build cannot read, and kept-aside copies are never deleted. The first was r
 - `20261211-test-package-select-breaks-on-a-pipe-in-its-names`
 - `20261211-a-failed-async-terminal-test-ends-the-whole-test-run`
 - `20261211-a-failed-move-aside-past-the-read-bound-loses-a-carried-host`
+
+## After the run
+
+The user answered the two pending overrides, and asked for the leftover edits to be made without further questions.
+
+- UTERM-072: the bullet and the risk now say an older build leaves a version 2 file with a short `\u` escape
+  untouched. A correction of fact, with the old text quoted in the Decision Log.
+- UTERM-074: the decision now says the patch is the eighth. A correction of fact.
+- UTERM-067 carries a "Superseded in part by UTERM-071" marker where it says kept copies stop at five.
+- `CLAUDE.md` now says the waiting check counts toward the next first-try measurement, and points to the report the
+  command names.
+- `.cg.yaml` is committed with its two `restrict` rules.
+
+No pending override from this run remains. The UI classes are still not run.

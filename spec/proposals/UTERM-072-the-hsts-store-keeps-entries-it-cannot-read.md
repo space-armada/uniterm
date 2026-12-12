@@ -264,17 +264,12 @@ Decision: the behavior is stated for each direction, and the loss in a build fro
 - A build from before this proposal that is already running when the file is converted checked the version only at
   launch. Each host it records writes version 1 over the version 2 file, until it quits. Kept entries, and hosts the
   newer build saved since its last read, are lost each time. The newer build converts the file again at its next save.
-- A build from before this proposal fails its whole decode on a version 2 file that holds a kept entry with a short
-  `\u` escape. It starts empty, overwrites the file at its next recorded host, and its clear reports success without
-  touching the file.
+- A build from before this proposal that launches on a version 2 file holding a kept entry with a short `\u` escape
+  reads only the file's version. It sees a newer file and leaves it untouched, as for any version 2 file.
 - Two builds with this reader keep each other's entries, through the lock and the re-read. A build that finds a
   version above its own leaves the file untouched.
 
 **Decided by:** user, 2026-12-08
-**Pending override:** say that on macOS 26, the deployment target, a build from before this proposal reads only the
-version of a version 2 file with a short `\u` escape in a kept entry, sees a newer file, and leaves it untouched. It
-does not fail its decode, start empty, or overwrite the file. The risk of an older build overwriting a version 2 file
-drops that case. A test pins the older reader's behavior. Recommended by work-queue (run best guess).
 
 Rationale: every version 1 writer wrote the same two fields, so a version 1 entry this build cannot read comes only
 from damage. Keeping the file aside keeps that damage out of the shared file and leaves a copy for recovery by hand.
@@ -305,9 +300,8 @@ None.
 - **A build from before this proposal keeps its list in memory only** — likelihood: medium, impact: low. It reads a
   version 2 file as newer and leaves it untouched. Accepted: uniterm is pre-v1, and the list only hides an offer.
 - **A build from before this proposal overwrites a version 2 file** — likelihood: low, impact: medium. One already
-  running when the file is converted writes version 1 over it, and one that meets a short `\u` escape in a kept entry
-  starts empty and overwrites. Kept entries and a newer build's hosts are lost, and that build's clear can report
-  success with hosts on disk. A running older build also undoes a newer build's clear: its next recorded host writes
+  running when the file is converted writes version 1 over it. Kept entries and a newer build's hosts are lost. A
+  running older build also undoes a newer build's clear: its next recorded host writes
   its whole list back. Accepted by the user: it needs an older build run beside or after a new one, uniterm is
   pre-v1, and every lost host returns at its next header.
 - **ADR-18 is still proposed** — likelihood: low, impact: low. The clear rests on C2 and the Settings decision on the
@@ -677,6 +671,15 @@ None.
     members." The `## ADR Deviations` entry for a file past the bound said: "The save queue judges a file past the
     bound from all of its top-level members, by the rules a file within the bound gets, so a newer file is left
     untouched." It now says the rules hold as far as the windowed scan checks them, and names the gap.
+- 2026-12-11: Pending override answered by the user, on "How builds without this reader share the file": correct the
+  text. Correction of fact. The decision's bullet said: "- A build from before this proposal fails its whole decode on a
+  version 2 file that holds a kept entry with a short `\u` escape. It starts empty, overwrites the file at its next
+  recorded host, and its clear reports success without touching the file." The risk "A build from before this proposal
+  overwrites a version 2 file" said: "running when the file is converted writes version 1 over it, and one that meets a
+  short `\u` escape in a kept entry starts empty and overwrites. Kept entries and a newer build's hosts are lost, and
+  that build's clear can report success with hosts on disk. A running older build also undoes a newer build's clear:
+  its next recorded host writes its whole list back." On macOS 26, the deployment target, such a build reads only
+  the version, sees a newer file, and leaves it untouched. A test pins that. No pending override remains.
 
 ## References
 
