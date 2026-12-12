@@ -1850,6 +1850,111 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     XCTAssertFalse(screen(session).contains("SILENTWORD"))
   }
 
+  /// A wheel event with pixel deltas, the way a trackpad sends it. A positive `dy` scrolls up.
+  private func wheel(_ dy: Int32) throws -> NSEvent {
+    let event = try XCTUnwrap(
+      CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: 0,
+        wheel3: 0))
+    return try XCTUnwrap(NSEvent(cgEvent: event))
+  }
+
+  /// Catches a scroll that reaches the child while the pane takes no input. In the alternate
+  /// screen, libghostty turns a scroll into cursor keys and writes them to the pty. The program is
+  /// `cat -v`, and the tty echoes each cursor key as `^[[A`.
+  ///
+  /// The marker sent once input is on bounds the check. The pty keeps its writes in order, so a
+  /// cursor key written before the marker would show before it.
+  ///
+  /// The second half catches a fix that drops the alternate scroll for every pane. With input on,
+  /// the same scroll still writes cursor keys.
+  func testAScrollInTheAlternateScreenWritesNothingWhileInputIsOff() async throws {
+    let session = try startProgram([
+      "/bin/sh", "-c", "printf '\\033[?1049h'; echo ALTUP; exec cat -v",
+    ])
+    let view = try XCTUnwrap(session.view as? GhosttySurfaceView)
+
+    try await waitUntil("the alternate screen") { screen(session).contains("ALTUP") }
+
+    session.acceptsInput = false
+    XCTAssertFalse(view.acceptsInput)
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    session.acceptsInput = true
+    session.send(text: "MARKWORD\n")
+
+    try await waitUntil("the child to echo the marker") { screen(session).contains("MARKWORD") }
+    XCTAssertFalse(
+      screen(session).contains("^[["), "a scroll wrote cursor keys to a pane that takes no input")
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    try await waitUntil("the scroll to reach a pane that takes input") {
+      screen(session).contains("^[[A")
+    }
+  }
+
+  /// Catches a scroll that writes a mouse report while the pane takes no input. The child asks to
+  /// hear the mouse in SGR form, so a scroll is reported as `ESC [ < 64 ; x ; y M`, which the tty
+  /// echoes as `^[[<`. The view sends every scroll to libghostty, so only libghostty's no-write
+  /// check stands between the scroll and the report.
+  ///
+  /// The second half proves the child really hears the mouse: with input on, the scroll is
+  /// reported.
+  func testAScrollWritesNoMouseReportWhileInputIsOff() async throws {
+    let session = try startProgram([
+      "/bin/sh", "-c", "printf '\\033[?1000h\\033[?1006h'; echo MOUSEON; exec cat -v",
+    ])
+    let view = try XCTUnwrap(session.view as? GhosttySurfaceView)
+
+    try await waitUntil("the mouse modes") { screen(session).contains("MOUSEON") }
+
+    // libghostty reports a scroll only when the pointer is over a cell. Mode 1000 reports no
+    // motion, so placing the pointer writes nothing.
+    try point(session, row: 2, column: 2, type: .mouseMoved, modifiers: [])
+
+    session.acceptsInput = false
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    session.acceptsInput = true
+    session.send(text: "MARKWORD\n")
+
+    try await waitUntil("the child to echo the marker") { screen(session).contains("MARKWORD") }
+    XCTAssertFalse(
+      screen(session).contains("^[[<"),
+      "a scroll wrote a mouse report to a pane that takes no input")
+
+    for _ in 0..<5 { view.scrollWheel(with: try wheel(40)) }
+
+    try await waitUntil("the scroll to be reported to a pane that takes input") {
+      screen(session).contains("^[[<")
+    }
+  }
+
+  /// Catches a fix that drops every wheel while input is off. Outside the alternate screen a
+  /// scroll only moves the view over the scrollback, and writes nothing, so it still works.
+  func testAScrollStillMovesTheScrollbackWhileInputIsOff() async throws {
+    let session = try startProgram([
+      "/bin/sh", "-c",
+      "i=1; while [ $i -le 300 ]; do echo ROW-$i-END; i=$((i+1)); done; exec cat",
+    ])
+    let view = try XCTUnwrap(session.view as? GhosttySurfaceView)
+
+    try await waitUntil("the last row") { screen(session).contains("ROW-300-END") }
+    XCTAssertFalse(screen(session).contains("ROW-1-END"))
+
+    session.acceptsInput = false
+
+    let up = try wheel(400)
+
+    try await waitUntil("the scroll to reach the first row") {
+      view.scrollWheel(with: up)
+      return screen(session).contains("ROW-1-END")
+    }
+  }
+
   /// Waits for the session's identity event, then checks the PID it names: a direct child of
   /// this process, running `login`, and started at the second the event reports.
   private func assertReportsLogin(

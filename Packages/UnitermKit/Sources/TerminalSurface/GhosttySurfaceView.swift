@@ -159,8 +159,9 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
 
   /// While false, nothing reaches the child. Keys, paste, and composed text are dropped where they
   /// enter. A mouse event goes to libghostty only when the child has not asked to hear the mouse,
-  /// so selection and scrollback still work and no report is written. A middle click, which pastes,
-  /// is dropped. The focus report waits until input is on again.
+  /// so selection still works and no report is written. A scroll always goes, marked so that it
+  /// moves the scrollback and writes nothing. A middle click, which pastes, is dropped. The focus
+  /// report waits until input is on again.
   var acceptsInput = true {
     didSet {
       guard acceptsInput, !oldValue, focusReportHeld, let surface else { return }
@@ -861,8 +862,18 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
   /// modifier bits, and lengths, never the text of a link.
   private static let linkLog = Logger(subsystem: "dev.uniterm.app", category: "terminal-link")
 
+  /// The bit of `ghostty_input_scroll_mods_t` that makes a scroll write nothing to the pty. A
+  /// libghostty patch adds it.
+  private static let scrollWritesNothing: Int32 = 1 << 4
+
+  /// A scroll always goes to libghostty, since moving the view over the scrollback is not input.
+  /// While the pane takes no input, the scroll carries the no-write bit. libghostty then drops the
+  /// two scrolls that would write: the cursor keys of the alternate screen, and a mouse report.
+  ///
+  /// libghostty decides under its own lock. A check from here, such as `mouseMayReach`, could pass
+  /// just before the child changes the screen or the mouse mode.
   override func scrollWheel(with event: NSEvent) {
-    guard let surface, mouseMayReach else { return }
+    guard let surface else { return }
 
     var x = event.scrollingDeltaX
     var y = event.scrollingDeltaY
@@ -884,7 +895,9 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
     default: momentum = 0
     }
 
-    ghostty_surface_mouse_scroll(surface, x, y, (precise ? 1 : 0) | (momentum << 1))
+    let mods = (precise ? 1 : 0) | (momentum << 1) | (acceptsInput ? 0 : Self.scrollWritesNothing)
+
+    ghostty_surface_mouse_scroll(surface, x, y, mods)
   }
 
   // MARK: Keyboard

@@ -184,6 +184,60 @@ final class ScriptEventLoopTests: XCTestCase {
     channel.end()
   }
 
+  /// Catches an interrupted entry whose fibers stay in Janet's task table. Each Ctrl-C would add
+  /// more for the rest of the REPL's life. The table does not keep a fiber alive, so a stale entry
+  /// may also name a fiber the collector has freed, and the next Ctrl-C reads every entry.
+  ///
+  /// The entry leaves two fibers behind: the one it spawned and its own. The count is read through
+  /// `ev/all-tasks` before and after, since the baseline is Janet's to choose.
+  func testCtrlCDuringAnEntrysWaitLeavesNoFiberInTheTaskTable() async throws {
+    let channel = openTestRepl(host: host, history: [])
+    let events = ReplEvents(channel)
+    let repl = try ReplProcess(address: channel.launch.address, environment: environment(channel))
+
+    expect(await waitUntil { events.attachedProcess != nil })
+
+    repl.write("(print \"BEFORE-\" (length (ev/all-tasks)) \"-END\")\n")
+
+    expect(await repl.waitForOutput("-END\n", timeout: .seconds(10)), repl.standardOutput)
+    expect(await waitUntil { events.lastEvaluating == false })
+
+    repl.write("(do (ev/spawn (ev/sleep 0.6)) (ev/sleep 30))\n")
+
+    expect(await waitUntil { events.lastEvaluating == true })
+
+    try await Task.sleep(for: .milliseconds(100))
+    repl.sendInterrupt()
+
+    expect(await repl.waitForError("interrupted", timeout: .seconds(10)), repl.standardError)
+    expect(await waitUntil { events.lastEvaluating == false })
+
+    repl.write("(print \"AFTER-\" (length (ev/all-tasks)) \"-END\")\n")
+
+    expect(await repl.waitForOutput("AFTER-", timeout: .seconds(10)), repl.standardOutput)
+    expect(
+      await pollUntil(timeout: .seconds(10)) {
+        repl.standardOutput.components(separatedBy: "-END\n").count == 3
+      }, repl.standardOutput)
+
+    func count(after label: String) throws -> Int {
+      let output = repl.standardOutput
+      let start = try XCTUnwrap(output.range(of: label), output)
+      let digits = output[start.upperBound...].prefix { $0.isNumber }
+
+      return try XCTUnwrap(Int(digits), output)
+    }
+
+    XCTAssertEqual(
+      try count(after: "AFTER-"), try count(after: "BEFORE-"),
+      "an interrupted entry left fibers in the task table")
+    XCTAssertFalse(
+      repl.standardError.contains("cannot resume"),
+      "clearing the task table showed the user Janet's own error")
+
+    channel.end()
+  }
+
   /// Catches a deadline timer that outlives an interrupted entry. The next entry's loop would
   /// wait on it, so the next entry must print its value long before the 30 s deadline.
   func testCtrlCDuringAnEntrysDeadlineLeavesNoTimerForTheNextEntry() async throws {

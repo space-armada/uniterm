@@ -1,7 +1,8 @@
 # Scrolling a terminal in the alternate screen writes cursor keys while its input is off
 
-**Status:** open
-**Estimate:** small; one non-trivial decision, how a scroll moves the view without reaching libghostty's input path. See Triage notes.
+**Status:** fixed 2026-12-11
+**Fixed:** 2026-12-11
+**Estimate:** small; one non-trivial decision, how a scroll moves the view without reaching libghostty's input path. The user chose a libghostty patch on 2026-12-11. See Fix note.
 **Observed:** 2026-11-27, during the UTERM-043 M1 work on suspended REPLs
 
 ## Observed
@@ -71,3 +72,33 @@ with `acceptsInput = false`. Send a wheel event to the view with a synthesized `
 for each cursor key, so the screen shows it. Assert the screen has no `^[[`. This sits beside
 `testASessionThatTakesNoInputSendsNothingToTheChild` in `TerminalSessionIntegrationTests.swift`. Whether the view can be
 built in a package test is not checked.
+
+## Fix note (2026-12-11)
+
+Reproduced before the fix. A package test ran `cat -v` in the alternate screen, turned input off, and sent 5 wheel
+events to the view. The screen showed `^[[A` ten times.
+
+The fix is a libghostty patch plus a change in the view.
+
+- `ThirdParty/ghostty-patches/007-scroll-without-writing.patch` adds a `no_write` bit to the scroll mods, bit 4.
+  `scrollCallback` drops a scroll that carries it in the two places a scroll writes: the alternate screen's cursor
+  keys, and a mouse report. It decides under the lock it already holds.
+- `GhosttySurfaceView.scrollWheel(with:)` always sends the scroll, and sets the bit while `acceptsInput` is false.
+  It no longer checks `mouseMayReach` first.
+
+The triage offered a query, "would this scroll write?", for the view to ask before it scrolls. The patch carries a
+flag into the scroll call instead. A query has a gap: the read thread may enter the alternate screen between the
+query and the scroll. The flag has none, and the patch is no larger.
+
+Observable change: a scroll over a pane that takes no input writes nothing to its child. Outside the alternate
+screen it still moves the view over the scrollback, with libghostty's own scroll math.
+
+Tests, both in `TerminalSessionIntegrationTests.swift`:
+
+- `testAScrollInTheAlternateScreenWritesNothingWhileInputIsOff` failed before the fix and passes after it. It also
+  checks that the same scroll still writes cursor keys once input is on.
+- `testAScrollStillMovesTheScrollbackWhileInputIsOff` passed before and after. It guards against a fix that drops
+  every wheel.
+
+A left click on a shell prompt has the same shape. See
+[20261211-prompt-click-writes-cursor-keys-while-input-is-off](20261211-prompt-click-writes-cursor-keys-while-input-is-off.md).

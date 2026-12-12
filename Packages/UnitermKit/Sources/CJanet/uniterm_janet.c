@@ -3761,10 +3761,20 @@ static void kill_fiber_chain(JanetFiber *fiber) {
     }
 }
 
+/*
+ * Kills the fiber and takes it out of Janet's task table.
+ *
+ * Scheduling it and then moving its schedule count on makes every task and timer it has stale, so
+ * the loop skips them. The loop drops a fiber from the table only after it resumes it, and it
+ * never resumes a stale task. So the entry is removed here. The table is not a root for the
+ * collector. An entry left behind would outlive its fiber, and the next interrupt reads every
+ * entry.
+ */
 static void forget_fiber(JanetFiber *fiber) {
     janet_schedule(fiber, janet_wrap_nil());
     fiber->sched_id++;
     kill_fiber_chain(fiber);
+    janet_ev_forget_task(fiber);
 }
 
 /* Stops a form that an interrupt cut short, and everything it started. */

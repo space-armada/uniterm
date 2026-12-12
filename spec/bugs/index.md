@@ -116,11 +116,11 @@
 | [20261206-ev-sleep-returns-at-once-in-scripts](20261206-ev-sleep-returns-at-once-in-scripts.md) | `ev/sleep` in a script returns at once and drops the rest of its function | fixed |
 | [20261207-package-test-window-closes-block-dispatch-workers](20261207-package-test-window-closes-block-dispatch-workers.md) | Window closes in the package tests leave dispatch workers blocked in AppKit's animation loop | open |
 | [20261207-pane-elements-report-disabled-to-accessibility](20261207-pane-elements-report-disabled-to-accessibility.md) | Every element inside a pane may report Disabled to accessibility | open |
-| [20261207-scroll-writes-cursor-keys-while-input-is-off](20261207-scroll-writes-cursor-keys-while-input-is-off.md) | Scrolling a terminal in the alternate screen writes cursor keys while its input is off | open |
+| [20261207-scroll-writes-cursor-keys-while-input-is-off](20261207-scroll-writes-cursor-keys-while-input-is-off.md) | Scrolling a terminal in the alternate screen writes cursor keys while its input is off | fixed |
 | [20261207-palette-hotkey-hint-misses-a-live-remap](20261207-palette-hotkey-hint-misses-a-live-remap.md) | The palette's hotkey hint may stay stale when a remap changes while its window is key | open |
 | [20261207-leading-braille-blank-lets-a-title-read-as-uniterm](20261207-leading-braille-blank-lets-a-title-read-as-uniterm.md) | A leading braille blank lets a pane title read as uniterm on the status bar | fixed |
 | [20261207-empty-objects-say-has-no-rows](20261207-empty-objects-say-has-no-rows.md) | A JSON array of empty objects says it has no rows while the status bar counts them | fixed |
-| [20261207-interrupted-repl-entries-leave-tasks-behind](20261207-interrupted-repl-entries-leave-tasks-behind.md) | An interrupted REPL entry leaves its fibers in Janet's task table | open |
+| [20261207-interrupted-repl-entries-leave-tasks-behind](20261207-interrupted-repl-entries-leave-tasks-behind.md) | An interrupted REPL entry leaves its fibers in Janet's task table | fixed |
 | [20261207-ev-wait-in-an-imported-file-returns-at-once](20261207-ev-wait-in-an-imported-file-returns-at-once.md) | An `ev/` wait at the top of a file loaded by Janet's `import` still returns at once | open |
 | [20261207-controller-click-opens-pop-ups-with-no-budget](20261207-controller-click-opens-pop-ups-with-no-budget.md) | A controller's click can open selected pop-up tabs and spend no budget | open, not confirmed |
 | [20261207-palette-ui-test-open-tab-wait-proves-nothing](20261207-palette-ui-test-open-tab-wait-proves-nothing.md) | The palette UI tests' wait for a new tab's prompt may pass on the first tab's prompt | fixed |
@@ -142,3 +142,5 @@
 | [20261210-proposal-text-stale-after-later-changes](20261210-proposal-text-stale-after-later-changes.md) | Four proposals still state hand checks and behavior that later work changed | fixed |
 | [20261210-quit-writes-every-tabs-scrollback-on-main-thread](20261210-quit-writes-every-tabs-scrollback-on-main-thread.md) | Quitting writes every shell tab's scrollback on the main thread | open, not confirmed |
 | [20261210-debugger-deadline-test-fails-in-a-full-package-run](20261210-debugger-deadline-test-fails-in-a-full-package-run.md) | The debugger's deadline test fails in a full package run, and passes alone | open, not confirmed |
+| [20261211-prompt-click-writes-cursor-keys-while-input-is-off](20261211-prompt-click-writes-cursor-keys-while-input-is-off.md) | A click on a shell prompt may write cursor keys while the terminal's input is off | open, not confirmed |
+| [20261211-task-table-can-name-a-collected-fiber](20261211-task-table-can-name-a-collected-fiber.md) | Janet's task table can name a fiber the collector has freed | open, not confirmed |
