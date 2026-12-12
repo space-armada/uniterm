@@ -12,11 +12,11 @@ its fiber". Every row runs serially in the main checkout. No row branches or wor
 | UTERM-071 M1-M3 | M1 | DONE |
 | UTERM-071 M1-M3 | M2 | DONE |
 | UTERM-071 M1-M3 | M3 | DONE |
-| UTERM-072 M1 | M1 | QUEUED |
-| UTERM-073 M1-M2 | M1 | QUEUED |
-| UTERM-073 M1-M2 | M2 | QUEUED |
-| UTERM-074 M1-M2 | M1 | QUEUED |
-| UTERM-074 M1-M2 | M2 | QUEUED |
+| UTERM-072 M1 | M1 | DONE |
+| UTERM-073 M1-M2 | M1 | DONE |
+| UTERM-073 M1-M2 | M2 | DONE |
+| UTERM-074 M1-M2 | M1 | DONE |
+| UTERM-074 M1-M2 | M2 | DONE |
 | UTERM-062 M6 | M6 | HELD |
 
 Held: UTERM-062 M6 is the user's own hands-on check of tabs in the four viewers. Its queue note says it advances when
@@ -255,3 +255,78 @@ now listed under ADR Deviations.
 - Run `LayoutUITests`, `PlaceholderPaneReviewUITests`, `RestoredGroupAdoptionUITests`, and `ExecPaneUITests`, once the
   apps the daemon guard names are reopened. Look at the captures of the stand-in pane, the stand-in window, and the
   unread-control badge. No package test asserts the stand-in's wording.
+
+## Final review of the run
+
+Range: the run base to "Mark the terminal engine's environment work implemented", 19 commits. No ADR file was added
+or edited in the range, so the ADR review had nothing to read. The rows' reports are:
+
+- [UTERM-072](20261211-uterm-072-m1-hsts-store-keeps-entries.md)
+- [UTERM-073](20261211-uterm-073-m1-m2-open-with-unread-choices.md)
+- [UTERM-074](20261211-uterm-074-m1-m2-engine-leaves-environment-alone.md)
+- [The second first-try CI measurement](20261212-ci-first-try-second-measurement.md)
+
+The code of the four rows composes. `KeptCopies` names each store's copies by its own base in its own folder, so the
+HSTS clear cannot reach a layout or policy copy. The move of the scanner and the lock helper lost nothing. The three
+rows that edit `App/Main.swift` and `App/AppDelegate.swift` compose, and the debug seed still reaches the defaults.
+No test in the range touches the real home folder, defaults, keychain, clipboard, or network. No commit holds the
+`.cg.yaml` edit, a screenshot, or a build artifact.
+
+Findings and what became of them:
+
+- Fixed: UTERM-072's code followed the run's own pending override, not the user's decision that a newer file is left
+  untouched. The code now honors the decision, and the override is withdrawn. See the UTERM-072 report's "Final
+  review".
+- Fixed: UTERM-071 and UTERM-072 filed the same newer-version case differently against ADR-18. Both now say "no
+  carve-out".
+- Fixed: a `KeptCopies` comment, the badge and inspector wording, and a sentence written in two places.
+- For the user: UTERM-074 has a Decision Log entry tagged override pending for M1's interim engine change. The run
+  closed it as moot in a later entry, since M2 replaced that change in the same row. The user answers a pending
+  override, not the run.
+- For the user: `CLAUDE.md` still says "a second first-try measurement" and names
+  `spec/reports/20261205-ci-first-try-failures.md`. The script now counts toward the next measurement and names the
+  new report.
+- For the user: UTERM-067's Stores table and As built still say kept copies stop at five. UTERM-071 lifted that.
+- Note: the new user-visible strings say "kept" four ways: "as they were", "as it is", "as it was", "as written".
+
+Checks on the final tree: `make fmt`, `make lint`, `make check`, `xcodebuild build-for-testing`, and the full
+`make test-package` pass, 7,076 tests. A full run on the tree before the final fixes also passed.
+
+### UI classes not run in this run
+
+`scripts/ui-run-daemon-guard.sh` exited 3 on every attempt, from the first milestone to the last. It named Control
+Center, 1Password 7, Preview, Music, Calendar, Messages, Home, Mattermost, Finder, and WezTerm. The run never passed
+`UI_NEW_DAEMON_OK=1`. No UI run started, so no crash report check applied. Not run:
+
+- UTERM-071: `LayoutUITests`, `PlaceholderPaneReviewUITests`, `RestoredGroupAdoptionUITests`, `ExecPaneUITests`
+- UTERM-072: `BrowserUITests`
+- UTERM-073: `FileOpenUITests`
+- UTERM-074: `TerminalUITests`, `MapViewerUITests`, `TabsUITests`, `ReplUITests`
+
+Eight new UI tests have never run. Nobody has seen the stand-in pane, the stand-in window, the unread-control badge,
+or the two Open With lines on screen. UTERM-074 changes the app's launch path, and only a UI run exercises its real
+start order.
+
+### Pending overrides waiting on the user
+
+- UTERM-072, "How builds without this reader share the file": an older build leaves a version 2 file with a short
+  `\u` escape untouched, where the text says it overwrites it.
+- UTERM-074, "How the engine shapes the environment its children see": the patch is the eighth, where the text says
+  seventh.
+
+### ADR candidates
+
+None recorded. The ADR checks raised three possible amendments to ADR-18, which is still `proposed`, and none passes
+the bar for a new ADR: the app never edits its process environment, a user can close or clear a stand-in for data
+this build cannot read, and kept-aside copies are never deleted. The first was ruled out in UTERM-074's own review.
+
+### Edits the run found and did not make
+
+- `proposals.py freeze` reports hunks of origin `other` in UTERM-003, UTERM-017, and UTERM-042.
+- `.cg.yaml` holds an uncommitted change with two `restrict` rules.
+
+### Bugs filed
+
+- `20261211-test-package-select-breaks-on-a-pipe-in-its-names`
+- `20261211-a-failed-async-terminal-test-ends-the-whole-test-run`
+- `20261211-a-failed-move-aside-past-the-read-bound-loses-a-carried-host`
