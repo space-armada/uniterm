@@ -1,6 +1,6 @@
 # The docs and the review text say a page may enter fullscreen, and no browser tab allows it
 
-**Status:** open
+**Status:** proposed (UTERM-078)
 **Estimate:** medium; one non-trivial decision: how a page fullscreen that a controller causes meets UTERM-075's budget and ADR-14 P15 (see "Sweep critique"). Triage judged the direction trivial, and the 2026-12-07 sweep's critic disputed it. A WebKit check on how fullscreen moves the web view comes first.
 **Observed:** 2026-12-06, traced in code while writing a hand check for trusted input
 
@@ -63,3 +63,15 @@ since four shipped texts and UTERM-019 state it. It disputed the estimate.
 - A test that asserts the preference only pins the setting. The budget choice needs its own gate test.
 - UTERM-005 never mentions fullscreen. UTERM-019's "as if the user had clicked" implies the user's own click may enter
   fullscreen, but it does not define how it looks or how the user leaves it.
+
+## Triage 2026-12-10, interactive run
+
+Still reproduces: no source sets `isElementFullscreenEnabled` or reads `fullscreenState`. The user first chose to fix it now with an Opening turn charged on entry. Reading the code showed the estimate was wrong, so the user chose a proposal instead. The estimate is large, not medium.
+
+- A user's click and a controller's click both reach `BrowserWebView.mouseUp` and fire `onMouseUp`. The tab cannot tell them apart. `SynthesizedEvents.contains` would.
+- WebKit has no hook that vetoes entry. The bound charges after entry and exits on a refusal.
+- The charge fits the existing `applet(_:take:for:move:)` gate with a `move` that returns true. No new host method.
+- The command's budget source must reach the tab from a click and from `run-gesture-script`. The pop-up bug `20261207-controller-click-opens-pop-ups-with-no-budget` needs the same plumbing.
+- Still unchecked: whether WebKit moves the web view into its own window, and which public call leaves fullscreen.
+
+The design questions are in UTERM-078.

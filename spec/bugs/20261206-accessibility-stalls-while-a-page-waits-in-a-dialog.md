@@ -1,6 +1,6 @@
 # Accessibility queries stall while a browser page waits in its own dialog
 
-**Status:** open
+**Status:** proposed (UTERM-080)
 **Estimate:** medium; two non-trivial decisions: whether the debugger pause view is covered too, and whether the page
 leaves the tree while a card shows or while its process is blocked. Both wait on a UI test that confirms the cause.
 Triage judged the fix trivial, and the 2026-12-07 sweep's critic disputed it (see "Sweep critique").
@@ -107,3 +107,7 @@ A design critic checked the triage estimate on 2026-12-07 and disputed it.
   block the selected pop-up, which shows no card. That makes "card showing" and "process blocked" different rules.
 - Derive the hidden state from what `BrowserView` shows, not from a flag set in `syncDialog`. `syncDialog` has 11
   callers, and the selected web view is swapped in through `show(page:)`.
+
+## Third triage, 2026-12-10, interactive run
+
+Code trace only, as before. The cause is still unconfirmed. The user chose a proposal. The three open decisions are in UTERM-080, with the confirming UI test as its first milestone.
