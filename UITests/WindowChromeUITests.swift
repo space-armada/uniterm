@@ -110,6 +110,20 @@ final class WindowChromeUITests: UnitermUITestCase {
     XCTAssertTrue(window.exists)
   }
 
+  /// Throwaway, never to land. It names an app outside the build, so the shard that runs it must fail
+  /// its reach check even though this test passes. It runs on CI only, since `launch()` ends a running
+  /// TextEdit and loses its unsaved work.
+  func testAnAppOutsideTheBuildIsReached() {
+    let app = launchApp()
+    XCTAssertTrue(app.windows["main-window"].appears(timeout: 10))
+
+    let outside = XCUIApplication(bundleIdentifier: "com.apple.TextEdit")
+    outside.launch()
+    addTeardownBlock { outside.terminate() }
+
+    XCTAssertTrue(outside.wait(for: .runningForeground, timeout: 10))
+  }
+
   private func waitForValue(_ expected: String, of element: XCUIElement) -> Bool {
     pollUntil(timeout: 5) { (element.value as? String) == expected }
   }
