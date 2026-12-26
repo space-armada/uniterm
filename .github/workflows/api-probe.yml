@@ -1,0 +1,33 @@
+name: api-probe
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # The answers are encrypted, so this public log does not show them.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA40I1ZwahqZardfKMRFhC
+            uux1or5FFtgmmMxjtQOR8hXshhpnosrvzSjMRVQOIBQdHwEeKaDnWq8BWoMn/2I6
+            9hCYtOMwspHaDtlzSO72hyenWv9gOr7GnogZxJkkAm43Pe/gET3oy0fO5sQn/z9a
+            fY7kgfiXrPXMV7KtRDmhPXYlIGhEGul+uItYrIEnOTO5y8P3mtzSwAsE5QDglIqi
+            qUrixSrBRotoSMPBj8cr7RDSP0fwji26G4mZkn616B8wAM/hwam4qvcL7YoiNh7z
+            W1tIFvuhjZQoqNU4F23E0r1eXcgATZaf5jghpIN556hMqLeVU6Jk6sQbpSzsp4x9
+            xwIDAQAB
+            -----END PUBLIC KEY-----
+        run: |
+          printf '%s\n' "$KEY" >"$RUNNER_TEMP/key.pem"
+          ask() { gh api "repos/$GITHUB_REPOSITORY/collaborators/$1/permission" --jq .permission 2>/dev/null || echo failed; }
+          seal() { openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/key.pem" -pkeyopt rsa_padding_mode:oaep | base64 -w0; }
+          echo "sealed-author: $(ask "$PR_AUTHOR" | seal)"
+          echo "sealed-other: $(ask octocat | seal)"
