@@ -1,0 +1,19 @@
+name: label-test
+
+on:
+  pull_request:
+    types: [opened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  # ubuntu-24.04 stands in for GetMac and ubuntu-latest for GitHub's Macs, so nothing here costs money.
+  pick:
+    runs-on: ${{ !contains(github.event.pull_request.labels.*.name, 'ci-github') && (contains(github.event.pull_request.labels.*.name, 'ci-getmac') || github.run_attempt == 5) && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 3
+    env:
+      LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+    steps:
+      - run: echo "action=${{ github.event.action }} attempt=${{ github.run_attempt }} labels=[$LABELS]"
+      - run: exit 1
