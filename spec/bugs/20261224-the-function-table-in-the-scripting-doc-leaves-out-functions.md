@@ -191,3 +191,35 @@ are no command. `capabilities` is a command too. The choices, ranked:
 2. **Rows in the command tables, with no command.** Each helper sits beside its commands. Those tables then hold rows
    that are not commands, and a helper such as `wait-for` has no one permission for the `Needs` column.
 3. **One table of all 54 helpers.** It repeats 44 rows, which can drift.
+
+## Critique 2026-12-31
+
+A second reading upheld the report, and repeated the count of names against the doc's tables. It built and ran
+nothing else. The one open decision stays open, the shape of the browser rows, with these corrections.
+
+- The recommended table needs a `Needs` column. `docs/scripting.md`, line 1274, says "Each table below has a Needs
+  column." A table copied from "Canvas Diagrams", with only `Helper` and `What it does`, makes that line false, and an
+  author loses the permission each helper needs. The columns would be `Helper`, `Needs`, and `What it takes and
+  answers`.
+- The reason that holds against rows in the command tables is that those tables are keyed by command, and nine of the
+  ten helpers are not commands. `wait-for` lacking one permission is no reason: the `next-events` and `read-result`
+  rows already name several.
+- `capabilities` is a command with a helper, and its section has no table. The question says that it goes in the same
+  table.
+- Where the table goes is part of the question. The browser's helpers sit under two top-level sections, "Browser" at
+  line 1249 and "Browser Direct Methods" at line 1515. A subsection of "Browser" is the suggestion. The test reads
+  both sections, and the reworded guideline does not imply a single browser section.
+
+For whoever builds it.
+
+- `ScriptLint.swift` may not need to change. The test target already depends on `CJanet` and `RepoFiles`, so the test
+  can call the new accessor directly. A Swift wrapper that only a test calls is a test-only export.
+- For the browser and the canvas, the test matches `(browser/<name>` and `(canvas/<name>` inside table rows only. A
+  plain search of the text passes today for nine of the ten, because prose mentions them. For the main table it reads
+  only the text between `## The Functions` and the next `##`.
+- UTERM-093, a draft, may change the time limit, the stop rule, and the shape of `wait-for`, `each-event`, and the
+  `await-` helpers, which are nine of the ten new rows. The rows describe today's code, so it does not block this.
+- Beside this bug, in the same file: `docs/scripting.md`, line 1516, writes `(browser/capabilities)` with no argument.
+  The helper requires a pane, as line 1280 shows and as `uniterm_janet.c` defines it. An author who copies it gets an
+  arity error. The new `capabilities` row would contradict it, so this fix corrects it to
+  `(browser/capabilities pane)`.
