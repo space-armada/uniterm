@@ -271,3 +271,16 @@ For whoever builds it.
   user on 2026-12-31; see Decision Log." and a Decision Log entry of that date. UTERM-016, line 176, is an As built
   line that was true when it shipped, and stays.
 - The gap on an SMB share needs a home of its own once this file closes.
+
+## Decided 2026-12-31, on attributes and the write check
+
+The user answered on 2026-12-31:
+
+- The new file takes what `replaceItemAt` gives it today. The mode, the group, the access list, and ordinary
+  attributes carry over. The attributes the system ties to the old contents are dropped, the text-encoding tag, the
+  quarantine flag, and the resource fork among them.
+- The save goes ahead only when the write check says yes. A plain no gives the `NotWritable` message. Any other answer
+  fails the save with that error, and the old file stays.
+
+No design call is left open. The gap on an SMB share stays with either call, and needs a bug of its own when this one
+closes.
