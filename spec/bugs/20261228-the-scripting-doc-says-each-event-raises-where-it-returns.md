@@ -118,3 +118,12 @@ That proposal carries this bug's open call, whether a hidden `:stop-on` kind rai
 corrected ahead of it.
 
 The proposal is [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md).
+
+## Partly fixed, 2026-12-31
+
+"Say that each-event returns where wait-for raises, in the scripting doc" corrects the `:timeout` sentence. The doc now
+says that `wait-for` raises `:timeout`, and that `each-event` returns `:stopped` or `:deadline`, with a deadline of
+30000 milliseconds when none is given. `BrowserEventReaderDocsTests` holds the wording.
+
+What stays open is the `:hidden-kind` claim for `each-event`, which the doc still makes and the helper does not keep.
+UTERM-093 decides it.
