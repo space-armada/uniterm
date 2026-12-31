@@ -279,14 +279,18 @@ public enum FormChecker {
     let length = text.unicodeScalars.count
 
     if let minimum = question.validation.minLength, length < minimum {
-      return .invalid("Use at least \(minimum) characters.")
+      return .invalid("Use at least \(characters(minimum)).")
     }
 
     if let maximum = question.validation.maxLength, length > maximum {
-      return .invalid("Use at most \(maximum) characters.")
+      return .invalid("Use at most \(characters(maximum)).")
     }
 
     return question.validation.pattern == nil ? .valid : .needsPattern(text)
+  }
+
+  private static func characters(_ count: Int) -> String {
+    "\(count) \(count == 1 ? "character" : "characters")"
   }
 
   private static func address(_ text: String, _ question: FormQuestion) -> Verdict {

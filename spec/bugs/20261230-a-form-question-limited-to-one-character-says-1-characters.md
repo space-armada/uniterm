@@ -1,6 +1,7 @@
 # A form question limited to one character says "Use at most 1 characters."
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** small; no open design decisions
 **Observed:** 2026-12-30, by reading the code beside the text viewer's "1 lines" fix
 **Purpose:** the message tells the person filling in a form what to change in an answer, per the `invalid` case of
@@ -11,6 +12,8 @@ types a longer entry. `FormSpecReader.swift`, lines 476-479, takes `maxLength` f
 `text`, two ASCII characters are 2 bytes, under the byte cap of four bytes a character, so the answer reaches the
 length check. An `email` or `url` answer must pass its grammar first, so it takes a short valid one, such as `a@b` or
 `a:b`.
+The author of a program whose `default` is too long for a `maxLength` of 1 also reads the sentence, inside the spec
+error "fails its own rules: ..." with the code `bad-argument`, which does not change.
 
 ## Observed
 
@@ -52,3 +55,9 @@ Reproduced on the host with `swiftc`, by building `QuestionForm` and the modules
 The noun is "character" for a limit of exactly 1, as `TextTab.counted` in `TextViewerApplet.swift` picks it. The fix
 touches `FormChecker.swift`, with a regression test in `FormValidationTests.swift` for the maximum message. The minimum
 message cannot show for a limit of 1, so no test can fail on it.
+
+## Fix note, 2026-12-31
+
+A limit of 1 now reads "Use at most 1 character." Other limits read as before, with the number written plain. Both
+length messages in `FormChecker.swift` take the noun from one helper. `FormValidationTests.swift` pins the maximum
+message for a limit of 1 and of 2 across the four kinds.
