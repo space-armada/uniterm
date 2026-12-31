@@ -161,3 +161,34 @@ exists. UTERM-091 is accepted, every milestone reads NOT STARTED, and none is in
 
 The stuck quit was not run again, so it still rests on the run of 2026-12-28. The two tests of "Decided 2026-12-31" were
 not run.
+
+## Critique 2026-12-31
+
+A second reading of the code and the specs upheld the report. It ran nothing. This is the defect that UTERM-091
+already plans: its Motivation describes it, and M2, M3, and M4 each require the quit and the restart. What this file
+adds to the proposal is the open question about `fstat` and `close` with the two tests that come first, an image with
+no room for a local copy, which M4 has no check for, and the ways out.
+
+On the open question, two records credited to the user pull apart. The 2026-12-25 decision in UTERM-089, lines
+311-318, has the helper pass the open file to uniterm. UTERM-091, "Every file call of uniterm's own moves", lines
+163-166 and 197, dated 2026-12-28, moves any call uniterm's own code makes on a file the user chose, which read
+literally covers `fstat` and `close`. The 2026-12-31 answer above is the latest: the earlier decision stands until
+the two tests run.
+
+- A third case for the same VM session. Nothing is stuck, but uniterm still holds an open file of the frozen share
+  when it quits, such as a file waiting behind the drive's four places. The kernel then closes it as the process ends,
+  and the last `close` blocks on a frozen SMB share, per UTERM-089, lines 1221-1222. If that holds the quit, moving
+  the `fstat` and `close` calls is not enough, and uniterm must hold no such file at all. uniterm must be the file's
+  only holder in these runs.
+- If uniterm stops holding the file, the reading helper must still get the same file that was checked. Opening it
+  again by path brings back the swap the 2026-12-25 decision closed. UTERM-091 names no mechanism for that.
+- UTERM-091's "Design Decisions (Open)" says "None", and its References do not link this bug. Someone who builds from
+  the proposal would not learn that part of its design waits on these tests.
+- M2 to M4 clear the viewers only. A controller's PDF input also goes through `DriveReads`, at
+  `ScriptHost/ScriptInputs.swift`, line 40, and only M6 covers it. Saves are M5.
+- More files the fix would touch: `TableData/TableLoader.swift`, `ScriptHost/ScriptInputs.swift`,
+  `SourceAccess/LocalCopy.swift`, `TextViewerApplet/DocumentHelperJob.swift`, and probably
+  `LookupWire/LookupChannel.swift`. `DriveReadsTests.testABodyRunsOnAThreadOfItsDrivesOwn` asserts the in-process
+  queue, and changes with the fix or stays for reads on the startup disk.
+- "Critique 2026-12-30" cites UTERM-091, lines 113-114, for sending bytes to memory. That text is at lines 104-105.
+- UTERM-095's draft cites this bug for whether a stuck launcher holds a quit. One VM session could cover both.
