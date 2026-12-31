@@ -44,6 +44,14 @@ public enum FileReplacement {
     }
   }
 
+  /// A write over a file the user may not write, which is left as it was. Asking again about the
+  /// same name cannot help, so it is not a `TargetChanged`.
+  public struct NotWritable: Error, LocalizedError, Equatable, Sendable {
+    public var errorDescription: String? {
+      "You may not write this file, so nothing was replaced. Choose another name."
+    }
+  }
+
   /// A write that found something other than what it expected at its target, and left it as it was.
   public struct TargetChanged: Error, LocalizedError, Equatable, Sendable {
     /// True when the write expected nothing at the name.
@@ -255,7 +263,11 @@ public enum FileReplacement {
         try refuseFolder(at: url)
 
         if let compared, try isStill(compared, expected, at: url) {
-          _ = try manager.replaceItemAt(url, withItemAt: temporary)
+          do {
+            _ = try manager.replaceItemAt(url, withItemAt: temporary)
+          } catch  where refusedForWantOfWrite(url, by: error) {
+            throw NotWritable()
+          }
         } else {
           try move(temporary, toFree: url, renaming: rename, overClaim: replaceClaim)
         }
@@ -302,6 +314,21 @@ public enum FileReplacement {
 
   private static func refuseFolder(at url: URL) throws {
     if Stamp(at: url)?.isFolder == true { throw FolderThere() }
+  }
+
+  /// True when a replacement was refused for want of permission and the user may not write the
+  /// target. The system's own message names the folder, which may well be writable.
+  ///
+  /// A file that may only not be deleted can still be written, so it keeps that message. A save that
+  /// works is never refused here, since this is asked only after one failed.
+  private static func refusedForWantOfWrite(_ url: URL, by error: any Error) -> Bool {
+    guard (error as? CocoaError)?.code == .fileWriteNoPermission else { return false }
+
+    return url.withUnsafeFileSystemRepresentation { path in
+      guard let path, access(path, W_OK) != 0 else { return false }
+
+      return errno == EACCES || errno == EPERM
+    }
   }
 
   /// Why a name that was to be free is not.

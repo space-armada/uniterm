@@ -1,6 +1,7 @@
 # A save is refused for a file the user cannot write, in a folder that allows a replace
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** Save writes the open file (`spec/proposals/UTERM-016-map-pin-editing.md:57`), and a failed write leaves
 the old file whole "and says why" (line 168)
 **Reach:** a person who saves over a file they may not write, in a folder they may write: their own file at mode 444, or
@@ -217,3 +218,25 @@ Two accepted fixes meet this one at the `replaceItemAt` call:
   that call, so both edit its line. The check here has to look at the followed path.
 - [The path left empty](20261228-a-save-can-leave-the-path-empty-for-a-moment.md) replaces the call with `rename(2)`,
   which does not refuse these files. The check then moves before the rename and keeps this error.
+
+## Fix note 2026-12-31
+
+The save stays refused and the old file is kept. A map Save and Save As, a screenshot, a canvas export, and saved tabs
+now say "You may not write this file, so nothing was replaced. Choose another name." The sentence is uniterm's wording
+of the user's answer under "Decided 2026-12-31". Each caller puts its own words around it, and no caller changed.
+
+The new words are used when the replacement fails with Cocoa error 513 and `access(path, W_OK)` then answers `EACCES`
+or `EPERM`. A locked file and an append-only file get the same words by derivation from that rule. A file refused only
+for `deny delete` may be written, so it keeps macOS's message, which still names the folder.
+
+Changed:
+
+- `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift`
+- `Packages/UnitermKit/Tests/AtomicFileTests/FileReplacementTests.swift`
+
+`FileReplacementTests` ran in the test VM on the local disk. Before the fix, the cases for mode 444, an access list with
+`deny write`, a `uchg` file, and the mode 000 file failed on the error's type. After it, all 33 tests pass. An
+append-only file was not run.
+
+Not checked: the reported case, another user's file on an SMB share, was not run. Whether `access()` refuses it there,
+and so whether the new words show, is not known. If it answers 0, the message is still macOS's.
