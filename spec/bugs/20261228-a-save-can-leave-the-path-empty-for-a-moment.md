@@ -8,7 +8,9 @@
 **Reach:** a person who saves over an existing file, such as a map Save in place, a screenshot, saved tabs, or a canvas
 export, while another program opens that file. A program that reloads the file when it changes opens it right at the
 save. No real program was seen to hit it.
-**Estimate:** small; one open design decision, how to replace the file. See "Triage on 2026-12-30".
+**Estimate:** small; two open design decisions: how to replace the file, and what a replace by `rename(2)` does with a
+file the user cannot write and with a link, both of which `replaceItemAt` refuses today. See "Triage on 2026-12-30" and
+"Critique 2026-12-30".
 **Observed:** 2026-12-28, while fixing [three saves to one path](20261222-three-saves-to-one-path-at-once-can-fail-one-of-them.md)
 
 ## Observed
@@ -97,3 +99,51 @@ One open decision, how to replace an existing file. The recommendation is the fi
 
 A regression test would save many times while a second thread runs `lstat`. It can miss the bug on broken code, and
 cannot fail on correct code. At the rate above, 50,000 saves would expect about 6 absences and take about 20 seconds.
+
+## Critique 2026-12-30
+
+A second reading upheld the report. It found no contract that allows the path to be absent, and no recorded decision
+on how to replace the file. "`replaceItemAt` stays", in the bug about three saves to one path, is a fix note.
+
+The better source for the purpose is `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md`, lines 133-137,
+decided by the user on 2026-12-28: a file is "always whole. It is the old version or the new one." The doc comment in
+`FileReplacement.swift` promises only that a crash or a failed write leaves the old file whole.
+
+A scratch probe on the host, macOS 27.0, 40 seconds a method with 7 threads running `lstat`:
+
+| Replace with | Saves | Absent |
+|---|---|---|
+| `replaceItemAt` | 79,391 | 19 |
+| `renamex_np` with `RENAME_SWAP` | 212,356 | 48 |
+| `rename(2)` | 266,198 | 0 |
+
+So a swap is no way out. Only `rename(2)` kept the path present.
+
+The design call the triage above leaves out: `rename(2)` replaces targets that `replaceItemAt` refuses. On the same host:
+
+| Target | `replaceItemAt` | `copyfile`, set the time, `rename(2)` |
+|---|---|---|
+| Mode 444 | refused, errno 13 | replaced |
+| A link to a file | refused, Cocoa error 4 | the link replaced by a file |
+| Mode 000 | refused | refused, by `copyfile` with errno 13 |
+| Locked with `uchg` | refused | refused, by `utimes` with errno 1 |
+
+Option 1 as written therefore picks an answer for two other open bugs without saying so. It replaces a file the user
+cannot write, which is one option of
+[a save is refused for a file the user cannot write](20261228-a-save-is-refused-for-a-file-the-user-cannot-write-in-a-writable-folder.md).
+It replaces a link, which is one option of
+[saving over a link](20261224-saving-over-a-link-fails-as-if-the-file-were-missing.md). A fix here keeps both refusals
+with checks of its own, and leaves those calls to their bugs. No test covers either today.
+`FileReplacementTests.swift`, line 345, covers mode 000, and line 576 covers a link to a folder. The fix adds tests for
+mode 444 and for a link to a file.
+
+Smaller parts, each with one answer:
+
+- Copy the metadata before the last `isStill` look, at line 257, so a late change of permissions is still caught.
+- The hidden flag is kept, where `replaceItemAt` clears it. That matches the doc comment's "keeps its permissions and
+  other metadata".
+- What a failed copy of metadata does on a volume that lacks it has to be settled in the fix.
+
+The size is still small, with the checks and the tests. The critic recommends `rename(2)` with copied metadata and both
+refusals kept. Not checked: macOS 26.6.2, SMB, ExFAT, owner and group, resource forks, and a file whose access list
+denies the change.
