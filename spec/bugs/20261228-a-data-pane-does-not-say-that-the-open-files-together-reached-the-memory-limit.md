@@ -5,9 +5,8 @@
 read as the file's own limit, per `spec/proposals/UTERM-062-viewer-tabs.md:601` and the doc comment at
 `Packages/UnitermKit/Tests/TableDataTests/TablePressureTests.swift:149`
 **Reach:** a user who opens enough large data files to reach half of physical memory in charged bytes, per
-`Packages/UnitermKit/Sources/TableData/TableBudget.swift:78`, before memory pressure stops the load first
-**Estimate:** small; one open design decision: what the notice advises, since "Open the file again to load it" does
-not work while the other files stay open. See "Critique 2026-12-30"
+`Packages/UnitermKit/Sources/TableData/TableBudget.swift:82`, before memory pressure stops the load first
+**Estimate:** small; no open design decisions. "Decided 2026-12-31" settles the advice
 
 ## Observed
 
@@ -99,3 +98,23 @@ The user answered on 2026-12-31: the notice advises closing other files first, s
 open this file again to load more." The notice no longer reads as the file's own limit.
 
 No design call is left open here.
+
+## Triage, 2026-12-31
+
+Reproduced in a test VM, on a copy of HEAD with a temporary applet test. The budget had a limit of 1 GiB, a floor of
+8,000 bytes, and a ceiling of 30,000 bytes. The file was a CSV with a short row and then a 100,000 byte row. The
+session stopped as `.stoppedAtBudget` with the reason `.ceiling`, and `loadNotices` held only "Showing the first 1 row
+of the file. Sorting, filtering, and search cover only this row." `testAStopAtTheCeilingNamesItAndDoesNotResume` and
+`testALoadStoppedAfterOneRowCountsInTheSingular` passed in the same run.
+
+The decided advice can work: `TableSession.close()` releases the tab's lease, so closing other data files frees room
+under the ceiling.
+
+The fix, with no design call left:
+
+- `DataViewerApplet.swift`: under `.stoppedAtBudget`, pick the sentence by `stopReason`. For `.ceiling`, keep the
+  existing sentences and replace the last one with "Close other data files, then open this file again to load more."
+  Remove the `.ceiling` case under `.stoppedLowMemory`.
+- `TableSession.swift`: the comment on `StopReason.ceiling` says opening the file again loads it. It names closing
+  other data files first.
+- `DataViewerAppletTests.swift`: the regression test is the repro above.
