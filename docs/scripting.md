@@ -1319,7 +1319,9 @@ the set only once its command works.
   event. `wait-for` takes a deadline in milliseconds, and raises `:timeout` when it passes. `each-event` takes
   `:deadline`, 30000 milliseconds when none is given, and returns `:stopped` or `:deadline`. Each raises `:hidden-kind`
   when the program cannot see the kind, `:dialog` when a dialog opens with no `:on-dialog` handler, `:dropped` when
-  events were lost, and `:ended` when a change of control ended the reader.
+  events were lost, and `:ended` when a change of control ended the reader. There is one exception to `:dialog`. When
+  `each-event`'s `:stop-on` is `dialog-opened` and it has no `:on-dialog` handler, its handler gets the dialog event,
+  and the loop then stops. The event holds the ID that `answer-dialog` needs.
 - uniterm renamed nine events. `wait-for` and `each-event`'s `:stop-on` refuse an old name with `:bad-argument`,
   which names the new one. A handler that compares `(event :kind)` itself, and a program that reads `next-events`
   replies, get no refusal, so an old name there matches nothing.
@@ -1564,7 +1566,8 @@ and a deadline is in milliseconds.
 | `(browser/await-raw-result tab handle deadline)`      | `browser-inspector-raw`                 | A tab identity, a handle from `send-raw`, and milliseconds | The reply's JSON text, as a string |
 
 - `each-event` returns `:deadline` after 30000 milliseconds when no `:deadline` is given. A handler that returns
-  `:stop`, or a handled event of the `:stop-on` kind, returns `:stopped`.
+  `:stop`, or a handled event of the `:stop-on` kind, returns `:stopped`. A dialog that `:on-dialog` took counts as
+  handled. With no `:on-dialog`, a `:stop-on` of `dialog-opened` gives the dialog to the loop's handler.
 - Each `await-` helper raises `:timeout` when its deadline passes, and discards its handle on every way out.
 - Each `await-` helper that takes a reader raises `:hidden-kind` at once when the program cannot see the event that
   finishes the call. It raises `:dialog` when a dialog opens with no `:on-dialog` handler. Lost events are no error

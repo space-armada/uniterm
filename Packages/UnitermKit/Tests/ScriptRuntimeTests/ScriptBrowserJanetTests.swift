@@ -621,6 +621,69 @@ final class ScriptBrowserJanetTests: XCTestCase {
     XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, outcome.text)
   }
 
+  /// Catches a loop that runs on past the dialog its :stop-on names because :on-dialog took it. The
+  /// kind is compared after that handler runs, and the loop's handler never sees the dialog.
+  func testEachEventStopsAfterOnDialogHandlesADialogNamedInStopOn() {
+    let dialog = event("dialog-opened", 1, ["dialog": .string("d1")])
+    let host = eventsHost([reply([dialog, event("navigation-finished", 2)], cursor: 2)])
+    let outcome = run(
+      """
+      (def reader (browser/events "pane-7" "tab-3" :cursor 0))
+      (def handled @[])
+      (def answered @[])
+      (def outcome
+        (browser/each-event reader |(array/push handled ($ :seq))
+          :stop-on "dialog-opened" :on-dialog |(array/push answered ($ :dialog)) :deadline 0))
+      (assert (= outcome :stopped) (string "outcome " outcome))
+      (assert (deep= answered @["d1"]))
+      (assert (empty? handled) "the loop's handler saw an event")
+      (assert (= (length (reader :queue)) 1) "the event after the stop stays queued")
+      """, host: host)
+
+    XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, outcome.text)
+  }
+
+  /// Catches a raised :dialog, or a stop that hands the event to nobody, when :stop-on names the
+  /// dialog and there is no :on-dialog. The loop's handler gets the ID that answer-dialog needs.
+  func testEachEventHandsADialogNamedInStopOnToItsHandlerThenStops() {
+    let dialog = event("dialog-opened", 1, ["dialog": .string("d1")])
+    let host = eventsHost([reply([dialog, event("navigation-finished", 2)], cursor: 2)])
+    let outcome = run(
+      """
+      (def reader (browser/events "pane-7" "tab-3" :cursor 0))
+      (def handled @[])
+      (def outcome
+        (browser/each-event reader |(array/push handled ($ :dialog))
+          :stop-on :dialog-opened :deadline 0))
+      (assert (= outcome :stopped) (string "outcome " outcome))
+      (assert (deep= handled @["d1"]))
+      (assert (= (length (reader :queue)) 1) "the event after the stop stays queued")
+      """, host: host)
+
+    XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, outcome.text)
+  }
+
+  /// Catches the exception for a dialog named in :stop-on widening to every dialog with no handler.
+  func testEachEventRaisesForADialogThatStopOnDoesNotName() {
+    let dialog = event("dialog-opened", 1, ["dialog": .string("d1")])
+    let host = eventsHost([reply([dialog], cursor: 1)])
+    let outcome = run(
+      """
+      (def reader (browser/events "pane-7" "tab-3" :cursor 0))
+      (def handled @[])
+      (def [ok failure]
+        (protect
+          (browser/each-event reader |(array/push handled $)
+            :stop-on "navigation-finished" :deadline 0)))
+      (assert (not ok))
+      (assert (= (failure :kind) :dialog))
+      (assert (= ((failure :dialog) :dialog) "d1"))
+      (assert (empty? handled))
+      """, host: host)
+
+    XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, outcome.text)
+  }
+
   /// Catches a handler that calls wait-for on its own reader and loses or repeats an event. The
   /// event being handled is out of the queue before the handler runs, so the wait finds only later
   /// ones.
