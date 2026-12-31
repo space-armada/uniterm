@@ -211,3 +211,11 @@ One thing is already recorded. A cancel ends both the user's captures and a prog
 
 The whole fix is large. It crosses WindowKit, AppletKit, and two applets. The two commands alone end the lockout and are
 a medium change or less. They leave Tab's reach open, so whether to split is the user's call.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: two commands are added now, Cancel Screenshot and a command for the browser's profile,
+which ends the lockout. A proposal then designs how Tab reaches a pane's buttons.
+
+Still open for the two commands: the profile command's title and its place in the menu. The proposal is not written
+yet.

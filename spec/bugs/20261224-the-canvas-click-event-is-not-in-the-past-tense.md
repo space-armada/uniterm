@@ -147,3 +147,20 @@ The user answered on 2026-12-31: the canvas's `click` event is renamed `clicked`
 hearing clicks until it is updated.
 
 Still open: whether the browser's page events that are not in the past tense change too.
+
+The user also answered on 2026-12-31 that the browser's nine page events are renamed too, with an old name refused by
+name:
+
+| Today | New name |
+|---|---|
+| `server-redirect` | `server-redirected` |
+| `console-message` | `console-message-logged` |
+| `uncaught-exception` | `uncaught-exception-thrown` |
+| `network-request` | `network-request-sent` |
+| `network-response` | `network-response-received` |
+| `console-watch` | `console-watch-changed` |
+| `network-watch` | `network-watch-changed` |
+| `network-control` | `network-control-changed` |
+| `debugger` | `debugger-changed` |
+
+No design call is left open here.
