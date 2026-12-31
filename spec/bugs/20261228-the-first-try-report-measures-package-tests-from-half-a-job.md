@@ -7,10 +7,8 @@ Motivation, `spec/proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md` l
 **Reach:** whoever runs `make ci-first-try-report` when `make ci-waiting-evidence` says the next measurement is due, and
 whoever reads the report it feeds. The fourth measurement, `spec/reports/20261230-ci-first-try-fourth-measurement.md`,
 met it: its seconds come from 1 log, and its target table lists no target of half 0.
-**Estimate:** small, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`. One open design
-decision: where times come from, and what prints, when a window holds no whole log of one half. A second reading on
-2026-12-30 added one: whether this section of the report stays at all. It also found the recommended option and the
-rule for a whole log incomplete. See "Critique 2026-12-30".
+**Estimate:** small, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`; no open design
+decisions. "Decided 2026-12-31" retires the section, which settles the earlier ones. See "Estimate on 2026-12-31".
 
 ## Observed
 
@@ -108,3 +106,20 @@ which measures the share a scoped run would skip over every merged pull request,
 
 No design call is left open here. Retiring the section also removes the code behind
 [the first-try report can crash when no run matches a pull request](20261228-the-first-try-report-can-crash-when-no-run-matches-a-pull-request.md).
+
+## Estimate on 2026-12-31
+
+Still reproduces. The script's `TIMED_TEST`, `test_classes`, and 900-second rule were run over the saved logs again.
+Six whole logs of half 0 are dropped, and the cut-off log 156058072964 is kept. GitHub was not called.
+
+The fix removes the last block of `main`, `package_logs`, and what only that block uses: `list_pulls`,
+`pulls_of_run`, `test_classes`, `TIMED_TEST`, `BUILD_WIDE`, and the `glob` import. The docstring's lines about pull
+requests go too. In its place the report prints one line that names `python3 scripts/ci-select.py replay`.
+
+`package_targets`, `reach_of`, and `PACKAGE` stay. `scripts/ci-select.py` and `scripts/check-helper-launches.py` load
+them from this script.
+
+The list of slowest test targets and their failed tests goes with the section. `replay` prints neither.
+
+In `scripts/test-ci.sh`, the `report:` fixture drops its pull request answers. `expect_report` asserts the line that
+names `replay`, and that no package test seconds print.
