@@ -6,9 +6,8 @@ the old file whole "and says why" (line 168)
 **Reach:** a person who saves over a file they may not write, in a folder they may write: their own file at mode 444, or
 on a share another user's file at mode 644. A map Save gets there with no panel. A screenshot, a canvas export, and
 saved tabs get there when the person picks such a file in the save panel. No report from a real user is recorded.
-**Estimate:** small to medium; one open design decision, whether to keep the refusal, ask, or replace, with the wording
-that goes with it. See "Triage on 2026-12-30". A second reading on 2026-12-30 added one for the option that asks:
-whether to ask again after a save panel's own Replace question. See "Critique 2026-12-30".
+**Estimate:** small; no open design decisions. "Decided 2026-12-31" keeps the refusal and settles what it says. See
+"Triage 2026-12-31".
 **Observed:** 2026-12-28
 
 ## Observed
@@ -179,3 +178,42 @@ that the user may not write this file, and to choose another name, which fits a 
 canvas export alike.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+Still a bug: the refusal stands, with macOS's words. A host probe on macOS 27.0 compiled the current `AtomicFile`
+sources and saved through `FileReplacement`:
+
+| Target | `access(path, W_OK)` | Save | Cocoa error, underlying code |
+|---|---|---|---|
+| Mode 444 | errno 13 | refused, old file kept | 513, 13 |
+| Access list `deny write` | errno 13 | refused, old file kept | 513, 13 |
+| Locked with `uchg` | errno 1 | refused, old file kept | 513, 13 |
+| Access list `deny delete` | 0 | refused, old file kept | 513, 513 |
+
+All four read "You don't have permission to save the file “name” in the folder “folder”."
+
+These follow from the decision and have one answer each:
+
+- While `replaceItemAt` stays, the check runs only after it fails. When `access(path, W_OK)` then answers `EACCES` or
+  `EPERM`, the write fails with uniterm's error. A save that works today cannot be refused this way.
+- The error is a type of its own, beside `FolderThere` and `NotAFile`, and not a `TargetChanged`, since asking again
+  cannot help. Its text follows theirs: "You may not write this file, so nothing was replaced. Choose another name."
+- A locked file gets the same words. A file refused only for `deny delete` may be written, so it keeps macOS's message.
+  Its staged file is left behind, which is
+  [filed on its own](20261230-a-failed-save-over-a-file-that-denies-delete-leaves-its-staged-file.md).
+- No caller changes. Each shows the error's own text for any failure that is not a `TargetChanged`.
+
+The fix touches `AtomicFile/FileReplacement.swift` and `Tests/AtomicFileTests/FileReplacementTests.swift`. In
+`testAnUnreadableFileIsReplacedOnlyWhileItStaysAsSeen`, the mode 000 file now gets uniterm's error. The test still
+passes, and its comment about the system's own error changes.
+
+Not checked: whether `access()` also refuses another user's file on SMB. If it answers 0 there, the message stays
+macOS's for the reported case. Check it on a share when building.
+
+Two accepted fixes meet this one at the `replaceItemAt` call:
+
+- [Saving over a link](20261224-saving-over-a-link-fails-as-if-the-file-were-missing.md) changes the path handed to
+  that call, so both edit its line. The check here has to look at the followed path.
+- [The path left empty](20261228-a-save-can-leave-the-path-empty-for-a-moment.md) replaces the call with `rename(2)`,
+  which does not refuse these files. The check then moves before the rename and keeps this error.
