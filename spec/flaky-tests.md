@@ -3826,6 +3826,19 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
 - Checked: nothing beyond the log. The test was not run alone.
 - Status: unresolved. No tracing was added.
 
+### `FileExplorerUITests.testADragWhoseHelperDoesNotAnswerIsRefusedAndTheNextOneStarts`, a helper stopped while a pane still waited on it
+
+- Seen: 2026-12-30, once, in CI `app (1)` attempt 1 of #343, run 52906541117, on a GitHub runner. The job ran shard 1 of
+  3, and the test did not run first. #343 changes no code of the explorer or the lookup helpers.
+- Evidence: "the stopped helper was not replaced", 30 s after the refused drag's popover closed. The test's `unanswered`
+  screenshot shows the data viewer beside the listing still at "Opening first.csv...".
+- Cause: the test stopped the helper as soon as the explorer's row showed. The viewer's file was still being looked up
+  in the same helper. The pool never ends a helper that somebody waits on, so it kept this one, as it should.
+- Fix: "Stop the lookup helper only once nothing waits on it". The test first waits for the viewer's table and for the
+  explorer's finished count.
+- N is not counted yet.
+- Status: fixed, awaiting clean CI runs.
+
 ### `FileExplorerUITests.testADragOfManyPickedRowsLeavesTheAppRunning`, past the time a test may take
 
 - Seen: 2026-12-28, once, in CI `app (1)` attempt 3 of #333, run 52209512326, on a GitHub runner. The job ran shard 1 of
