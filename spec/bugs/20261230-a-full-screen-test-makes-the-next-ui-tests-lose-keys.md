@@ -1,7 +1,7 @@
 # A full-screen UI test makes the next UI tests lose their keys
 
 **Status:** open
-**Validation:** reproduced in 3 of 3 runs with the full-screen test first. The three tests passed in the 1 run without it.
+**Estimate:** small; no open design decisions. See "Triage notes".
 **Purpose:** a UI test's result should depend on uniterm, not on the test before it, per "Failures" in the coding
 standards' `practices/testing.md`.
 **Reach:** anyone who runs these classes together in the UI-test VM, such as to retake the review screenshots. CI's shards
@@ -56,6 +56,7 @@ UI_TEST_RUNNER=vm make test-app-select UI_TESTS='PaneInspectorUITests/testThePan
 
 - Expected: all four pass.
 - Actual: the first passes and the other three fail. Without the first, the three pass.
+- Recorded rate: the three failed in 3 of 3 runs with the full-screen test first. They passed in the 1 run without it.
 
 ## Fix
 
@@ -67,3 +68,27 @@ Look for other tests that end in full screen, and give them the same ending.
 ## Workarounds
 
 Run the three tests in a separate `make test-app-select`.
+
+## Triage notes, 2026-12-31
+
+These come from reading the sources. The repro was not run again, because both test VMs were busy. The outcome rests on
+the recorded runs above. `UITests/` has no commit after the one the review screenshot retake added its own comment in,
+"Name the hand-checks skill in the review screenshot comment". The kept log in `.build/DerivedData-test/` is from
+2026-12-29 and holds none of these runs.
+
+Three tests click the full-screen button and never leave full screen:
+
+- `PaneInspectorUITests.testThePanelShowsOverAFullScreenWindow`, the recorded trigger.
+- `PaneInspectorUITests.testPickModeCoversAFullScreenWindowAndPicksInIt`.
+- `BrowserFullscreenUITests.testTheWindowInNativeFullScreenStillGetsThePageBack`.
+
+No run is recorded that names the last two as a trigger.
+
+The fix is one UI test helper that enters full screen and registers an `addTeardownBlock` that leaves it and waits for
+the window's old size. All three tests use it. A teardown block also runs when a test fails partway, which an ending
+written at the foot of the test does not, since `continueAfterFailure` is off. The helper goes in its own file under
+`UITests/`, so it has known callers and is not a shared helper. The traffic lights hide in full screen, so how the
+teardown leaves it is settled by the run.
+
+The repro command is the regression test. It has to fail on the unfixed tree and pass with the fix. If it still fails
+with the fix, leaving full screen is not enough, and the mechanism needs its own investigation.
