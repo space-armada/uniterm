@@ -1,6 +1,7 @@
 # The first-try report measures package tests from half a job
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** the report's last section says what running only the package test targets a change reaches would skip, and
 which targets are slowest: the comment above that code in `main` of `scripts/ci-first-try-report.py`, and UTERM-088's
 Motivation, `spec/proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md` lines 78 to 85.
@@ -123,3 +124,17 @@ The list of slowest test targets and their failed tests goes with the section. `
 
 In `scripts/test-ci.sh`, the `report:` fixture drops its pull request answers. `expect_report` asserts the line that
 names `replay`, and that no package test seconds print.
+
+## Fix note, 2026-12-31
+
+`scripts/ci-first-try-report.py` no longer has a package section. It reads no pull requests and prints no package test
+seconds. It ends with a line that names `python3 scripts/ci-select.py replay`, which reads recent merged pull requests,
+70 by default. Its figure is therefore not one for the report's window.
+
+The list of slowest test targets and the failed tests per target went with the section.
+`scripts/package-test-times.txt` holds per-target seconds from one run. Nothing replaces the failed tests per target.
+
+In `scripts/test-ci.sh`, the `report:` fixture no longer answers pull request reads, so a report that made one would
+fail it. It asserts the `replay` line and that the section's heading is absent. Its pull request matching cases came with
+[the CI first-try report leaves out unmerged pull requests](20261226-the-ci-first-try-report-leaves-out-unmerged-pull-requests.md).
+They were dropped because the behavior they covered is retired.

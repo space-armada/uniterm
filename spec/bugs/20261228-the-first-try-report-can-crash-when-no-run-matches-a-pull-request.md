@@ -1,7 +1,7 @@
 # The first-try report can crash when no run matches a pull request
 
-**Status:** open
-**Validation:** traced through the code, and run on 2026-12-30 against fake GitHub answers, as under Repro
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** estimate how much package test time a run of only the reachable test targets would skip, per the comment at
 line 398 of `scripts/ci-first-try-report.py` and "Package test selection" in
 [UTERM-088](../proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md), line 78, which starts from what the report
@@ -62,3 +62,9 @@ stays none.
 
 The note above holds. The crash line is inside the last block of `main`, which "Estimate on 2026-12-31" in the package
 section's bug removes. That fix is not built.
+
+## Fix note, 2026-12-31
+
+The report's package section, which held the crashing line, is retired from `scripts/ci-first-try-report.py`. The
+Repro's answers, a run of a deleted fork, a failed `package (0)` job with a 1000 s test, and no pull requests, now end
+the report with exit status 0. The report prints no package test seconds, and names `python3 scripts/ci-select.py replay`.
