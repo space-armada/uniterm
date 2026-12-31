@@ -1298,9 +1298,10 @@ the set only once its command works.
   socket reads the number the same way, with a `next-events` call that has no cursor. Make a new reader after it.
 - `(browser/events pane tab &named :cursor)` makes a reader. Make it before the action whose events matter, or pass the
   cursor `open` answered with to see the load. `wait-for` waits for one kind, and `each-event` calls a handler for each
-  event. Each takes a deadline in milliseconds, and raises `:timeout`, `:hidden-kind` when the program cannot see the
-  kind, `:dialog` when a dialog opens with no `:on-dialog` handler, `:dropped` when events were lost, and `:ended` when
-  a change of control ended the reader.
+  event. `wait-for` takes a deadline in milliseconds, and raises `:timeout` when it passes. `each-event` takes
+  `:deadline`, 30000 milliseconds when none is given, and returns `:stopped` or `:deadline`. Each raises `:hidden-kind`
+  when the program cannot see the kind, `:dialog` when a dialog opens with no `:on-dialog` handler, `:dropped` when
+  events were lost, and `:ended` when a change of control ended the reader.
 - A tab keeps 256 events. A full buffer drops its oldest, and the next read says how many were dropped. A reply carries at
   most 64 events.
 - `list-frames` answers with the frames of the page now shown, each with its ID, origin, and parent.
