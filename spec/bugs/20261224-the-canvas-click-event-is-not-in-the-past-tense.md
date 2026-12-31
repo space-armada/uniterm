@@ -140,3 +140,10 @@ A second reading upheld the report and found no further design call. It corrects
   no edit.
 
 The harm is small. A driver that owns a scene gets `click` today, and only one written to match `clicked` misses it.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the canvas's `click` event is renamed `clicked`. A driver that matches `click` stops
+hearing clicks until it is updated.
+
+Still open: whether the browser's page events that are not in the past tense change too.

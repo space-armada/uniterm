@@ -181,3 +181,12 @@ More places a fix touches:
 - `UITests/ScriptRunUITests.swift`, line 187.
 
 Not checked: whether `driver.pl` reads the invocation's `pane`.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: every message names a place as `pane-id`, `window-id`, and `tab-id`, and the four
+places change together. A short name that a caller sends is refused by name. uniterm sends the long name only, so a
+script that reads `:pane` gets nil until it is updated.
+
+No design call is left open here. The `capture` frame changes with
+[the capture wording bug](20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire.md).
