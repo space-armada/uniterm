@@ -6,7 +6,9 @@ per `spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83` and `:1219`
 **Reach:** a user who runs Copy Screenshot while another program writes the clipboard between uniterm's `clearContents`
 and `setData`. Apple documents that `setData(_:forType:)` answers false when pasteboard ownership changed. The window
 is narrow, and nobody has seen it happen
-**Estimate:** small; no open design decisions
+**Estimate:** small; two decisions the triage did not judge: which clipboard count the held and pending copies move to
+after a failed write, and which message a write that lost the clipboard to another program gets. The critic gives one
+answer for each. See "Critique 2026-12-30"
 
 ## Observed
 
@@ -51,3 +53,34 @@ This fix keeps all three.
 - Files: `Screenshots/ScreenshotService.swift`, `MainWindowController+Screenshots.swift`,
   `ScreenshotCommandTests.swift`, and `ScreenshotSaveTests.swift`, which calls `deliverCopy` at line 363.
 - Regression test: a `ScreenshotCommandTests` case that fails the next write through `writePNG` and expects the warning.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, and found that the fix above keeps a fault. It names two decisions the triage did
+not judge. Each has one answer by the critic's reading, and nobody has confirmed either.
+
+The reach is narrow and real. A probe with two processes on a private pasteboard had the second process write between
+`clearContents` and `setData`. `setData` answered false in 2 of 2 runs, and the other program's text stayed. The probe
+forced the timing. Nothing shows it happening in the app.
+
+The first decision is which change count the held and pending copies move to. `write(_:)` in
+`WindowKit/Screenshots/ScreenshotService.swift` calls `moveTurns(from: found, to: pasteboard.changeCount)`, so it reads
+the count again after the failure. In the probe `clearContents` returned 1 and the later count was 2, which belongs to
+the other program. `moveTurns` then marks the held and pending copies as current at that count. A held Copy passes the
+check at the top of `write(_:)` and overwrites what the other program just copied. That is the loss that
+[a slow screenshot copy may overwrite a newer clipboard](20261223-a-slow-screenshot-copy-may-overwrite-a-newer-clipboard.md)
+fixed. The answer is to keep the count that `clearContents()` returns, and pass that to `moveTurns`.
+
+The second decision is which message the documented failure gets. When the count after the failure differs from the one
+the clear returned, another program took the clipboard. The existing `skipped` callback fits that: its text, "Nothing
+was copied. The clipboard changed while…", gives the real cause. The new `failed` callback and the sentence above are
+for the case that is left, a false answer with the count unchanged.
+
+By reading, the three recorded behaviors the triage lists survive both changes. The fake at lines 75-82 of
+`ScreenshotCommandTests.swift` never moves the count, so the tests at lines 477-524 keep passing and cannot catch the
+fault. The fix adds a case whose fake writes text to the pasteboard and answers false.
+
+The triage's three decisions hold for the case that is left. Leaving out "Nothing was copied." is right, since a held
+Copy can still write.
+
+Not checked: Apple's page for `setData`, and a failure of `setData` with no change of ownership.
