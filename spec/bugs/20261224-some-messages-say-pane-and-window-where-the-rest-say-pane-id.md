@@ -1,9 +1,10 @@
 # Some messages name a place `pane` and `window` where the rest say `pane-id` and `window-id`
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large, since it renames keys in the script interface and the driver wire. Open design calls: which name
-wins, what happens to the losing name, and whether the four places change together. A second reading on 2026-12-30
-added one: whether a message uniterm sends carries only the long key, or both for a time. See "Critique 2026-12-30".
+**Estimate:** large, since it renames keys in the script interface and the driver wire, which are published interfaces.
+No design call of this bug is open. "Decided 2026-12-31" settles the winning name, the losing name, what uniterm
+sends, and that the four places change together. The `capture` frame changes with the capture wording bug, which still
+has one open call: how the value `content` is retired. See "Triage 2026-12-31".
 **Purpose:** one thing keeps one name in the interfaces scripts and drivers use, per `spec/adr/ADR-17-interface-consistency.md`
 P3, lines 38-41, and `docs/interface-guidelines.md`, lines 113-114.
 **Reach:** authors of Janet scripts that read a command event or call `open-file`, and authors of exec drivers that read an
@@ -190,3 +191,23 @@ script that reads `:pane` gets nil until it is updated.
 
 No design call is left open here. The `capture` frame changes with
 [the capture wording bug](20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire.md).
+
+## Triage 2026-12-31
+
+Still reproduces. The four places read as "Cause" says. Ran in the VM: `ScriptCommandEventTests`,
+`ScriptCommandsJanetTests`, `ExecCommandFramesTests`, and `ExecCaptureFramesTests`, 51 tests with no failures. Some of
+them assert the short names, so their passing shows the names are unchanged. `open-file` was traced only, at
+`CJanet/uniterm_janet.c`, line 1318.
+
+What remains is how to build the decision, and each point follows an existing rule or pattern:
+
+- `pane` and `tab` of `capture` join `ExecRetired` in `ExecDriver/ExecProtocol.swift`, so the refusal names them.
+- `open-file` with `:pane` is refused in the shim with a message that names `:pane-id`, as a layout refuses `:pane`.
+- The proposal entries that record the short names, listed under "Triage 2026-12-30", are amended with the decision.
+
+`driver.pl` does read the invocation's `pane`, at lines 188-189, which "Critique 2026-12-30" left unchecked. It also
+writes and rewrites the capture keys at lines 148-152 and 491-496.
+
+Replies and events from applets with tabs are not a fifth place. The applets name the tab as `tab`, and
+`referencingPlaces` in `WindowKit/MainWindowController+Find.swift` replaces it with the three long keys before a program
+reads it.
