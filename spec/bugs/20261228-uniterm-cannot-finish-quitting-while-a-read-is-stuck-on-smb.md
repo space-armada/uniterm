@@ -4,6 +4,12 @@
 **Observed:** 2026-12-28
 **Estimate:** large; no open design decision for the complete fix, which
 [UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) settles and has not built yet
+**Purpose:** the viewers show the user's files, per `README.md` line 6, and a drive that stops answering must not keep
+uniterm from quitting and starting again, per `spec/adr/ADR-07-failure-isolation.md` P2, line 17, and the Summary of
+UTERM-091, line 31
+**Reach:** a user with a file from an SMB share in a text, map, data, or image viewer, whose server stops answering
+during a read, such as when the Mac leaves that network, and who then quits. The viewers' reads go through
+`DriveReads`. Traced through the code, and seen in the app on 2026-12-28 against a loopback SMB server
 
 ## Observed
 
@@ -83,3 +89,26 @@ One case its checks do not name: uniterm holding an open file of the share with 
 for its turn to read. The last `close` of a file blocks on a frozen SMB share, and a process that ends closes its
 files. Whether that holds the quit was not tried. The proposal does not say that uniterm ends up holding no open file of
 a user's drive.
+
+## Triage 2026-12-30
+
+The cause is not fixed. By a trace, the text, map, table, and image readers still call `DriveReads`, which runs each
+body on an in-process queue (`DriveReads.swift`, lines 546-558). No reading helper exists, and every UTERM-091 milestone
+reads NOT STARTED. None is in `spec/proposals/queue.md`. No build or test was run this time.
+
+The two related bugs, on a driver's start and on reading a driver package, fix nothing here. A fix for the second ahead
+of UTERM-091 would not let uniterm quit either.
+
+The first of the three choices under "Fix" is settled:
+
+- UTERM-091 "File reading moves into helpers", lines 64-72, and its Decision Log, line 320, both credited to the user on
+  2026-12-28. It rejects the other two choices.
+- It replaces, for where reads run, UTERM-089 "Viewers' lookups move too, and their reads get a limit for each drive",
+  lines 350-362, credited to the user on 2026-12-25, which keeps reads in the viewers. UTERM-089 lines 122-125 record
+  the quit as a deviation under that decision. So the present behavior is not by design.
+
+`DriveReadsTests.swift` line 554 asserts the in-process queue's label. No test found asserts that a stuck read may hold
+the quit.
+
+What is left is large: the work is UTERM-091 M1 for the helper, and M2 to M4 to move each viewer's reads. Nothing is
+left to decide about the fix itself. Scheduling those milestones is the open step.
