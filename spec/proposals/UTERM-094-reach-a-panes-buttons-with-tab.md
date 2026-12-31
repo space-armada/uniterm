@@ -120,8 +120,8 @@ This proposal does not treat them as decisions. Each appears below as an option,
 Two commands are added now: Cancel Screenshot, and a command for the browser's profile. They end the lockout. This
 proposal then designs how Tab reaches a pane's buttons.
 
-The two commands are not part of this proposal. The profile command's title and its place in the menu are still open,
-and they are settled with those two commands.
+The two commands are not part of this proposal. They landed on 2026-12-31: Cancel Screenshot in the File menu, and
+Show Profile in the Browser menu.
 
 **Decided by:** user, 2026-12-31
 
