@@ -316,6 +316,77 @@ final class ScreenshotCommandTests: XCTestCase {
     XCTAssertTrue(wake.pending.isEmpty, "the time bound is still armed")
   }
 
+  // MARK: Cancel command
+
+  private let cancelID: CommandID = "uniterm.cancel-screenshot"
+
+  /// Catches Cancel Screenshot missing from the menu or the palette, absent rather than disabled
+  /// with no capture to cancel, or enabled by another pane's capture. A default key would take that
+  /// key from a terminal, so it has none.
+  func testCancelScreenshotIsEnabledOnlyWhileTheTargetPaneIsCapturing() async throws {
+    let menu = MenuHarness(controller)
+    let item = try XCTUnwrap(menu.item(cancelID), "no Cancel Screenshot menu item")
+
+    XCTAssertEqual(item.title, "Cancel Screenshot")
+    XCTAssertEqual(item.menu?.title, "File")
+    XCTAssertEqual(item.keyEquivalent, "")
+
+    let (applet, pane) = try addCapturing(mode: .held)
+
+    func paletteEnabled() -> Bool? {
+      controller.showCommandPalette()
+      defer { controller.hideCommandPalette(restoringFocus: true) }
+
+      let palette = controller.contentController.commandPalette
+      palette.field.stringValue = "cancel screenshot"
+      palette.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+
+      return palette.entries.first { $0.id == .command(cancelID) }?.isEnabled
+    }
+
+    XCTAssertFalse(menu.validate(cancelID), "enabled with no capture")
+    XCTAssertEqual(paletteEnabled(), false)
+
+    controller.dispatch(.copyScreenshot)
+
+    XCTAssertTrue(menu.validate(cancelID), "disabled while capturing")
+    XCTAssertEqual(paletteEnabled(), true)
+
+    let other = try XCTUnwrap(controller.paneIDs.first { $0 != pane })
+    controller.paneArea.focus(other, keyboard: false)
+
+    XCTAssertFalse(menu.validate(cancelID), "enabled by another pane's capture")
+
+    controller.paneArea.focus(pane, keyboard: false)
+    applet.finish()
+
+    let frame = try XCTUnwrap(fixture.paneArea.paneView(for: pane))
+    let ended = await waitUntil { !frame.capturePending }
+
+    XCTAssertTrue(ended)
+    XCTAssertFalse(menu.validate(cancelID), "enabled after the capture ended")
+  }
+
+  /// Catches a command that leaves the capture running, posts a notice for the user's own cancel,
+  /// or lets the late result reach the clipboard.
+  func testTheCancelCommandEndsThePendingCaptureAndDropsItsResult() throws {
+    let (applet, pane) = try addCapturing(mode: .held)
+    let frame = try XCTUnwrap(fixture.paneArea.paneView(for: pane))
+
+    controller.dispatch(.copyScreenshot)
+    let before = texts().count
+
+    controller.dispatch(cancelID)
+
+    XCTAssertFalse(frame.capturePending)
+    XCTAssertEqual(texts().count, before, "a cancel posted a notice")
+
+    applet.finish()
+
+    XCTAssertNil(pngOnPasteboard())
+    XCTAssertTrue(wake.pending.isEmpty, "the time bound is still armed")
+  }
+
   // MARK: Overlap
 
   /// Catches an earlier Copy that lands over a later one. Copy in pane A is held, Copy in pane B

@@ -54,6 +54,10 @@ extension BrowserApplet {
         isAvailable: { $0 is BrowserApplet },
         run: { ($0 as? BrowserApplet)?.toggleBlocking() }),
       AppletCommand(
+        name: "show-profile", title: "Show Profile", home: .applet,
+        isAvailable: { $0 is BrowserApplet },
+        run: { ($0 as? BrowserApplet)?.showProfile() }),
+      AppletCommand(
         name: "reveal-latest-download", title: "Reveal Latest Download", home: .applet,
         isAvailable: { ($0 as? BrowserApplet)?.hasFinishedDownload ?? false },
         run: { ($0 as? BrowserApplet)?.revealLatestDownload() }),

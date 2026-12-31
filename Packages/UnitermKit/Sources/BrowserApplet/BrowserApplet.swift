@@ -726,6 +726,11 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// Whether blocking is off in the selected tab.
   var isBlockingBypassed: Bool { tab.blocking.bypassed }
 
+  /// Opens the popover that names the profile, as the toolbar's button does.
+  func showProfile() {
+    content.showProfile()
+  }
+
   /// Turns blocking off or on for the selected tab. It changes the policy of the next load. The
   /// page on screen, the other tabs, and the catalog stay as they are, and only this tab's entry
   /// is refreshed.

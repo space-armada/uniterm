@@ -63,6 +63,13 @@ final class ProfilePopover {
       return
     }
 
+    show(relativeTo: anchor)
+  }
+
+  /// Shows the popover below `anchor` and gives it the keyboard. One that already shows stays.
+  func show(relativeTo anchor: NSView) {
+    guard !popover.isShown else { return }
+
     popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
 
     content.window?.makeKey()

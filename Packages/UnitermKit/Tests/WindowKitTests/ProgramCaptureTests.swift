@@ -715,6 +715,27 @@ final class ProgramCaptureTests: XCTestCase {
     XCTAssertFalse(texts().contains { $0.contains("No screenshot") }, "a cancel raised a notice")
   }
 
+  /// Catches a Cancel Screenshot command that reaches only the captures the user asked for, while
+  /// the pane's button also ends a program's.
+  func testTheCancelCommandFailsTheProgramsPendingCapture() async throws {
+    applet.mode = .held
+
+    let call = Task { try await self.capture() }
+    _ = await waitUntil { self.applet.heldCount == 1 }
+
+    let ran = controller.commands.run(
+      "uniterm.cancel-screenshot", in: CommandContext(controller: controller, pane: paneID))
+
+    XCTAssertTrue(ran, "the command did not run")
+
+    // A command that did not run leaves the capture held, so end it here and not at the time bound.
+    if !ran { controller.cancelScreenshot(of: paneID) }
+
+    let error = await failure { try await call.value }
+
+    XCTAssertTrue(error?.text.hasPrefix("cancelled:") ?? false, error?.text ?? "")
+  }
+
   /// Catches a pending capture that never ends. The time bound fails the call with its reason, frees
   /// the slot, and tells the user once, naming the pane and the program. The clock is injected.
   func testTheTimeBoundFailsAPendingCaptureAndTellsTheUser() async throws {
