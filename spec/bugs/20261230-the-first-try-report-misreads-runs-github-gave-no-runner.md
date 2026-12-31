@@ -10,7 +10,8 @@ and whoever reads the report it feeds. GitHub's hosted macOS pool produces the r
 jobs come from the `ci/getmac` label or attempt 5, per `.github/workflows/ci.yml` line 497. Any test that passes its
 time allowance or ends its process produces item 4. See "Triage on 2026-12-31".
 **Estimate:** medium, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`. One open design
-decision: how the report shows a first try that no job that ran and failed decides. See "Fix".
+decision: how the report shows a first try that no job that ran and failed decides. See "Fix", and "Critique
+2026-12-31", which finds that only item 1's display waits on that decision.
 
 Items 1 to 3 share a cause: the report misreads a run in which GitHub supplied no runner. Item 4 does not share it. It
 is filed here because one reader fixes all four in the same script.
@@ -153,3 +154,46 @@ the report shows it.
 Recommended, not decided: its own bucket. It accounts for every run, and it shows how much the runner supply decided.
 For a process that died, name the test that started and never finished, and say the job names no test only when there
 is none.
+
+## Critique 2026-12-31
+
+A second reading upheld the report. It checked the counts from the saved answers: 33 kept runs with `ci` as the only
+failed job, 19 runs dropped, and `failing_tests` empty for both logs. GitHub was not called. The annotations are not in
+the saved answers, so the split of 30 and 3, and the 122 jobs, rest on the fourth measurement's report.
+
+The four items have two causes. Items 1 to 3 share the missing runner, apart from the GetMac label in item 3, at line
+203, which is separate. Item 4 is a bug of its own.
+
+Only the display of item 1 waits on the user. On its options:
+
+- "Left out of the rate", as written, is biased. It drops the runs that lost a runner and had no failure, and keeps the
+  2 that also had one. That gives 8 failed of 14, against 6 of 12 when every job got a runner, per lines 94-99 and
+  145-155 of the fourth measurement.
+- The critic recommends that report's four rows: passed, no runner, ran and failed, and cancelled by a push. The 6 of 12
+  can print beside them.
+
+These have one answer and need no decision:
+
+- Item 2, with the `subset` mark read from any attempt.
+- The minute totals and the GetMac label of item 3.
+- Item 4: read `Failing tests:`, and then the test that started and never finished. `skipped` has to count as finished,
+  or the crashed log yields 15 names where it should yield 1.
+- That a run of item 1 is never a "proven flake".
+
+Two cases the triage above leaves out, each with one answer:
+
+- A job that hits its time limit also ends as `cancelled`, on a runner and with steps. `spec/flaky-tests.md`, lines
+  532-537, and run 48966876233 in `spec/reports/20261217-uterm-060-m7-evidence-at-time-limit.md`, lines 118-120, show
+  it. `FAILED`, at line 35, misses it, so today only the `ci` job counts such a run. Ignoring `ci` without handling it
+  would turn a real failure into no failure. It counts as ran and failed.
+- A run whose test jobs never started on any attempt cannot be told full from subset by a job's name.
+  `scripts/ci-waiting-evidence.sh` leaves such runs out, through `ran_tests`, and the report follows it.
+
+More places a fix touches:
+
+- Lines 302 and 311 print "failed, then passed on a rerun" from `run_attempt` alone, so they repeat item 1's error.
+- Line 338 divides by `total`, which can be 0 once the lost jobs are taken out.
+- "Every timing" is too broad for line 331. First start to green is elapsed time, and the report says at line 271 that
+  it includes the wait for a runner.
+
+The size stays medium.
