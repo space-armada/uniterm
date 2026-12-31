@@ -1,6 +1,7 @@
 # Review screenshots change between two runs of the same uniterm
 
-**Status:** open
+**Status:** open. [UTERM-097](../proposals/UTERM-097-hold-review-screenshots-still.md) carries the open points.
+The two names of "Decided 2026-12-31" are fixed apart from it.
 **Purpose:** a retake should change only the pictures whose look changed, per "Take the review screenshots" in
 `.claude/skills/hand-checks/SKILL.md`, lines 124 to 131, which ends "make the test hold still".
 **Reach:** anyone who retakes the review screenshots with `/hand-checks`. `collect-reviews.py` writes each picture with a

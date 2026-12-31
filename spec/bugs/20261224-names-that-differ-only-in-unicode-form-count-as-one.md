@@ -1,6 +1,6 @@
 # Names that differ only in Unicode form count as one
 
-**Status:** open
+**Status:** proposed. [UTERM-096](../proposals/UTERM-096-compare-names-as-their-volume-does.md) carries it.
 **Observed:** 2026-12-24
 **Purpose:** two names count as one only when the volume holding them says so, so that another spelling neither widens
 nor narrows what an approval covers, per `Packages/UnitermKit/Sources/SourceAccess/PathComparison.swift:5-10` and
