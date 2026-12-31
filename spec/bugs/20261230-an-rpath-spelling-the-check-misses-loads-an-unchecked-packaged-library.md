@@ -11,9 +11,8 @@ with what that approval grants, though the approved version does not cover its b
 change it later with no new review. The author gains no new power over the Mac, since the same proposal accepts that a
 native entry can `dlopen` anything. An author could also meet this by accident: a case difference in an install name or
 a search path leaves a packaged library's outside dependency unrefused. No package like that is known.
-**Estimate:** medium; `MachOLoadCheck.swift`, maybe `SnapshotWriter.swift`, and `MachOLoadCheckTests.swift`. Two open
-design decisions, under "Fix": the empty name, and how a candidate is matched to a listed file. A second reading on
-2026-12-31 added a rival option for the second, and a consequence of the recommended one. See "Critique 2026-12-31".
+**Estimate:** small; `MachOLoadCheck.swift` and `MachOLoadCheckTests.swift`. No open design decisions, since
+"Decided 2026-12-31" settles both calls under "Fix". See "Estimate after the decision".
 
 ## Observed
 
@@ -148,3 +147,27 @@ letter outside ASCII, and a difference of case. It needs no lookup on disk. A pa
 today is refused.
 
 No design call is left open here.
+
+## Estimate after the decision
+
+Triaged on 2026-12-31 against the decision above. The trust boundary in "Reach" is the user's approval of a package.
+What crosses it is the package's load commands, written by its author.
+
+`MachOLoadCheck.swift` with `PathNames.swift` was compiled again on the host, from the current source, with a small
+caller. Everything it loaded sat in a scratch folder or in the system. The check passed `sub//lib.dylib`,
+`//sub/lib.dylib`, `Sub/lib.dylib`, the long s, `LIB` in the search path, and the two packaged search paths, and each
+binary then ran the outside library. It refused the exact spelling, for `outside/evil.dylib`. It also refused `./` and
+`sub/../` after `@rpath`, which dyld loads, because no candidate that holds a `.` or `..` can match today.
+
+The fix is in `MachOLoadCheck` alone. `SnapshotWriter.finish` already passes every listed path.
+
+- The rule applies to a packaged candidate, which is the form the chosen option under "Critique 2026-12-31" names. A
+  direct `@loader_path` load and a search path are folded by `normalized` before a candidate exists, and the folded file
+  is checked. So `@loader_path/.` and a trailing slash in a search path stay accepted.
+- A packaged candidate with a letter outside ASCII is refused, since the text cannot say what it names.
+- Any other candidate that is no listed path, and equals one after dropping empty names, folding `.` and `..`, and
+  lowering ASCII case, is refused. One that names no listed file stays allowed, which a system library beside a packaged
+  search path needs. Listed paths are ASCII and unique by case, per `checkPath` and `readFiles` in
+  `ControllerDescriptor.swift`.
+
+The tests are the two under "Fix", with a row for each spelling in the decision, in `MachOLoadCheckTests.swift`.
