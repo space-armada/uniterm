@@ -3868,6 +3868,20 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
 - N is not counted yet.
 - Status: tracing landed, cause unknown.
 
+### `MapPinEditingTests.testAChangeCheckReadsThroughTheReaderOneReadAtATime`, a count that left out an overtaken read
+
+- Seen: 2026-12-31, once, in CI `package (1)` attempt 5 of #345, run 52977108576, on a GetMac runner. #345 does not touch
+  how a map checks its file.
+- Evidence: `MapPinEditingTests.swift:467` failed with `("3") is not equal to ("2")`, the number of reads.
+- Cause: the check's first read starts a reload. When that reload ends during the second read, the check looks again, as
+  `checkDisk` says an overtaken read does. The test took the second read to be the last.
+- Reproduced: with the second read held for 700 ms, the old test failed with 3 at its first run. It failed the same way
+  with the file's watcher stopped, so the watcher was not the cause.
+- Fix: "Hold a map's second read until its reload is over". The test holds that read itself, so there are always three,
+  and it checks that no two run at once. It also waits by time and not by a count of turns.
+- N is not counted yet.
+- Status: fixed, awaiting clean CI runs.
+
 ### `FileExplorerUITests.testADragWhoseHelperDoesNotAnswerIsRefusedAndTheNextOneStarts`, a helper stopped while a pane still waited on it
 
 - Seen: 2026-12-30, once, in CI `app (1)` attempt 1 of #343, run 52906541117, on a GitHub runner. The job ran shard 1 of

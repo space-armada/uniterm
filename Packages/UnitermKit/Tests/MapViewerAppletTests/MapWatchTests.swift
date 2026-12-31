@@ -361,12 +361,4 @@ final class MapWatchTests: XCTestCase {
 
     XCTAssertEqual(added.filePinsShown.map(\.label), ["B"])
   }
-
-  private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
-
-    while ContinuousClock.now < deadline, !condition() { await Task.yield() }
-
-    return condition()
-  }
 }

@@ -856,3 +856,13 @@ final class StubDrag: NSObject, NSDraggingInfo {
 
   func resetSpringLoading() {}
 }
+
+/// Waits until `condition` holds or 10 seconds pass. Returns whether it held.
+@MainActor
+func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+  let deadline = ContinuousClock.now + .seconds(10)
+
+  while ContinuousClock.now < deadline, !condition() { await Task.yield() }
+
+  return condition()
+}
