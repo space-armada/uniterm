@@ -3849,6 +3849,25 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
 - Checked: nothing beyond the log. The test was not run alone.
 - Status: unresolved. No tracing was added.
 
+### `CommandPaletteUITests.testAClickRunsOnlyTheSelectedRow`, a pointer that selected nothing
+
+- Seen: 2026-12-31, once, in CI `app (0)` attempt 2 of #345, run 52958342208, on a GitHub runner. The job ran shard 0 of
+  3, and the test did not run first. #345 changes no palette code.
+- Evidence: "the pointer did not select the row under it", 5 s after the hover. The hover went to (471.5, 136) in the
+  window, as in the passing CI runs that were compared. The kept log has uniterm take the last of the pointer's moves
+  in its main window at 13:10:35.071, at that point, with the palette's field holding the keyboard. No event went
+  unconfirmed.
+- Checked: 40 runs of the test alone in the two test VMs, 20 in each, all passed.
+- Cause: unknown. Either the move never reached the list, or the list met no row that can run, or a later change to the
+  list took the selection away. The log could not tell them apart.
+- Tracing 2026-12-31: "Log what the palette's pointer meets". The kept log's `palette` lines now give the row under the
+  pointer, the selected row, and each change to the list. At the next sighting, read them after the hover's last
+  `mouseMoved`. No line about the pointer means the list never got the move. "no row" or "which cannot run" means the
+  list was not what the test read. A later "a new list" or "changed in place" with another selected row means the
+  selection was taken away.
+- N is not counted yet.
+- Status: tracing landed, cause unknown.
+
 ### `FileExplorerUITests.testADragWhoseHelperDoesNotAnswerIsRefusedAndTheNextOneStarts`, a helper stopped while a pane still waited on it
 
 - Seen: 2026-12-30, once, in CI `app (1)` attempt 1 of #343, run 52906541117, on a GitHub runner. The job ran shard 1 of

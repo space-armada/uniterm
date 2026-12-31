@@ -1,6 +1,7 @@
 import AppKit
 import AppletKit
 import Theme
+import os
 
 /// The command palette's search field and the list of results under it.
 ///
@@ -498,6 +499,7 @@ final class CommandPaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSour
 
     showRows()
     scrollToSelection()
+    trace("a new list")
     onSelectionChange?(selectedEntry)
     drainKeys()
   }
@@ -520,6 +522,7 @@ final class CommandPaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSour
     }
 
     showRows()
+    trace("the list changed in place")
     onSelectionChange?(selectedEntry)
   }
 
@@ -665,9 +668,43 @@ final class CommandPaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSour
     let row = table.row(at: table.convert(point, from: nil))
 
     guard entries.indices.contains(row), entries[row].isSelectable, entries[row].id != selection
-    else { return }
+    else {
+      trace(pointerOn: row)
+      return
+    }
 
     select(entries[row].id)
+    trace(pointerOn: row)
+  }
+
+  // MARK: Trace
+
+  private static let logger = Logger(subsystem: "dev.uniterm.app", category: "palette")
+
+  private var lastTrace = ""
+
+  /// Logs what the pointer met, so a pointer that selects nothing leaves a record of why. The UI
+  /// tests' kept log collects this category. A move that the window took and that has no line here
+  /// never reached the list.
+  ///
+  /// A line names rows by their place, never by what they show.
+  private func trace(pointerOn row: Int) {
+    let met =
+      !entries.indices.contains(row)
+      ? "no row" : entries[row].isSelectable ? "row \(row)" : "row \(row), which cannot run"
+
+    trace("the pointer is on \(met)")
+  }
+
+  /// Logs `message` with the selection's place, unless the last line said the same.
+  private func trace(_ message: String) {
+    let place = entries.firstIndex { $0.id == selection }.map { "row \($0)" } ?? "no row"
+    let line = "\(message). Selected: \(place) of \(entries.count)"
+
+    guard line != lastTrace else { return }
+
+    lastTrace = line
+    Self.logger.log("\(line, privacy: .public)")
   }
 
   private func scrollToSelection() {
