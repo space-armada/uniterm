@@ -1,7 +1,7 @@
 # A pane a program opens during a window close or a quit brings the unsaved question back
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** medium; one open design decision, what covers a pane that did not exist when the question was asked
+**Estimate:** medium; no open design decisions. See "Decided 2026-12-31" and "Triage after the decision, 2026-12-31".
 **Purpose:** no program may hold the user at an unsaved question without limit, per ADR-15 C3
 (`spec/adr/ADR-15-program-actions.md:28`), ADR-14 P15 (`spec/adr/ADR-14-controller-authority.md:67`), and the doc comment
 on `UnsavedSettlement` (`AppletKit/UnsavedSettlement.swift:48`).
@@ -134,3 +134,21 @@ The user answered on 2026-12-31: a pane made while the question is up is told at
 refuses a program's edits. That covers a quit and a window close alike, and delays no open.
 
 No design call is left open here.
+
+## Triage after the decision, 2026-12-31
+
+Traced, not built or run. `UnsavedSettlement.run` still tells parties only right before a question, so the bug stands.
+
+**Shape of the fix.** It reuses `Applet.setSettlingUnsavedWork`, which already counts and which the end of the run
+takes back.
+
+- Only a settlement whose parties would include the new pane tells it: the closing window's for a window close, and
+  every window's for a quit. A pane outside those cannot bring the question back.
+- It is told from the first question until the run ends, saves included, as every other party is.
+- Every pane reaches its window through `bindHost`, from the loop in `MainWindowController.init` or from
+  `onAppletPlaced`. A window opened during a quit is bound in `init`, before `WindowSet` registers it, so the quit has
+  to cover it at registration.
+
+**Files.** `AppletKit/UnsavedSettlement.swift`, with its doc comment on a party that appears during the run.
+`WindowKit/MainWindowController.swift` and `WindowKit/WindowSet.swift`. Tests in `UnsavedSettlementTests` and
+`UnsavedWorkTests`: a quit with two windows, and a window close answered Save with a slow save.
