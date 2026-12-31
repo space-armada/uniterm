@@ -13,7 +13,8 @@ zero-width space before a dot and a combining mark or U+FE0F, such as ` .<U+0301
 chooses the name, so this crosses a trust boundary. A link's `download` attribute, a `Content-Disposition` header, and
 the URL's path all deliver it. What the page gains is a file of its own content in the Downloads folder that Finder
 does not show. See "Triage, 2026-12-31"
-**Estimate:** small; no open design decisions
+**Estimate:** small; needs-design. One decision is open, the one this file names: what becomes of a mark left at the
+start of the name. See "Critique 2026-12-31"
 
 ## Observed
 
@@ -110,3 +111,42 @@ across sites stays with the call in the deck image bug, and this fix does not de
 The `split` neighbor above names U+0600, which `sanitize` drops as a format character, so that example cannot happen. A
 probe with U+0D4E before `.pdf` did fail: the numbered copy was `x<U+0D4E>.pdf 2`. It was run on the functions alone,
 and the trim fix does not change it.
+
+## Critique 2026-12-31
+
+A second reading upheld the report, and its own probe wrote real files with the current function and with a copy that
+trims by scalar. The app was not run. One decision is open, so the fix was not built in the sweep that found it.
+
+The open decision is the one this file names: what becomes of a mark left at the start of the name. No dated answer,
+ADR, or Decision Log entry settles it, and "WebKit already delivers it that way" is a pattern, not a decision. The
+options, in the critique's order:
+
+1. Keep the mark. It is the plain behavior: `sanitize`'s doc lists what is dropped, and combining marks are not on the
+   list. `<U+0301>profile`, `<U+FE0F>x`, and a lone U+0301 were all created and not hidden. Left undone: a name can be
+   only a mark, so ` .<U+FE0F>` becomes a file named just U+FE0F, which should draw as blank, and `<U+FE0F>.profile`
+   should look like `.profile`, though Finder shows it. Neither was looked at on screen. `sanitize` already returns a
+   lone U+FE0F when given one, so the fix does not create this kind of name. Keeping the mark relies on the fix of
+   `20261224-a-name-that-starts-with-a-combining-mark-hides-a-slash-from-path-checks`, closed on 2026-12-30.
+2. Trim leading marks along with dots and spaces. ` .<U+FE0F>` becomes `download`. It is a new rule that also changes
+   names that never had a dot, so it adds scope.
+3. Fall back to `download` only when nothing visible is left. It closes the blank name alone, and also adds scope.
+
+The rest of the fix has one answer.
+
+- Trim by scalar at both ends. Line 56 breaks the same doc sentence at the trailing end: `x<U+0D4E>.` keeps its dot,
+  because U+0D4E joins the dot after it. Line 100 in `cut` has the same form. Each end gets a table row.
+- A scalar trim is complete for hiding. `sanitize` drops controls, format characters, and fillers, and folds every
+  space separator to a plain space before the trim. `cut`, `numbered`, and `tagged` never remove the start of a name.
+  Look-alikes do not hide a file: U+2024 and U+034F before a dot both gave a file that is not hidden.
+- An empty result still becomes `download`, since the guard at line 58 runs after both loops.
+- `sanitize` has one production caller, `BrowserDownloads.swift`, line 282. Screenshots and script files use their own
+  tests.
+- One more visible change: a space followed by a mark, such as ` <U+0301>x`, keeps its leading space today and loses
+  it after the fix, as the doc already promises. It gets a table row.
+- `testEveryResultIsASafeName` uses `hasPrefix(".")` and `hasSuffix(".")`, which compare by character and cannot see
+  this fault. They test the first and last scalar, and the test's inputs gain the new names.
+
+Beside this bug, each in need of a file of its own before this one closes: `split` finds the extension by character,
+so `x<U+0D4E>.pdf` numbers as `x<U+0D4E>.pdf 2`; `WindowKit/Screenshots/ScreenshotNaming.swift`, line 56, has the same
+leading trim, with its reach not checked; and `isInvisible` says it covers "scalars that show nothing", while U+FE0F
+and U+034F pass through it anywhere in a name.
