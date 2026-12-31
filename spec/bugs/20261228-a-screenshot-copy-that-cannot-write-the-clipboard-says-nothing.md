@@ -84,3 +84,12 @@ The triage's three decisions hold for the case that is left. Leaving out "Nothin
 Copy can still write.
 
 Not checked: Apple's page for `setData`, and a failure of `setData` with no change of ownership.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a failed write warns, by its cause. When another program took the clipboard, the
+existing "Nothing was copied. The clipboard changed…" warning shows. Otherwise a new warning says that the screenshot
+could not be copied. A waiting copy never overwrites what the other program copied, so the held and pending copies move
+to the count the clear returned.
+
+No design call is left open here.
