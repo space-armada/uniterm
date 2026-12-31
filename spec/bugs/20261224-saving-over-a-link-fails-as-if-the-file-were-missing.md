@@ -7,11 +7,7 @@ write names the file and keeps the earlier one (`spec/proposals/UTERM-054-screen
 doc comment at `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift:3-4`).
 **Reach:** a person who keeps a link in a save folder, types or picks its name in the save panel, and presses Replace.
 Reproduced that way in the app on 2026-12-29, under "Repro".
-**Estimate:** medium; two open design decisions: whether a save over a link writes the file it leads to, replaces the
-link, or stays refused; and, when the link is followed, whether a link to a missing name creates that file or is
-refused. No user answer, ADR, or Decision Log entry settles either for a save through a save panel. A second reading
-on 2026-12-30 added a third: when the link is replaced, whether a link to a folder is replaced too. See "Critique
-2026-12-30".
+**Estimate:** medium; no open design decisions. See "Decided 2026-12-31" and "Triage 2026-12-31".
 
 ## Observed
 
@@ -135,3 +131,27 @@ a link planted in a shared folder cannot aim a save elsewhere. A link to a folde
 
 No design call is left open here. A map's own Save follows every link today, since "Find a map's save file by reading
 links, never by its reported name". Whether it takes the same ownership check was not asked.
+
+## Triage 2026-12-31
+
+Still a bug. A host script built from the current `AtomicFile` and `PathNames` sources wrote over `seen(at:)` of a link
+to a file, to a folder, and to a missing name. All three failed with Cocoa error 4.
+
+These follow from the decision and have one answer each:
+
+- Every link in a chain is checked, not only the first. Otherwise a user's link to another user's link still aims the
+  save. Only links at the file's name are checked. Folder links earlier in the path are followed as they are today, and
+  several of the system's own belong to root.
+- A link that root owns belongs to another user, so it is refused.
+- The check and the follow happen in `FileReplacement`, which every save panel caller uses. A map's own Save passes a
+  path whose links are already followed, so it behaves as it does today.
+- What `seen(at:)` records covers where the links lead. A link pointed elsewhere after the Replace question is a changed
+  target, even when nothing is at the new place.
+- The folder of the followed path is resolved by the file system before the temporary file is placed beside the target,
+  as `MapOnDisk.writtenURL` does, since a `..` in a link's text must not be dropped as text.
+- A link into a folder that is not there fails with a true message. No folder is made.
+- `testALinkToAFolderLeavesTheFolderAndTheLink` keeps requiring the refusal. Its `isFolder` assertion and comment change
+  if the stamp follows the link.
+
+The fix touches `AtomicFile/FileReplacement.swift`, `AtomicFile/LinkFollowing.swift`, and `Tests/AtomicFileTests`. A
+test cannot make a link that another user owns, so the owner to compare with has to be passed in.
