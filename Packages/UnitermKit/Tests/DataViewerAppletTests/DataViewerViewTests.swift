@@ -797,7 +797,8 @@ final class DataViewerViewTests: XCTestCase {
   }
 
   /// Catches a find strip whose buttons do nothing. Next and previous step the match, and Done
-  /// closes the strip and clears the query. Each control and caption has a label for VoiceOver.
+  /// closes the strip and clears the query. Each control and caption has a label for VoiceOver, and
+  /// VoiceOver names Done as the button does.
   func testTheFindStripStepsAndCloses() async throws {
     let scratch = try Scratch(self)
     let file = try scratch.write("a.csv", "city\nRome\nRomeo\n")
@@ -823,12 +824,13 @@ final class DataViewerViewTests: XCTestCase {
     strip.previousButton.performClick(nil)
     XCTAssertEqual(applet.session.currentMatch, 0)
 
-    for control in [strip.caption, strip.previousButton, strip.nextButton, strip.doneButton]
-      as [NSView]
-    {
+    let caption = try XCTUnwrap(strip.caption)
+
+    for control in [caption, strip.previousButton, strip.nextButton, strip.doneButton] as [NSView] {
       XCTAssertFalse(control.accessibilityLabel()?.isEmpty ?? true)
     }
     XCTAssertEqual(applet.content.filterCaption.accessibilityLabel(), "Filter")
+    XCTAssertEqual(strip.doneButton.accessibilityLabel(), "Done")
 
     strip.doneButton.performClick(nil)
     XCTAssertTrue(strip.isHidden)

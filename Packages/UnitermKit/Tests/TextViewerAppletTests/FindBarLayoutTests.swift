@@ -1,4 +1,5 @@
 import AppKit
+import AppletKit
 import DocumentTestSupport
 import XCTest
 
@@ -61,7 +62,7 @@ final class FindBarLayoutTests: XCTestCase {
       matches: FindMatching.maxMatches, capped: true, current: FindMatching.maxMatches - 1)
   }
 
-  private func buttons(_ bar: FindBarView) throws -> [NSButton] {
+  private func buttons(_ bar: FindBar) throws -> [NSButton] {
     func find(_ identifier: String, in view: NSView) -> NSButton? {
       if let button = view as? NSButton, button.accessibilityIdentifier() == identifier {
         return button
@@ -129,6 +130,15 @@ final class FindBarLayoutTests: XCTestCase {
       XCTAssertEqual(
         rect(button, in: content).midY, field.midY, accuracy: 1, what, file: file, line: line)
     }
+  }
+
+  /// Catches a find bar whose arrow buttons, which show no words, say nothing to a resting pointer.
+  func testTheArrowButtonsNameThemselvesToThePointer() throws {
+    let applet = try makeApplet()
+
+    XCTAssertEqual(
+      try buttons(applet.content.findBar).prefix(2).map(\.toolTip),
+      ["Previous match", "Next match"])
   }
 
   /// Catches a bar opened in a narrow pane that squeezes its count and buttons to nothing.

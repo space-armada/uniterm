@@ -1,6 +1,7 @@
 # The text viewer and the data viewer each build their own find bar
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-24
 **Estimate:** medium; needs-design. One decision is open: the name VoiceOver reads for Done, which the two bars give
 differently today. The fix also sets the narrow shape of both bars, so it lands with, or after, the two narrow-pane
@@ -261,3 +262,24 @@ The user answered on 2026-12-31: VoiceOver reads "Done" for the find bar's Done 
 design call is left open. The narrow shape is settled in the two narrow-pane bugs: the text viewer's bar has it since
 "Give the text viewer's find bar a second line in a narrow pane", and the data viewer's strip is decided in
 `20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md`.
+
+## Fix note, 2026-12-31
+
+Both viewers use one `FindBar` in `AppletKit`. The data viewer gives it its FIND caption and amber tint, and keeps its
+identifiers, insets, and 24-point height. The text viewer gives it the longest count, which keeps its second line.
+
+What a user sees change:
+
+- VoiceOver reads "Done" for the data viewer's Done button.
+- The text viewer's arrow buttons have tooltips, and its find field has a VoiceOver label, "Find in document".
+- The data viewer's match count has a tooltip. A count with no room is cut at its end, where it pushed the strip past
+  the pane's edge before.
+
+The data viewer's strip still keeps one line, and its field still vanishes in a narrow pane. That is
+[its own bug](20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md). The shared bar gives a second line to
+a viewer that passes `longestCount`, which the data viewer does not yet.
+
+Files, under `Packages/UnitermKit/`: `Sources/AppletKit/FindBar.swift` (new),
+`Sources/TextViewerApplet/FindBarView.swift` (removed), `FindCoordinator.swift` and `TextViewerView.swift` beside it,
+`Sources/DataViewerApplet/DataViewerView.swift` and `FilterFindChrome.swift`, `DataViewerViewTests.swift` and
+`FindBarLayoutTests.swift` in their test directories, and `docs/interface-guidelines.md`.

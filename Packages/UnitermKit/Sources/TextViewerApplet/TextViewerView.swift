@@ -193,7 +193,7 @@ final class TextViewerView: NSView {
     tryAgainButton.isHidden = false
   }
 
-  let findBar = FindBarView()
+  let findBar = FindBar.forText()
   let sidebar = ContentsSidebarView()
 
   /// The tab's content: the document or the message, without the find bar and the sidebar.

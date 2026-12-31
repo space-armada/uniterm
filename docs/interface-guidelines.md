@@ -71,7 +71,9 @@ An applet that needs something the app already has uses the shared one. It adds 
 - Tabs use the shared tab bar, `AppletTabBar` in `AppletKit`.
 - New Tab, Select Next Tab, Select Previous Tab, and Select Tab 1 to 9 come from the shared tab commands in
   `AppletKit/ViewerTabCommands.swift`. An applet does not declare its own copies.
-- Find uses one find bar, with the titles Find…, Find Next, and Find Previous on Cmd-F, Cmd-G, and Shift-Cmd-G.
+- Find uses one find bar, `FindBar` in `AppletKit`, with the titles Find…, Find Next, and Find Previous on Cmd-F,
+  Cmd-G, and Shift-Cmd-G. An applet gives it a placeholder, and a caption and a tint where its find has to be told
+  from a control beside it. VoiceOver names its Done button "Done", as the button reads.
   Where the bar cannot hold the field and the longest count on one line, the count and the buttons go on a line under
   the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip keep the whole of it.
 - A filter shows its row count inside its field. Where the field cannot hold the longest count and a short word, the

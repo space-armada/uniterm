@@ -69,9 +69,7 @@ private final class DataTable: NSTableView {
 /// A double click on a nested cell asks the owner to open it as a table of its own. A double click
 /// on any other cell with a value asks the owner to show that value whole.
 @MainActor
-final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
-  NSSearchFieldDelegate
-{
+final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
   var onSort: ((ColumnIdentity) -> Void)?
   var onFilter: ((String) -> Void)?
   var onFind: ((String) -> Void)?
@@ -97,10 +95,10 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
   let filterField = FilterField()
   let filterCaption = makeCaption(
     "FILTER", label: "Filter", identifier: "data-viewer-filter-caption")
-  let findField = NSSearchField()
-  let findCountLabel = NSTextField(labelWithString: "")
   let sheetPicker = NSPopUpButton(frame: .zero, pullsDown: false)
-  let findRow: FindStrip
+  let findRow: FindBar
+  var findField: NSSearchField { findRow.field }
+  var findCountLabel: NSTextField { findRow.countLabel }
   private(set) var colors = FilterFindColors(.latte)
   private let header = NSStackView()
   private var findVisible = false
@@ -155,7 +153,16 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     self.isNested = isNested
 
     let suffix = isNested ? "-nested" : ""
-    findRow = FindStrip(field: findField, count: findCountLabel, suffix: suffix)
+
+    // It names no longest count, so it keeps one line at every width.
+    findRow = FindBar(
+      placeholder: "Find in rows",
+      identifiers: FindBar.Identifiers(
+        bar: "data-viewer-find-bar\(suffix)", field: "data-viewer-find\(suffix)",
+        count: "data-viewer-find-count\(suffix)", previous: "data-viewer-find-previous",
+        next: "data-viewer-find-next", done: "data-viewer-find-done\(suffix)"),
+      metrics: FindBar.Metrics(leading: 8, trailing: 6, gap: 6, height: 24),
+      caption: makeCaption("FIND", label: "Find", identifier: "data-viewer-find-caption"))
 
     // A nested table belongs to its cell, not to a file, and a pane-local Open there would replace
     // the file under the popover.
@@ -176,22 +183,9 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     filterField.action = #selector(filterChanged)
     filterField.setAccessibilityIdentifier("data-viewer-filter\(suffix)")
 
-    findField.placeholderString = "Find in rows"
-    findField.sendsWholeSearchString = false
-    findField.sendsSearchStringImmediately = true
-    findField.target = self
-    findField.action = #selector(findChanged)
-    findField.delegate = self
-    findField.setAccessibilityIdentifier("data-viewer-find\(suffix)")
-    findField.setAccessibilityLabel("Find in rows")
-
-    findCountLabel.font = .systemFont(ofSize: 11)
-    findCountLabel.setContentHuggingPriority(.required, for: .horizontal)
-    findCountLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-    findCountLabel.setAccessibilityIdentifier("data-viewer-find-count\(suffix)")
-
+    findRow.onQuery = { [weak self] query in self?.onFind?(query) }
     findRow.onStep = { [weak self] forward in self?.onStep?(forward) }
-    findRow.onDone = { [weak self] in self?.hideFind() }
+    findRow.onClose = { [weak self] in self?.hideFind() }
 
     sheetPicker.target = self
     sheetPicker.action = #selector(sheetPicked)
@@ -420,16 +414,13 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
   /// Puts the keyboard in the find field and selects what it holds, so typing replaces the query.
   func showFind() {
     findVisible = true
-    findRow.isHidden = false
-    window?.makeFirstResponder(findField)
-    findField.selectText(nil)
+    findRow.open()
   }
 
   /// Closes the find bar, drops its query, and hands the keyboard back to the table.
   func hideFind() {
     findVisible = false
-    findRow.isHidden = true
-    findField.stringValue = ""
+    findRow.close()
     onFind?("")
     window?.makeFirstResponder(body == .table ? tableView : self)
   }
@@ -509,13 +500,11 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
       filterField.stringValue = filter
     }
 
-    if findField.currentEditor() == nil, findField.stringValue != find.query {
-      findField.stringValue = find.query
+    if findField.currentEditor() == nil, findRow.query != find.query {
+      findRow.query = find.query
     }
 
-    findCountLabel.stringValue = find.status
-    findCountLabel.isHidden = find.status.isEmpty
-    findRow.update(hasMatch: session?.matches.isEmpty == false)
+    findRow.update(status: find.status, hasMatch: session?.matches.isEmpty == false)
 
     self.filter = filter
     filterField.widestCount = filterCount(filter, shown: session?.snapshot.rowCount ?? 0)
@@ -621,12 +610,14 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     colors = FilterFindColors(palette)
     messageLabel.textColor = palette[.subtext1].nsColor
     noticeBar.apply(palette)
-    findCountLabel.textColor = Contrast.readable(
-      palette[.subtext1].nsColor, on: colors.findStrip, toward: palette[.text].nsColor)
     fileNameLabel.textColor = palette[.subtext1].nsColor
     filterCaption.textColor = colors.filterAccent
     filterField.countLabel.textColor = palette[.subtext1].nsColor
-    findRow.apply(colors)
+    findRow.apply(
+      FindBar.Tint(
+        background: colors.findStrip, border: colors.findBorder, caption: colors.findAccent,
+        count: Contrast.readable(
+          palette[.subtext1].nsColor, on: colors.findStrip, toward: palette[.text].nsColor)))
     edgeJumps.apply(palette)
     readWait.apply(palette)
     reloadRows()
@@ -1028,31 +1019,6 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
   @objc private func filterChanged() {
     onFilter?(filterField.stringValue)
-  }
-
-  @objc private func findChanged() {
-    onFind?(findField.stringValue)
-  }
-
-  /// Return steps to the next match, Shift-Return to the previous one, and Escape closes the bar.
-  /// Both return true so the field does not also send its own action.
-  func control(
-    _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
-  ) -> Bool {
-    guard control === findField else { return false }
-
-    switch commandSelector {
-    case #selector(NSResponder.insertNewline(_:)):
-      onStep?(NSApp.currentEvent?.modifierFlags.contains(.shift) != true)
-      return true
-
-    case #selector(NSResponder.cancelOperation(_:)):
-      hideFind()
-      return true
-
-    default:
-      return false
-    }
   }
 
   @objc private func cellDoubleClicked() {
