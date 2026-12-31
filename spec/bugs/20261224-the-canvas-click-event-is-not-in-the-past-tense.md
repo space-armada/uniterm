@@ -1,8 +1,8 @@
 # The canvas names its click event `click` while sibling applets name events in the past tense
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large, since it renames a published script interface; the rename is a few lines in one applet. Open:
-the go-ahead for the rename, and whether the browser's page events that are not in the past tense change too.
+**Estimate:** large, since it renames ten published event names, the canvas's and nine of the browser's; no open
+design decisions. See "Estimate 2026-12-31".
 **Purpose:** an exec driver that owns a canvas scene hears the user's clicks on it, per
 `spec/proposals/UTERM-010-canvas-applet.md` "Interaction" (line 66) and the event's summary in `CanvasApplet/CanvasSchema.swift` (lines 310 to 314).
 **Reach:** an author of an exec driver that owns a canvas scene: the driver commits a scene, the user clicks it, and
@@ -164,3 +164,34 @@ name:
 | `debugger` | `debugger-changed` |
 
 No design call is left open here.
+
+## Estimate 2026-12-31
+
+The bug still reproduces. `CanvasClickTests` and `BrowserEventsTests` ran in the VM on 2026-12-31, 32 tests with 0
+failures. They assert the names `click` and `server-redirect`.
+
+"Decided 2026-12-31" settles both entries under "Open decisions". Its closing lines supersede its own "Still open"
+sentence. The size is large only because the change renames published names. Under `CLAUDE.md` "External Versions", it
+lands in place at version 0.
+
+What is left follows from the recorded answers and existing code, so none of it is a design call:
+
+- A script passes an event name in only two places, `browser/wait-for` and the `:stop-on` of `browser/each-event`, both
+  in `CJanet/uniterm_janet.c`. Those are where an old name is refused by name, before the `:hidden-kind` check. That
+  check would otherwise blame the script's permissions, and an old `:stop-on` would never match.
+- The refusal is a `:bad-argument` failure that names the new name, as other retired forms name their replacement.
+- A script that compares `(event :kind)` in its own handler cannot be refused, and neither can a program that reads
+  `next-events` replies itself. An old name there stops matching with no error, as the canvas's `click` does for a
+  driver.
+
+The fix touches these files:
+
+- `CanvasApplet/CanvasSchema.swift`, `CanvasApplet/CanvasApplet.swift`.
+- `BrowserApplet/BrowserEvents.swift`, the command summaries in `BrowserApplet/BrowserApplet+Remote.swift`, and the
+  docstrings and two helpers in `CJanet/uniterm_janet.c`.
+- `docs/scripting.md`.
+- `Tests/ExecTestSupport/Fixtures/driver.pl`, `CanvasClickTests`, `CanvasWindowTests`, the `BrowserAppletTests` that
+  assert the old names, `UITests/BrowserFullscreenUITests.swift`, and `UITests/BrowserRemoteUITests.swift`.
+
+Regression tests: `CanvasClickTests` expects `clicked`, the browser tests expect the new names, and a script test
+expects `wait-for` and `:stop-on` to refuse an old name.
