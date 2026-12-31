@@ -1,7 +1,14 @@
 # The scripting doc says `each-event` raises where it returns
 
 **Status:** open
-**Validation:** the code and the doc were read side by side, not run
+**Estimate:** small; one open design call, whether a `:stop-on` kind the program cannot see raises `:hidden-kind`. The
+`:timeout` sentence has no open call. See "Triage 2026-12-30"
+**Purpose:** the doc's sentence tells a script author what `wait-for` and `each-event` answer and raise, per
+`docs/scripting.md:1299-1303`, and `each-event` stops on its handler, its `:stop-on` kind, or its deadline, per
+`spec/proposals/UTERM-019-browser-automation.md:662-663`
+**Reach:** a script author who writes an `each-event` loop from "Events and Frames" in `docs/scripting.md`. A quiet
+deadline is enough to meet the `:timeout` sentence. A misspelled `:stop-on` kind, or one the program's permissions hide,
+meets the missing check. No example in `examples/` calls `each-event`
 
 ## Observed
 
@@ -25,3 +32,52 @@ The sentence in "Page Events" of `docs/scripting.md` covers both helpers with on
 The sentence about `:timeout` is wrong for `each-event` and needs correcting. Whether a `:stop-on` kind the program cannot
 see should raise `:hidden-kind` at once changes a script-facing answer, so the user decides it. Decide it with
 [the two event readers' shape](20261224-the-two-janet-event-readers-are-shaped-differently.md).
+
+## Triage 2026-12-30
+
+### Confirmed
+
+The paths are `docs/scripting.md` and `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`. Nothing was built or run
+today. The helpers and their test class have no commit since 2026-12-28.
+
+- `docs/scripting.md:1301-1303` says "Each takes a deadline in milliseconds, and raises `:timeout`, `:hidden-kind`".
+- `each-event`, lines 3089-3090, sets the outcome to `:deadline` when its time passes. It raises no failure.
+  `ScriptBrowserJanetTests.swift:561`, under `Packages/UnitermKit/Tests/ScriptRuntimeTests/`, asserts that. The class
+  passed in the VM on 2026-12-29, as
+  [the two event readers' shape](20261224-the-two-janet-event-readers-are-shaped-differently.md) records.
+- `each-event` never compares `:stop-on` with the reader's `:kinds`. Line 3098 only compares it with each event's kind.
+  `wait-for` does check, at lines 3066-3067. No test covers a hidden `:stop-on` kind.
+- `:deadline` is optional in `each-event`, and 30000 when not given. The doc's "Each takes a deadline" does not say so.
+
+The helper came first, in "Let a controller wait for its browser tabs' page events and list their frames". The doc
+sentence came later, in "Record the controllers' missing bound across calls, and say on each sheet what the browser
+powers reach together". So the cause the report cites has not been fixed.
+
+### What records the present behavior
+
+- The docstring of `each-event`, line 3080, says it returns `:stopped` or `:deadline`. It names no `:hidden-kind`.
+- `spec/proposals/UTERM-019-browser-automation.md:662-663` says the same of the outcomes. The log entry at lines
+  1886-1888 that records how `each-event` stops is marked autonomous. Neither is credited to the user.
+- No proposal or ADR entry says whether a hidden `:stop-on` kind raises. Only the doc sentence says that it does.
+
+### What stands apart, and what waits
+
+[The two event readers' shape](20261224-the-two-janet-event-readers-are-shaped-differently.md), "Critique 2026-12-30",
+lists two calls that touch this bug.
+
+Stands apart from both:
+
+- The doc is wrong today about `:timeout`. It can say that `wait-for` raises `:timeout`, and that `each-event` returns
+  `:stopped` or `:deadline`, with a default deadline of 30000. The docstring, UTERM-019, and the test all agree.
+- The same edit can give `:hidden-kind` to `wait-for` alone, which is true today. It withdraws the doc's claim for
+  `each-event` until the call below is made. No test can fail on a doc-only edit.
+
+Waits on the call whether a hidden `:stop-on` kind raises:
+
+- A check in `each-event`, its docstring, a test, and the doc sentence again if the answer is to raise. Raising is the
+  recommendation. It matches `wait-for`, and `docs/interface-guidelines.md:119-121` asks sibling commands to take the
+  same shape. It does change an answer: a script that passes such a kind and stops by `:stop` would now fail.
+
+Waits on the call whether a loop's passed time returns or raises:
+
+- Nothing in the code here. If that call picks a raise, the corrected `:timeout` sentence changes with it.
