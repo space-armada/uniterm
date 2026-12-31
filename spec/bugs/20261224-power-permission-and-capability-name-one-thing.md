@@ -213,3 +213,11 @@ Strings the lists above leave out, which say "permission" where a power seems me
 - `BrowserApplet/BrowserEventHub.swift`, line 280
 
 The capture refusal sits at lines 1666-1668 of `WindowKit/WindowScripting.swift`, thrown from lines 1677 and 1692.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the messages change, and the typed names stay. Messages say "power" for the thing a
+program declares, and "permission" for the user's approval of it. `declare-permissions` and `controller.json` keep
+their names, as the user chose on 2026-11-13. The REPL's menu item is retitled.
+
+No design call is left open here.

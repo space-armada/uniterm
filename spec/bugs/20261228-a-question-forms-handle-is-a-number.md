@@ -119,3 +119,11 @@ More that the list above leaves out, each with one answer:
 - `WindowKitTests/QuestionsWireWindowTests.swift` matches `.integer`, and `ScriptLintTests.swift`, line 643, calls
   `(uniterm/wait-form 1)`.
 - The UI class to run is `QuestionsWireUITests`.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a question form's handle is a string, like every other handle. `open-form` answers a
+handle such as `h12`, and a number is refused. `wait-form` and `discard-form` take new wire tags, and the old tags are
+retired.
+
+No design call is left open here.

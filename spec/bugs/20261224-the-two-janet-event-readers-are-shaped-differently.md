@@ -190,3 +190,11 @@ More places a fix touches:
 - The function table, at line 924 of `docs/scripting.md`.
 
 Not checked: how Janet treats a stop rule passed by position to a signature that takes it by name.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a proposal designs the readers' one shape. It carries the open calls listed above, the
+seven `await-` helpers, the hidden `:stop-on` kind, and the dialog event that never stops a loop. The doc's wrong
+`:timeout` sentence is corrected ahead of it, since that needs no decision.
+
+The proposal is not written yet. This bug's status changes to `proposed` when it is.
