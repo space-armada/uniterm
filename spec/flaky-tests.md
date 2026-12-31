@@ -3360,6 +3360,21 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   writes after each capture. Every check stays, and so does the allowance. The test then took 21.8 s in the VM.
 - Status of the third symptom: fixed, awaiting clean CI runs.
 
+### `ScriptRunUITests.testARunDrivesTheRealAppFromTheBundledCommand`, a status message that left before it was read
+
+- Seen: 2026-12-30, once, locally in the test VM, in a run of 11 UI classes. It adds nothing to N. The test had passed
+  in the VM's run before it, on the same app code.
+- Evidence: "the status bar never showed the script's message", 10 s after the test began to read the bar at 14.0 s.
+  The review was allowed at 7.2 s. The lookup of the review panel's close button then took 5.5 s. It took 0.1 s in the
+  run before.
+- Cause: the script posted its message as soon as the review was allowed. The bar clears an info message after 5 s, by
+  `StatusPolicy.idleTimeout`. The message was gone before the test read the bar. Why the lookup stalled is not
+  confirmed. The image pane test above met the same stall that day.
+- Fix: "Post a script's status only once the test reads the status bar". The script waits on its standard input, and
+  the test releases it just before it reads the bar. `PaneCommandUITests.testABareRunReachesTheAppItRunsIn` held the
+  same race and has the same fix.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `MenuBarUITests.testChoosingARowWorksFromAnotherAppAndBringsNothingForward`
 
 - Seen: 2026-12-06, once, in a full local `make test-app` run of 331 tests, mid-class. The change under test added
