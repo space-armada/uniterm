@@ -69,3 +69,28 @@ proposal carries the `dialog-opened` event that never stops a loop. It is not bu
 The past-tense rename of the browser's events does not change this bug. `dialog-opened` is not one of the nine names.
 The rename adds a refusal of retired names in the same function.
 
+
+## Critique 2026-12-31
+
+A second reading upheld the report and ran the scratch build again, with the same two results. The app's side was a
+stub, so the runs show the helper alone. Nothing was run in the app or against a real page.
+
+- The confirmed fault is the case with an `:on-dialog` handler. No doc, test, or decision exempts a dialog from
+  `:stop-on`. Its fix rests on this file's "Fix" section and on the docstring, which sends a dialog to `:on-dialog`.
+- The case with no handler is weaker as a bug. The docstring says a dialog "with no handler raises a :dialog failure",
+  with no exception, and UTERM-019, lines 657-658, says so for any wait. Today's raise follows that text. The other
+  two choices each need a new exception written into it.
+- The `wait-for` precedent is partial. `take-matching` tests the awaited kind first, so `wait-for "dialog-opened"`
+  returns the dialog even when `:on-dialog` is given, and never calls that handler. Followed in full it would send the
+  dialog to the loop's handler in both cases, against the first point. So the third choice is a hybrid: the loop's
+  handler gets a dialog only when `:stop-on` names it and no `:on-dialog` is given.
+- A plain `:stopped` loses the dialog's ID, since the event leaves the queue before the branch runs. Raising and the
+  third choice both keep it.
+- The Reach line lacks one condition: the program must hold `browser-script`, or the kind is hidden. That case is
+  UTERM-093's own `:hidden-kind` question.
+- The return value of `:on-dialog` is ignored today, and the docstring gives `:stop` only to `handler`. The fix leaves
+  that alone.
+- UTERM-093 says of both `each-event` faults "Neither was run in a script or a test", and this one now has a stubbed
+  run. Its open question lacks the third choice, which so far is only in this file.
+- The two sibling bugs UTERM-093 carries are `proposed`. This one is still `open`, though the proposal's settled
+  decision, at lines 130-136, names it.
