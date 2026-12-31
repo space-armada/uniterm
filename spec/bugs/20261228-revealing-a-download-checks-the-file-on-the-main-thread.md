@@ -217,3 +217,16 @@ keep their rule.
 Still open, from "Critique 2026-12-31": the notice's words for a reveal and whether it shares a row with waiting
 opens, what a refused lookup shows, whether a row outlives its pane, and what happens if the Finder call itself waits
 on a dead drive, which a trace in the VM settles first.
+
+## Decided 2026-12-31, on the notice
+
+The user answered on 2026-12-31:
+
+- A waiting reveal gets its own row, with words that say it is looking for the download, by name. Its Cancel stops
+  only the reveal.
+- Only a missing file says "moved or deleted". Any other failure of the check says that the download could not be
+  checked, with the system's reason, and offers Try Again.
+- A notice with Try Again or Show in Finder stays after its browser pane closes, until it is used or dismissed.
+
+One point is left, and it needs no answer unless the trace says yes: whether the Finder call itself waits on a dead
+drive. A trace in the VM settles it, and comes first when the fix is built.
