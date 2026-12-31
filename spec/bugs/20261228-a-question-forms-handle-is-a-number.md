@@ -147,3 +147,46 @@ the user's answer under "Decided 2026-12-31". These follow from the code and its
 
 The files are those under "Fix, if confirmed", with the additions under "Critique 2026-12-30". The tests also include
 `ScriptCodecTests.swift`, lines 81-84. `docs/scripting.md` may name the type.
+
+## Critique 2026-12-31
+
+A second reading of the code, the specs, and the history upheld the report. It ran nothing. It found no open design
+call. The bug is held back from an unattended fix by its size alone, since it changes a wire format, a script value,
+and the JSON that `uniterm ask form` prints.
+
+Corrections to "Triage 2026-12-31".
+
+- `open-form` keeps tag 11. The rule binds how uniterm reads an older program's message, and that request is
+  unchanged. The commit that made this reply a record kept tag 11 too. What an older program sees: uniterm's own
+  readers refuse the string. A separately built program that links ScriptWire would show its form and then fail, and
+  its form ends when its connection does. No such caller is in the repo. Retiring 11 too would refuse it by name
+  before a form shows. The user's answer names only `wait-form` and `discard-form`, so 11 stays, and the user is told
+  in one line.
+- `HandleText` does not move into `ScriptWire`. With that edge every applet would depend on the script wire for a
+  small helper, and by `scripts/ci-select.py` every later `ScriptWire` change would run the smoke set in place of
+  three applets' classes. Two shapes avoid the edge, and a caller sees no difference between them. A small target
+  with no dependencies, as `PathNames` and `KeptFile` are, keeps one owner of the spelling and needs an entry in
+  `scripts/ui-test-map.txt`. Or nothing moves: `FormSlots` keys its slots by the string, as `ResultStore` does at
+  `AppletKit/ResultStore.swift`, line 200, and an unknown string then misses the lookup with no parsing.
+- The cap on a handle is the wire's own, `ScriptCall.maxHandleBytes`, and the shim's
+  `UNITERM_JANET_MAX_RESULT_HANDLE_BYTES`, as the capture calls use. It is not `HandleText.maxBytes`.
+- The result budget measures the longest handle `FormSlots` can make, `h9007199254740991`, 17 bytes. The 32-byte cap
+  would refuse forms that fit.
+- The viewers' change is a precedent for the type, the spelling, `not-found` for an unknown string, and the refused
+  number. For the positional wire and the shim the precedent is `read-capture` and `discard-capture`, and for the new
+  tags it is retired call tag 3. The new calls take tags 29 and 30.
+
+For whoever builds it.
+
+- A test would go hollow. `forms.janet`, line 36, asserts that `(uniterm/wait-form "one")` fails. After the fix it
+  still passes, but only because "one" names no form. It passes a number and checks for "the handle must be a
+  string". Line 23, `(+ form 1000)`, becomes an unknown string, and lines 16 and 31 become `string?`.
+- Files the list leaves out: `Tests/QuestionsAppletTests/FieldWidgetTests.swift`, line 44, which calls
+  `scriptValue(form: 1, ...)`, and `scripts/ui-test-map.txt` if a target is added.
+- The doc comment on `ScriptRetiredNames.current` describes each retirement in prose, and gains these two.
+  `ScriptStrictDecodeTests` loops over the shipped table, so it covers the retired 12 and 13 with no change.
+- Tests to add: a number refused by `wait-form` and by `discard-form`, `h01` as `not-found`, and a form at the exact
+  edge of the result budget.
+- `uniterm ask form` prints `"form":"h1"` where it printed `"form":1`. The command discards the handle right after it
+  prints, and no `uniterm` subcommand takes one, so only a shell script that does arithmetic on the field breaks. The
+  commit body names the change.
