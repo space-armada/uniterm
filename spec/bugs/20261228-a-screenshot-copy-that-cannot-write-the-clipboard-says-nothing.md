@@ -11,8 +11,6 @@ to a false answer with the clipboard count unchanged
 not tell another program's write apart in about half of the failed writes measured, and would let a held Copy
 overwrite what the other program copied. The correction goes back to the user, since the answer names that mechanism.
 See "Critique 2026-12-31".
-**Pending override:** use the count before the clear plus one, in place of the count the clear returned. It keeps every
-outcome the user chose on 2026-12-31. See "Critique 2026-12-31".
 
 ## Observed
 
@@ -162,3 +160,9 @@ Other points.
 - Beside this bug: `GhosttySurfaceView.swift`, lines 891-894, also clears, writes a string, and drops the answer, and
   the sibling bug's three places do not include it. `TerminalCommandCopier.swift`, lines 139-141, reports any false
   write as "could not be copied", even when another program took the clipboard.
+
+## Decided 2026-12-31, on the count
+
+The user answered on 2026-12-31, after the measurement in "Critique 2026-12-31": the count to compare with, and to
+move the held and pending copies to, is the count before the clear plus one. It replaces the count the clear returned,
+which the earlier answer named. Every outcome chosen under "Decided 2026-12-31" stays. No design call is left open.

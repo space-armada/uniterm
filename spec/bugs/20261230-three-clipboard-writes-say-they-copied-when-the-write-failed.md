@@ -157,3 +157,18 @@ For whoever builds it.
   selection to the general clipboard, the terminal's write also runs on a plain mouse selection, and a warning could
   show when the user pressed nothing. That is behavior inherited from the library, so it is raised with the user
   before the terminal's message is settled.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31:
+
+- The fix covers every place. No place shows "Copied" for a write that failed. Each says that the text could not be
+  copied, or that another program took the clipboard. A script's write and a driver's write report the failure.
+- A failed write does not restore the clipboard.
+- The cause is told apart as the screenshot copy tells it: by the count before the clear plus one.
+- A program's failed OSC 52 write shows the user a status message.
+- The inspector also says so when it drops a Copy because the clipboard changed while it prepared the text.
+
+Still to check before the terminal's message is built: whether the pinned libghostty copies each selection to the
+general clipboard by default. If it does, a message could show when the user pressed nothing, and that inherited
+behavior goes to the user as its own question.
