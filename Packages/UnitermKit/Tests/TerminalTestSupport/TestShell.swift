@@ -8,6 +8,14 @@ public enum TestShell: String, CaseIterable, Sendable {
   case fish
   case elvish
 
+  /// Whether `login` keeps its "Last login" line to itself, which a `.hushlogin` file in the
+  /// account's own home asks for. A test that counts a new session's first lines reads this.
+  public static var loginIsHushed: Bool {
+    guard let home = NSHomeDirectoryForUser(NSUserName()) else { return false }
+
+    return FileManager.default.fileExists(atPath: home + "/.hushlogin")
+  }
+
   /// Where the shell is on this machine. macOS brings zsh. The others come from Homebrew, and
   /// Apple's own bash is too old for the integration.
   ///
