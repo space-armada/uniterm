@@ -249,6 +249,20 @@ fixed ones.
 - N: none. The one sighting is local.
 - Status: fixed. With no CI failure it stays under Potential.
 
+### `BrowserFullscreenUITests.testAPageDialogInFullscreenLeavesThePageInItsPaneUnderTheCard`, a page that never came back
+
+- Seen: 2026-12-31, once, in CI `app (0)` attempt 1 of #345, run 53000037016, on a GitHub runner. The job ran shard 0 of
+  3, and the test did not run first. #345 changes no browser code.
+- Evidence: "the page is not in its pane under the card", 10 s after WebKit's window went away. The card showed, and the
+  page's view was still in WebKit's hidden window.
+- Checked: 5 runs of the test alone passed in a test VM, and 3 with the page's dialog 5 s after its entry in the other.
+- Suspected cause: a fault in uniterm, not in the test. See `spec/bugs/20261231-a-page-dialog-in-fullscreen-can-leave-an-empty-pane-under-its-card.md`.
+- Tracing 2026-12-31: "Log where a fullscreen page's view goes". At the next sighting, read the kept log's `fullscreen`
+  lines after WebKit's `requestExitFullScreen`. "The pane asks for it: false" with a `WebCoreFullScreenWindow` confirms
+  that the one look came too late. No such line means that the view never left WebKit's window.
+- N is not counted yet.
+- Status: tracing landed, cause not confirmed.
+
 ### `BrowserFullscreenUITests.testAPageThatClosesInFullscreenWhileTheAppIsHiddenCrashesNothing`, the app's state read after it is shown again
 
 - Seen: 2026-12-25, once, in CI `app (0)` attempt 2 of #310, run 51704081272. #310 does not touch the browser. The
