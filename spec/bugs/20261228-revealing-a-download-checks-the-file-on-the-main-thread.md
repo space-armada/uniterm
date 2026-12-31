@@ -119,3 +119,12 @@ already holds the pool; and withdrawing the lookup when the pane closes.
 
 Not checked, and to settle before the fix is called complete: whether `activateFileViewerSelecting`, at line 22 of
 `BrowserServices.swift`, itself waits on a dead drive. When it does, moving the check leaves a smaller freeze.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: while the check waits, a notice with Cancel shows after half a second, as for a
+waiting file open. A file that could not be checked gets a message with Try Again. A late answer does not bring Finder
+forward once the user has moved on.
+
+Still to settle when it is built: how the browser applet reaches the window's waiting notice, and whether the call that
+reveals the file in Finder itself waits on a dead drive.

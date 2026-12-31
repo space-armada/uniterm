@@ -98,3 +98,12 @@ Text to correct under either option:
 - Line 151 of UTERM-090 is imprecise only. The helper does call `raise()`, which finds nothing to raise.
 
 Not measured: the running app's limit, and a real driver's.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a driver gets a fixed, stated open-file limit, the same however uniterm was launched.
+The launcher sets it. Helpers keep the raised limit, and the code says so.
+
+Still open: the number. The launcher's proposal, chosen for
+[a drive that stops answering just before a driver starts](20261226-a-drive-that-stops-answering-just-before-a-driver-starts-freezes-uniterm.md),
+settles it.
