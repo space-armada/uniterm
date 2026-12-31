@@ -52,14 +52,8 @@ public final class MapViewerApplet: Applet, SourceReplacing, TabAdding, ViewerTa
   /// Finds a tab's file again, through the lookup helpers in the app.
   let sources: SourceResolver
 
-  /// Required by the source-replacing contract. The pane never starts a swap, since every open
-  /// adds a tab.
-  public let sourceSwap = SourceSwap()
-
   /// The ordered adds of the user's opens.
   public let sourceAdds = SourceAdds()
-
-  public var shownSourceName: String? { selected.shownSourceName }
 
   /// The tabs, in order, and the store that publishes them. Both change together in `splice`.
   let list: ViewerTabs<MapTab>
@@ -419,7 +413,6 @@ public final class MapViewerApplet: Applet, SourceReplacing, TabAdding, ViewerTa
 
   public func close() {
     closed = true
-    sourceSwap.cancel()
     sourceAdds.cancel()
     closeQuestion?.end()
     closeQuestion = nil
@@ -742,6 +735,14 @@ public final class MapViewerApplet: Applet, SourceReplacing, TabAdding, ViewerTa
   /// Saves one tab's pins for a close or a quit.
   func saveForClose(_ tab: MapTab) async -> Bool {
     await tab.saveForClose(origin: tab.userStartOrigin ?? startedOrigin)
+  }
+
+  /// How many closes and quits are settling the pane's unsaved work now. A tab reads it, so one
+  /// opened meanwhile is covered too.
+  private(set) var settlements = 0
+
+  public func setSettlingUnsavedWork(_ settling: Bool) {
+    settlements = max(0, settlements + (settling ? 1 : -1))
   }
 
   // MARK: Saves under way

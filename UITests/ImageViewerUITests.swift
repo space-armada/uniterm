@@ -1281,6 +1281,7 @@ final class ImageViewerUITests: UnitermUITestCase {
     let errors = scratch + "-drive.err"
     let status = scratch + "-drive.status"
     let output = status + ".out"
+    let captured = scratch + "-drive.captured-"
 
     let steps: [(label: String, shot: String, name: String, arguments: String)] = [
       ("show the slides folder", "show", "show", #"{:path "\#(folder.path)"}"#),
@@ -1303,7 +1304,8 @@ final class ImageViewerUITests: UnitermUITestCase {
       """
       (declare-permissions {:name "Synthetic Image Driver"}
         {:kind :pane-control}
-        {:kind :path-read :directories ["\(folder.path)"]})
+        {:kind :path-read :directories ["\(folder.path)"]}
+        {:kind :capability :name :fs-read})
 
       (import uniterm)
 
@@ -1341,7 +1343,10 @@ final class ImageViewerUITests: UnitermUITestCase {
         (os/sleep 0.2)
         (print (field :index) " " (field :count))
         (flush)
-        (os/sleep 3))
+
+        # The pane keeps this step until the test has captured it. A fixed pause instead took half
+        # of the test's time allowance.
+        (while (nil? (os/stat (string "\(captured)" number))) (os/sleep 0.05)))
 
       \(calls.joined(separator: "\n"))
       (print "done")
@@ -1352,7 +1357,7 @@ final class ImageViewerUITests: UnitermUITestCase {
       """
       attempts=0
       while [ $attempts -lt 100 ]; do
-        "\(command)" run --socket "\(testSocket)" "\(script)" > "\(output)" 2> "\(errors)"
+        "\(command)" run --allow fs-read --socket "\(testSocket)" "\(script)" > "\(output)" 2> "\(errors)"
         code=$?
         [ $code -ne 69 ] && break
         attempts=$((attempts + 1))
@@ -1363,7 +1368,9 @@ final class ImageViewerUITests: UnitermUITestCase {
       """, to: shell)
 
     defer {
-      for path in [script, shell, errors, status, output] {
+      let captures = steps.indices.map { captured + "\($0)" }
+
+      for path in [script, shell, errors, status, output] + captures {
         try? FileManager.default.removeItem(atPath: path)
       }
     }
@@ -1415,6 +1422,7 @@ final class ImageViewerUITests: UnitermUITestCase {
 
       keepForReview(
         window, check: check, name: "\(String(format: "%02d", number + 1))-\(step.shot)")
+      try write("", to: captured + "\(number)")
     }
 
     let result = try XCTUnwrap(waitForFile(status), "the shell never finished the script")

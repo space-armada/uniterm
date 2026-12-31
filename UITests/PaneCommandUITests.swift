@@ -74,6 +74,7 @@ final class PaneCommandUITests: UnitermUITestCase {
     let errors = scratch + "-bare.err"
     let address = scratch + "-bare.address"
     let status = scratch + "-bare.status"
+    let release = scratch + "-bare.release"
 
     try write(
       """
@@ -82,6 +83,7 @@ final class PaneCommandUITests: UnitermUITestCase {
 
       (import uniterm)
 
+      (file/read stdin :line)
       (uniterm/post-status :info "status from a bare command")
       (print "windows " (length (uniterm/list-windows)))
       """, to: fixture)
@@ -89,12 +91,13 @@ final class PaneCommandUITests: UnitermUITestCase {
     try write(
       """
       echo "$UNITERM_SOCKET" > "\(address)"
-      uniterm run "\(fixture)" > "\(output)" 2> "\(errors)"
+      ( while [ ! -e "\(release)" ]; do sleep 0.1; done; echo released ) |
+        uniterm run "\(fixture)" > "\(output)" 2> "\(errors)"
       echo "exit=$?" > "\(status)"
       """, to: shell)
 
     defer {
-      for path in [fixture, shell, output, errors, address, status] {
+      for path in [fixture, shell, output, errors, address, status, release] {
         try? FileManager.default.removeItem(atPath: path)
       }
     }
@@ -102,17 +105,21 @@ final class PaneCommandUITests: UnitermUITestCase {
     runInTerminal(shell, in: app)
     answerFirstReview(in: app, pressing: "pending-requests-allow-session")
 
+    let message = window.staticTexts["status-message"]
+
+    // The bar clears a message after five seconds, and closing the review's panel has taken longer
+    // than that. So the script posts only once the test is about to read the bar.
+    try write("go\n", to: release)
+
+    XCTAssertTrue(
+      waitFor(message, timeout: 10) { $0.contains("status from a bare command") },
+      "this app's status bar never showed the script's message")
+
     let result = try XCTUnwrap(waitForFile(status), "the shell never finished the command")
     let errorText = (try? String(contentsOfFile: errors, encoding: .utf8)) ?? ""
 
     XCTAssertEqual(result, "exit=0\n", errorText)
     XCTAssertEqual(try String(contentsOfFile: address, encoding: .utf8), testSocket + "\n")
     XCTAssertEqual(try String(contentsOfFile: output, encoding: .utf8), "windows 1\n")
-
-    let message = window.staticTexts["status-message"]
-
-    XCTAssertTrue(
-      waitFor(message, timeout: 10) { $0.contains("status from a bare command") },
-      "this app's status bar never showed the script's message")
   }
 }

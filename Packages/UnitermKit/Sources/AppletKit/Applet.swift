@@ -233,9 +233,9 @@ public protocol AppletHost: AnyObject {
   /// opens the menu, so the call never waits on an applet or a script.
   func applet(_ applet: any Applet, menuForTab tab: AppletTabID) -> NSMenu?
 
-  /// The user chose a file for the pane and it did not load, or the pane has since loaded a file
-  /// and the failure is over. A notice replaces the one the pane showed. Nil clears it. The status
-  /// bar's warning is posted apart from this call and stays as the record.
+  /// The pane has a notice for its banner, or the notice is over. A notice replaces the one the
+  /// pane showed. Nil clears it. The status bar's warning is posted apart from this call and stays
+  /// as the record.
   func applet(_ applet: any Applet, loadFailure notice: LoadFailureNotice?)
 
   /// Takes over the files the user dropped or picked for this pane, which adds a tab for each. The
@@ -442,6 +442,19 @@ public protocol Applet: AnyObject {
   /// still land, and the applet says so when it does. A stopped save reports no failure.
   func stopSavesUnderWay(of tabs: Set<AppletTabID>)
 
+  /// Tells the applet that a close or a quit is settling its unsaved work, or has stopped. The user
+  /// is being asked what to do with unsaved work, or the saves the user chose are running.
+  ///
+  /// Meanwhile the applet refuses a program's edit to any of its tabs, one opened meanwhile
+  /// included, with words that say to try again. That bounds the question. An edit made after the
+  /// question was asked is asked about again, so a program that kept editing would bring the
+  /// question back for as long as it went on. The user's own edits are not refused, and are asked
+  /// about again.
+  ///
+  /// Each true is followed by one false, however the settlement ends. Two settlements can cover
+  /// one applet, so an applet counts them.
+  func setSettlingUnsavedWork(_ settling: Bool)
+
   var host: (any AppletHost)? { get set }
 
   /// The directory the applet's current work is in, as an absolute path, as the applet holds it. A
@@ -453,6 +466,12 @@ public protocol Applet: AnyObject {
   /// uses it as a place resolves it off the main thread first. Only a string test, such as that the
   /// path is absolute, belongs here.
   var currentDirectory: String? { get }
+
+  /// The directory one tab's work is in, as `currentDirectory` is for the selected tab. The host
+  /// asks before it tells a program the tab's title, since a title can name the folder. An applet
+  /// whose tabs can sit in different folders answers for each. The default answers the pane's
+  /// directory for every tab.
+  func currentDirectory(of tab: AppletTabID) -> String?
 
   /// The applet is in a pane and on screen. It begins its work.
   ///
@@ -671,6 +690,8 @@ extension Applet {
 
   public var currentDirectory: String? { nil }
 
+  public func currentDirectory(of tab: AppletTabID) -> String? { currentDirectory }
+
   public var unsavedWork: [AppletUnsavedWork] { [] }
 
   public func saveUnsavedWork(_ listed: [AppletUnsavedWork]) async -> Bool { true }
@@ -680,6 +701,8 @@ extension Applet {
   public func untilSavesEnd() async {}
 
   public func stopSavesUnderWay(of tabs: Set<AppletTabID>) {}
+
+  public func setSettlingUnsavedWork(_ settling: Bool) {}
 
   /// An applet with one part running names itself by its title.
   public var runningLabels: [String] {

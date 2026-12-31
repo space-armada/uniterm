@@ -1,8 +1,9 @@
 # `make ui-test-setup UI_TEST_RUNNER=vm` stops when Homebrew does not trust Tart's dependency
 
-**Status:** open
+**Status:** fixed 2026-12-29
+**Fixed:** 2026-12-29
 **Observed:** 2026-12-23, once, on a Mac with no Tart and a Homebrew that requires tap trust
-**Estimate:** small; one open design decision, who grants Homebrew's trust for `softnet`
+**Estimate:** small; no open design decisions. Setup trusts `softnet` itself.
 
 ## Observed
 
@@ -77,3 +78,13 @@ Not checked: the output of the run on 2026-12-23, including how far up the refus
 
 Naming both formulae in the install command also has two costs. Homebrew records `softnet` as installed on request,
 so removing Tart leaves it behind. A new dependency in Tart's formula would bring the failure back.
+
+## Fix, 2026-12-29
+
+`install_tart` in `scripts/ui-test-setup.sh` now runs `brew trust --formula openai/tools/softnet` before the install,
+when Homebrew has a `trust` command. A failed install ends with setup's own message, and saves no choice.
+`README.md` "Where UI tests run" says setup trusts `softnet`. `scripts/test-ci.sh` holds the regression fixture, with
+a fake `brew` that refuses the install until `softnet` is trusted. It failed with that refusal before the fix.
+
+Checked with Homebrew 7.0.22 and a scratch trust store: `brew trust --formula` succeeds for a tap that is not tapped
+yet, and again for a formula already trusted. The real install was not run.

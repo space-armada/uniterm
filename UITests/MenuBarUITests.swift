@@ -670,19 +670,31 @@ final class MenuBarUITests: UnitermUITestCase {
 
   /// Catches a stalled controller that delays the drop-down. The script sets its menu and then
   /// blocks for a minute and never reads. The menu opens and shows the script's rows at once.
+  ///
+  /// The window server says when the menu opened. The click's return does not, since XCTest waits up
+  /// to five seconds for the app to confirm a click.
   func testAStalledControllerNeverDelaysTheDropDown() throws {
     let app = launchApp()
 
     _ = try startWatcher(tail: "(os/sleep 60)", named: "stalled", in: app)
 
+    let opening = MenuOpening()
     let began = Date()
 
+    opening.watch(for: 10)
     app.statusItems.firstMatch.click()
 
     XCTAssertTrue(
       pollUntil(timeout: 5) { dropDown(in: app).menuItems["Rerun"].isHittable },
       "the stalled controller's rows did not show")
-    XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+
+    XCTAssertTrue(
+      pollUntil(timeout: 2) { opening.opened != nil },
+      "the window server listed no menu of uniterm's")
+
+    let opened = try XCTUnwrap(opening.opened)
+
+    XCTAssertLessThan(opened.timeIntervalSince(began), 5)
 
     closeDropDown(in: app)
   }
@@ -738,5 +750,40 @@ final class MenuBarUITests: UnitermUITestCase {
       pollUntil(timeout: 10) { dropDown(in: app).menuItems["Rerun"].isHittable },
       "the script's rows did not come back")
     closeDropDown(in: app)
+  }
+}
+
+/// When a menu of uniterm's first came on screen, read from the window server on a thread of its own
+/// while the test's thread is held by a click.
+private final class MenuOpening: @unchecked Sendable {
+  private let lock = NSLock()
+  private var seen: Date?
+
+  var opened: Date? { lock.withLock { seen } }
+
+  /// Looks every 20 ms until a menu shows or `limit` seconds pass.
+  func watch(for limit: TimeInterval) {
+    let deadline = Date().addingTimeInterval(limit)
+
+    Thread.detachNewThread { [self] in
+      while Date() < deadline {
+        if Self.menuIsOnScreen() {
+          lock.withLock { seen = Date() }
+          return
+        }
+
+        Thread.sleep(forTimeInterval: 0.02)
+      }
+    }
+  }
+
+  private static func menuIsOnScreen() -> Bool {
+    let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+
+    return (list as? [[String: Any]] ?? []).contains {
+      $0[kCGWindowOwnerName as String] as? String == "uniterm"
+        && $0[kCGWindowLayer as String] as? Int == level
+    }
   }
 }

@@ -8,6 +8,7 @@ import Preferences
 import ProcessInspection
 import ScriptHost
 import ScriptWire
+import SourceAccess
 import XCTest
 
 @testable import WindowKit
@@ -205,8 +206,10 @@ final class ScriptingFixture {
     try scripting.listWindows(caller: who ?? caller)
   }
 
-  func listPanes(window: UInt64, as who: ScriptCaller? = nil) throws -> ScriptValue {
-    try scripting.listPanes(window: windowIdentity(window), caller: who ?? caller)
+  func listPanes(
+    window: UInt64, as who: ScriptCaller? = nil, access: ReadAccess = .none
+  ) throws -> ScriptValue {
+    try scripting.listPanes(window: windowIdentity(window), caller: who ?? caller, access: access)
   }
 
   /// The identity a program names a window by. A window number that is not open has one too, which
@@ -442,7 +445,9 @@ final class WindowScriptingTests: XCTestCase {
     let second = try await fixture.openOwned(beside: pane)
     _ = try XCTUnwrap(controller.openPane(.dataViewer, axis: .row))
 
-    let panes = try array(try fixture.listPanes(window: pane.window))
+    // The pane's folder and title are told only inside the caller's read scope.
+    let access = ReadAccess(scope: try ReadScope(directories: ["/synthetic"]))
+    let panes = try array(try fixture.listPanes(window: pane.window, access: access))
 
     XCTAssertEqual(panes.count, 2)
 
@@ -467,7 +472,7 @@ final class WindowScriptingTests: XCTestCase {
     XCTAssertEqual(fixture.pane(of: try record(panes[1])["pane-id"]), second)
     XCTAssertEqual(try record(panes[1])["owner"], .string("me"))
 
-    let again = try array(try fixture.listPanes(window: pane.window))
+    let again = try array(try fixture.listPanes(window: pane.window, access: access))
     let againTabs = try array(try XCTUnwrap(try record(again[0])["tabs"]))
 
     XCTAssertEqual(againTabs, tabs, "a tab changed its identity between two listings")
@@ -1599,70 +1604,6 @@ final class WindowScriptingTests: XCTestCase {
     XCTAssertEqual(said.count, 1, "\(said.map(\.text))")
     XCTAssertEqual(said.first?.level, .warning)
     XCTAssertTrue(said.first?.text.contains("second.csv") == true)
-  }
-
-  /// Catches a send that leaves a chosen swap still waiting to replace what the send showed. The
-  /// chosen swap is cancelled, says nothing, and the send's load is the one the pane keeps.
-  func testASendSupersedesAChosenSwapStillWaiting() async throws {
-    let fixture = makeFixture()
-    let (controller, pane) = try fixture.openWindow()
-    let applet = try XCTUnwrap(fixture.made.first)
-    let chosen = HeldAside(URL(fileURLWithPath: "/private/synthetic/chosen.csv"))
-    let sent = HeldAside(URL(fileURLWithPath: "/private/synthetic/spool/sent.csv"))
-    let baseline = controller.statusCenter.history.count
-    var begun = false
-
-    applet.beginsAside = { file, _ in
-      begun = true
-      return file == chosen.file ? chosen.task : sent.task
-    }
-
-    let swap = applet.replaceSource(withDropped: chosen.file)
-
-    for _ in 0..<50 where !begun { await Task.yield() }
-
-    XCTAssertTrue(begun, "the chosen swap never began its load")
-
-    _ = try fixture.send(to: pane, file: sent.file)
-    await swap.value
-
-    XCTAssertEqual(chosen.task?.isCancelled, true)
-    XCTAssertEqual(controller.statusCenter.history.count, baseline)
-    sent.commit()
-  }
-
-  /// Catches a send that cancels the opens a tab-adding viewer is still waiting on. Such a viewer
-  /// never uses the swap, so a waiting open stays and lands after the send. A viewer that is not
-  /// tab-adding still has its waiting swap cancelled, which `testASendSupersedesAChosenSwapStillWaiting`
-  /// proves.
-  func testASendLeavesAWaitingOpenOfATabAddingViewerAlone() async throws {
-    let fixture = makeFixture()
-    fixture.make = { AddingFakeApplet() }
-
-    let (_, pane) = try fixture.openWindow()
-    let applet = try XCTUnwrap(fixture.made.first as? AddingFakeApplet)
-    let chosen = HeldAside(URL(fileURLWithPath: "/private/synthetic/chosen.csv"))
-    let sent = HeldAside(URL(fileURLWithPath: "/private/synthetic/spool/sent.csv"))
-    var begun = false
-
-    applet.beginsAside = { file, _ in
-      begun = true
-      return file == chosen.file ? chosen.task : sent.task
-    }
-
-    let swap = applet.replaceSource(withDropped: chosen.file)
-
-    for _ in 0..<50 where !begun { await Task.yield() }
-
-    XCTAssertTrue(begun, "the open never began its load")
-
-    _ = try fixture.send(to: pane, file: sent.file)
-
-    XCTAssertEqual(chosen.task?.isCancelled, false, "a send cancelled a waiting open")
-
-    chosen.commit()
-    sent.commit()
-    await swap.value
   }
 
   /// Catches a send that reaches an applet that owns its input, even one that could also take a

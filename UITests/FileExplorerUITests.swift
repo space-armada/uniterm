@@ -503,6 +503,16 @@ final class FileExplorerUITests: UnitermUITestCase {
     let viewer = window.groups["pane-2"]
     let middle = CGVector(dx: 0.5, dy: 0.5)
 
+    // The app keeps a helper that somebody waits on, so nothing may still wait when it is stopped.
+    XCTAssertTrue(
+      viewer.tables["data-viewer-table"].staticTexts["east"].appears(timeout: 20),
+      "the viewer never showed its file")
+    XCTAssertTrue(
+      waitFor(explorer.staticTexts["file-explorer-status"], timeout: 20) {
+        $0 == "1 item in listed"
+      },
+      "the listing never finished")
+
     func dragToTheViewer() {
       row.coordinate(withNormalizedOffset: middle)
         .click(forDuration: 0.2, thenDragTo: viewer.coordinate(withNormalizedOffset: middle))

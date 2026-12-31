@@ -1340,6 +1340,12 @@ mkdir -p "$derived/$MODULE_DIR"
 EOF
 cat >"$modules/app/scripts/run-ui-tests.sh" <<'EOF'
 #!/usr/bin/env bash
+# A build takes no lock.
+if [[ "${1:-}" == --build-only ]]; then
+  shift
+  exec "$@"
+fi
+
 ghostty=gone
 [[ ! -e "$UI_DERIVED/$MODULE_DIR/GhosttyKit-x.pcm" ]] || ghostty=present
 echo "lock ghostty=$ghostty" >>"$MODULE_LOG"
@@ -1418,6 +1424,18 @@ for target in test-app-here "test-app-select-here UI_TESTS=TabsUITests" "test-ap
   done <<<"$runner_lines"
 done
 echo "PASS: no variable moves a make UI run off the user's record"
+
+# A CI step's timeout ends only the step's shell, so a build the recipe started directly would run on
+# under the steps that follow. The shard's build goes through the runner, which ends it at the run's
+# deadline.
+recipe="$(make -C "$root" -n test-app-shard-here SHARD=0 SHARDS=1)"
+build_lines="$(grep -F build-for-testing <<<"$recipe" || true)"
+if [[ -z "$build_lines" ]] || grep -qvE 'scripts/run-ui-tests\.sh --build-only ' <<<"$build_lines"; then
+  echo "FAIL: make test-app-shard-here builds outside the runner, so nothing ends the build at the deadline:" >&2
+  echo "$build_lines" >&2
+  exit 1
+fi
+echo "PASS: the shard's build runs under the runner's deadline"
 
 # `swift test --filter` takes a regular expression, so a name may hold `|`, `$`, or a quote. Each name
 # must reach swift as typed, as one argument. A fake swift records what it got, one argument a line.
@@ -3040,6 +3058,43 @@ echo "PASS: a run whose deadline has passed starts no test command"
 status="$(UNITERM_UI_PRODUCTS="$reach_products" UNITERM_UI_DEADLINE="$(($(date +%s) + 3600))" run_runner true)"
 expect_runner "a run that ends before its deadline passes" 0 "$status" ""
 
+# A build reaches the same deadline, and is ended with what it started. A build drives nothing, so its
+# mode takes no screen lock, needs no GUI session, and lists no reaches. Here the stub `swift` fails as
+# it does with no session, and nothing names the build products.
+build_bin="$scratch/build-bin"
+mkdir -p "$build_bin"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$build_bin/swift"
+chmod +x "$build_bin/swift"
+
+rm -f "$scratch/runner-pids"
+env -u UNITERM_UI_PRODUCTS -u UNITERM_UI_LOCK_HELD PATH="$build_bin:$PATH" \
+  UNITERM_UI_LOCK_FILE="$scratch/build.lock" UNITERM_UI_RUN_GRACE=5 UNITERM_UI_DEADLINE="$(($(date +%s) + 2))" \
+  bash "$root/scripts/run-ui-tests.sh" --build-only "$scratch/runner-family" "$scratch/runner-pids" \
+  >"$scratch/runner-stdout" 2>"$scratch/runner-stderr" &
+runner_pid=$!
+
+waited=0
+while [[ ! -s "$scratch/runner-pids" ]] && kill -0 "$runner_pid" 2>/dev/null && ((waited < 100)); do
+  sleep 0.2
+  waited=$((waited + 1))
+done
+if [[ ! -s "$scratch/runner-pids" ]]; then
+  kill -KILL "$runner_pid" 2>/dev/null || true
+  echo "FAIL: the runner did not start a build under its deadline" >&2
+  cat "$scratch/runner-stderr" >&2
+  exit 1
+fi
+read -r held_pid held_child <"$scratch/runner-pids"
+
+expect_held_runner_ends "a build that reaches its deadline is ended, and fails" 1 \
+  "error: the UI test build reached its deadline"
+
+if [[ -e "$scratch/build.lock" || -e "$scratch/build.lock.holder" ]]; then
+  echo "FAIL: a build took the screen lock" >&2
+  exit 1
+fi
+echo "PASS: a build takes no screen lock"
+
 # The command's output passes through a writer of the runner's own. A run whose output was lost must
 # not pass, as it did not while the command and the writer were one pipeline.
 #
@@ -3657,3 +3712,86 @@ if [[ "$status" != 1 ]] ||
   exit 1
 fi
 echo "PASS: the signature report names a changed method with the signature this Mac has, and what is missing"
+
+# Setup installs Tart with Homebrew on a Mac that has none. Homebrew trusts only the formula a command
+# names, and Tart depends on softnet from the same tap. This fake brew refuses the install until softnet
+# is trusted, as Homebrew does, and the fake tart it installs says the VM is already here.
+#
+# Homebrew also refuses Tart on a Mac whose Xcode is older than it accepts, which the pinned Xcode can
+# be. Setup then installs the release that tart.pin names. The fake release here is a local archive.
+if [[ "$(uname -m)" != arm64 ]]; then
+  echo "SKIP: VM setup runs only on Apple silicon"
+  exit 0
+fi
+
+setup_bin="$scratch/setup-bin"
+mkdir -p "$setup_bin"
+cat >"$setup_bin/brew" <<'EOF'
+#!/bin/bash
+here="$(cd "$(dirname "$0")" && pwd)"
+case "$1" in
+  help) exit 0 ;;
+  trust) echo "$3" >>"$here/trusted" ;;
+  install)
+    if [[ -n "${FAKE_BREW_BROKEN:-}" ]]; then
+      echo "Error: Your Xcode (26.6) at /Applications/Xcode.app is too outdated." >&2
+      exit 1
+    fi
+    if ! grep -qxF openai/tools/softnet "$here/trusted" 2>/dev/null; then
+      echo "Error: Refusing to load formula openai/tools/softnet from untrusted tap openai/tools." >&2
+      exit 1
+    fi
+    printf '#!/bin/bash\nexit 0\n' >"$here/tart"
+    chmod +x "$here/tart"
+    ;;
+esac
+EOF
+chmod +x "$setup_bin/brew"
+
+mkdir -p "$scratch/setup-release/tart.app/Contents/MacOS"
+printf '#!/bin/bash\nexit 0\n' >"$scratch/setup-release/tart.app/Contents/MacOS/tart"
+chmod +x "$scratch/setup-release/tart.app/Contents/MacOS/tart"
+tar -czf "$scratch/setup-release.tar.gz" -C "$scratch/setup-release" tart.app
+setup_sha="$(shasum -a 256 "$scratch/setup-release.tar.gz" | awk '{ print $1 }')"
+
+write_tart_pin() {
+  printf 'TART_VERSION=9.9.9\nTART_URL=file://%s\nTART_SHA256=%s\n' "$scratch/setup-release.tar.gz" "$1" >"$scratch/setup-tart.pin"
+}
+
+run_setup() {
+  rm -rf "$scratch/setup-choice" "$scratch/setup-tart"
+  status=0
+  PATH="$setup_bin:/usr/bin:/bin" UNITERM_HOMEBREW_BIN="$setup_bin" \
+    UNITERM_TART_PIN="$scratch/setup-tart.pin" UNITERM_TART_DIR="$scratch/setup-tart" \
+    UNITERM_UI_RUNNER_FILE="$scratch/setup-choice" UNITERM_UI_VM_LIST="$scratch/setup-vms" \
+    bash "$root/scripts/ui-test-setup.sh" vm >"$scratch/setup-out" 2>&1 </dev/null || status=$?
+}
+
+write_tart_pin 0000000000000000000000000000000000000000000000000000000000000000
+FAKE_BREW_BROKEN=1 run_setup
+if [[ "$status" != 1 ]] || [[ -e "$scratch/setup-choice" ]] || [[ -e "$scratch/setup-tart/bin/tart" ]] ||
+  ! grep -qF "but tart.pin expects" "$scratch/setup-out"; then
+  echo "FAIL: setup installed a Tart release that tart.pin does not name, or did not say why it stopped; exit $status" >&2
+  cat "$scratch/setup-out" >&2
+  exit 1
+fi
+echo "PASS: setup refuses a Tart release whose hash is not the pinned one, and saves no choice"
+
+write_tart_pin "$setup_sha"
+FAKE_BREW_BROKEN=1 run_setup
+if [[ "$status" != 0 ]] || [[ "$(cat "$scratch/setup-choice" 2>/dev/null)" != vm ]] ||
+  [[ ! -x "$scratch/setup-tart/bin/tart" ]] || ! "$scratch/setup-tart/bin/tart" get anything; then
+  echo "FAIL: setup did not install the pinned Tart release when Homebrew refused; exit $status" >&2
+  cat "$scratch/setup-out" >&2
+  exit 1
+fi
+echo "PASS: setup installs the pinned Tart release when Homebrew refuses, and saves the choice"
+
+run_setup
+if [[ "$status" != 0 ]] || [[ "$(cat "$scratch/setup-choice" 2>/dev/null)" != vm ]] ||
+  [[ -e "$scratch/setup-tart/bin/tart" ]]; then
+  echo "FAIL: setup did not install Tart past Homebrew's tap trust; exit $status" >&2
+  cat "$scratch/setup-out" >&2
+  exit 1
+fi
+echo "PASS: setup trusts Tart's dependency before it installs Tart with Homebrew, and saves the choice"

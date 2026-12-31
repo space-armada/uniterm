@@ -60,6 +60,16 @@ class FakeApplet: Applet {
     set { storedDirectory = newValue }
   }
 
+  /// The directory of each tab by its place, for a fake whose tabs sit in different folders. A tab
+  /// with no entry is in the pane's directory.
+  var tabDirectories: [Int: String] = [:]
+
+  func currentDirectory(of tab: AppletTabID) -> String? {
+    guard let index = publishedTabs.all.firstIndex(where: { $0.id == tab }) else { return nil }
+
+    return tabDirectories[index] ?? storedDirectory
+  }
+
   var started = false
   var closed = false
 
@@ -584,13 +594,9 @@ class FakeApplet: Applet {
   var replacedSources: [(file: URL, start: String)] = []
   var replaceFailure: Error?
 
-  /// The name of the file the fake pane shows, as a viewer reports it to a failed load's banner.
-  var shownName: String?
-
   /// The requests the pane-local Open asked its panel with, and what the panel answers.
   var pickerRequests: [OpenPanelRequest] = []
   var pickerAnswer: [URL] = []
-  let sourceSwap = SourceSwap()
   var directoryResolver = DirectoryResolver.testing()
 
   /// When set, the applet loads a source aside, and this makes the load. The applet never calls

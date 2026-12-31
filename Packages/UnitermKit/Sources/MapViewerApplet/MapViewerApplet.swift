@@ -49,12 +49,6 @@ final class MapTab: ViewerTab {
   private(set) var title = MapTab.untitled
   private(set) var segments: [AppletSegment] = []
 
-  var shownSourceName: String? {
-    guard fileFailure == nil else { return nil }
-
-    return record.path.map { ($0 as NSString).lastPathComponent }
-  }
-
   static let untitled = "Map"
 
   /// The bounds on a file the map reads and on a document the user edits. Tests replace it to reach
@@ -159,6 +153,13 @@ final class MapTab: ViewerTab {
   /// Counts the document's replacements. A read, a Save, and the last accepted bytes name the
   /// document they belong to by it.
   private var revision = 0
+
+  /// The revision whose pins the map shows. Nil when the pins shown are not the document's.
+  private var shownRevision: Int?
+
+  /// Where each edit left the pins, by the revision it made, until a read shows that revision. A
+  /// revision with no entry changed the document in a way no edit describes.
+  private var movesByRevision: [Int: PinMoves] = [:]
 
   /// Ends the reads of a document the pane has dropped.
   private var readEpoch = 0
@@ -288,6 +289,30 @@ final class MapTab: ViewerTab {
   /// Counts the user's and the programs' edits, undo and redo included. It does not move when a
   /// file loads or a reopened tab takes back its pins.
   private(set) var edits = 0
+
+  /// How many questions about the tab's unsaved edits are up, counting a close of the tab from its
+  /// question until it ends. While any is, or while a close or a quit settles the whole pane, a
+  /// program's edit is refused and told to try again.
+  ///
+  /// Each of those questions is asked again after an edit it did not name. Without the refusal, a
+  /// program that edited while each one was up would hold the user there for as long as it went on.
+  private var settlements = 0
+
+  var holdsProgramEdits: Bool { settlements > 0 || (pane?.settlements ?? 0) > 0 }
+
+  func setSettling(_ settling: Bool) {
+    settlements = max(0, settlements + (settling ? 1 : -1))
+  }
+
+  /// Asks a question about the tab's unsaved edits, which a program's edit cannot bring back.
+  private func confirmSettling(_ request: AppletConfirmation, lifetime: LinkLifetime) async -> Bool
+  {
+    setSettling(true)
+
+    defer { setSettling(false) }
+
+    return await pane?.confirm(request, lifetime: lifetime) == true
+  }
 
   /// A question about unsaved edits, while it is open.
   private(set) var asking: Task<Void, Never>?
@@ -743,9 +768,8 @@ final class MapTab: ViewerTab {
 
     if !stale, hasUnsavedWork {
       let asked = edits
-      let confirmed =
-        await pane?.confirm(
-          discardQuestion(name: displayName, opening: file), lifetime: beginQuestion()) == true
+      let confirmed = await confirmSettling(
+        discardQuestion(name: displayName, opening: file), lifetime: beginQuestion())
 
       try requireCurrentAside(generation)
 
@@ -1008,6 +1032,7 @@ final class MapTab: ViewerTab {
     fileTruncated = false
     posted.reset()
     filePins = []
+    shownRevision = nil
     builtContent?.removePins(layer: .file)
   }
 
@@ -1098,6 +1123,8 @@ final class MapTab: ViewerTab {
     opening = nil
     fileNoticeOrigin = origin
     filePins = layer.pins
+    shownRevision = revision
+    movesByRevision.removeAll()
     shownRange = layer.pins.count...layer.pins.count
     fileNotices = layer.notices(limit: limits.maxPoints)
     count(layer)
@@ -1109,7 +1136,7 @@ final class MapTab: ViewerTab {
     let accent = fileAccent
 
     record.fileAccent = accent.rawValue
-    showFilePins()
+    showFilePins(moving: nil)
 
     if fitsPins, let region = GeoRegion.fitting(layer.pins.map(\.coordinate)) {
       record.region = region
@@ -1249,7 +1276,7 @@ final class MapTab: ViewerTab {
         title: "Discard your changes to \u{201C}\(displayName)\u{201D}?",
         detail: detail, confirmTitle: confirmTitle, cancelTitle: "Cancel")
 
-      guard await pane?.confirm(request, lifetime: lifetime) == true, !closed else { return false }
+      guard await confirmSettling(request, lifetime: lifetime), !closed else { return false }
 
       if asked == edits, !isSaving { return true }
     }
@@ -1272,6 +1299,7 @@ final class MapTab: ViewerTab {
     hiddenFromFile = 0
     fileTruncated = false
     filePins = []
+    shownRevision = nil
     record.path = nil
     record.bookmark = nil
     builtContent?.removePins(layer: .file)
@@ -1702,7 +1730,7 @@ extension MapTab {
 
     replaceDocument(
       with: outcome.data, registeringUndo: true, actionName: name(outcome),
-      addsPins: outcome.added > 0)
+      addsPins: outcome.added > 0, moves: outcome.moves)
 
     shownRange = before.map {
       max(0, $0.lowerBound - outcome.removed)...($0.upperBound + outcome.added)
@@ -1771,9 +1799,13 @@ extension MapTab {
   ///
   /// A read that refuses the new document takes nothing back. The map keeps the last bytes a read
   /// accepted, outside the undo stack, and Go Back returns to them.
+  ///
+  /// `moves` says where an edit left each pin, so the selected pin stays selected at its new place.
+  /// Undo and redo walk the same moves backwards and forwards. With no moves, nothing says which
+  /// pin is which in `next`, and the read that shows it selects none.
   func replaceDocument(
     with next: Data?, registeringUndo: Bool, actionName: String = "", origin: LoadOrigin = .user,
-    addsPins: Bool = false
+    addsPins: Bool = false, moves: PinMoves? = nil
   ) {
     let previous = document
 
@@ -1783,7 +1815,8 @@ extension MapTab {
       if opensGroup { undoManager.beginUndoGrouping() }
 
       undoManager.registerUndo(withTarget: self) { applet in
-        applet.replaceDocument(with: previous, registeringUndo: true, actionName: actionName)
+        applet.replaceDocument(
+          with: previous, registeringUndo: true, actionName: actionName, moves: moves?.inverse)
       }
       undoManager.setActionName(actionName)
 
@@ -1793,6 +1826,7 @@ extension MapTab {
     document = next
     shownRange = nil
     revision += 1
+    movesByRevision[revision] = moves
     readOrigin = origin
 
     if registeringUndo { edits += 1 }
@@ -1888,14 +1922,18 @@ extension MapTab {
 
       guard isLatest else { return }
 
+      let moves = movesSinceShown(to: revision)
+
       readRefusal = nil
       fileNoticeOrigin = readOrigin
       filePins = layer.pins
+      shownRevision = revision
+      movesByRevision.removeAll()
       shownRange = layer.pins.count...layer.pins.count
       fileNotices = layer.notices(limit: limits.maxPoints)
       count(layer)
       addressIndex = outcome.index
-      showFilePins()
+      showFilePins(moving: moves)
 
       if announcesTruncation, layer.truncated {
         alert(.warning, Self.pastTheLimit(limits.maxPoints))
@@ -1905,6 +1943,22 @@ extension MapTab {
     }
 
     refresh()
+  }
+
+  /// Where the edits since the pins the map shows left each pin, up to `revision`. Nil when one of
+  /// those revisions has no moves, or the map shows no pins of the document.
+  private func movesSinceShown(to revision: Int) -> PinMoves? {
+    guard let shown = shownRevision, shown <= revision else { return nil }
+
+    var moves = PinMoves.none
+
+    for step in (shown + 1)..<(revision + 1) {
+      guard let next = movesByRevision[step] else { return nil }
+
+      moves = moves.then(next)
+    }
+
+    return moves
   }
 
   private func keepAccepted(_ bytes: Data, revision: Int) {
@@ -1946,6 +2000,8 @@ extension MapTab {
     inFlight = nil
     readEpoch += 1
     revision += 1
+    shownRevision = nil
+    movesByRevision.removeAll()
     document = nil
     shownRange = 0...0
     savedDocument = nil
@@ -3393,12 +3449,15 @@ extension MapTab {
   /// Shows the file layer's pins as the last read gave them. A pin dragged off its place, or one
   /// a refused edit moved, goes back to where the file holds it. A tab with no view yet has none to
   /// show them on, and shows them when it builds one.
-  func showFilePins() {
+  ///
+  /// `moves` says where the pins went since the map last showed them. The same pins shown again
+  /// have not moved. Nil says nothing is known, as when another file's pins replace them.
+  func showFilePins(moving moves: PinMoves? = PinMoves.none) {
     guard let view = builtContent else { return }
 
     let editable = addressIndex.editable
 
-    view.replacePins(layer: .file, pins: filePins, defaultAccent: fileAccent) { pin in
+    view.replacePins(layer: .file, pins: filePins, defaultAccent: fileAccent, moves: moves) { pin in
       pin.id.split(separator: ":").first.flatMap { Int($0) }.map(editable.contains) ?? false
     }
   }

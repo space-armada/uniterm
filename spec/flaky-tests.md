@@ -3349,6 +3349,43 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   app at a test's start was WezTerm for 39 of the 331 tests and Chrome for the other 292. Whatever app the desktop
   last had in front is in front again between tests.
 - Status: unresolved, with tracing.
+- Seen: a third symptom, 2026-12-30, once, locally in the test VM, in a run of 11 UI classes. It adds nothing to N.
+- Evidence: "exceeded execution time allowance of 1 minute" at 60.1 s, on the last check of the test. Every assertion
+  had passed. The logged failure, "Failed to terminate dev.uniterm.app", came later. XCTest was taking a spindump from
+  the moment the allowance ended, for 107 s, and the test's teardown fell inside it.
+- Cause: the test's own cost. Its script slept 3 s after each of ten steps, so the test took 44 and 45 s in two clean
+  CI runs. In this run, one lookup of a window's close button took 9.8 s. The kept log's next lines name
+  `ThemeWidgetControlViewService`, a macOS service. Why that lookup stalled is not confirmed.
+- Fix: "Step the image pane test's script once each capture is taken". The script waits for a file that the test
+  writes after each capture. Every check stays, and so does the allowance. The test then took 21.8 s in the VM.
+- Status of the third symptom: fixed, awaiting clean CI runs.
+
+### `ScriptRunUITests.testARunDrivesTheRealAppFromTheBundledCommand`, a status message that left before it was read
+
+- Seen: 2026-12-30, once, locally in the test VM, in a run of 11 UI classes. It adds nothing to N. The test had passed
+  in the VM's run before it, on the same app code.
+- Evidence: "the status bar never showed the script's message", 10 s after the test began to read the bar at 14.0 s.
+  The review was allowed at 7.2 s. The lookup of the review panel's close button then took 5.5 s. It took 0.1 s in the
+  run before.
+- Cause: the script posted its message as soon as the review was allowed. The bar clears an info message after 5 s, by
+  `StatusPolicy.idleTimeout`. The message was gone before the test read the bar. Why the lookup stalled is not
+  confirmed. The image pane test above met the same stall that day.
+- Fix: "Post a script's status only once the test reads the status bar". The script waits on its standard input, and
+  the test releases it just before it reads the bar. `PaneCommandUITests.testABareRunReachesTheAppItRunsIn` held the
+  same race and has the same fix.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
+### `MenuBarUITests.testAStalledControllerNeverDelaysTheDropDown`, XCTest's own wait counted as the menu's
+
+- Seen: 2026-12-30, once, locally in the test VM, in a run of UI shard 1 of 3. It adds nothing to N.
+- Evidence: `XCTAssertLessThan failed: ("5.53...") is not less than ("5.0")`. The click on the status item took 5.4 s to
+  return. The kept log has event 29136, its mouse up, "confirmed implicitly by confirmation delay timeout of 5.00s".
+  The script's rows could take a click at the first look after it.
+- Cause: the test timed the click's return. XCTest waits up to 5 s for the app to confirm a mouse up, which is the
+  test's whole limit. Why the app did not confirm this one is not known.
+- Fix: "Time the stalled controller's menu by the window server". A thread of the test's own notes when the menu comes
+  on screen, and the limit of 5 s applies to that.
+- Status: fixed. Stays under Potential until CI runs are clean.
 
 ### `MenuBarUITests.testChoosingARowWorksFromAnotherAppAndBringsNothingForward`
 
@@ -3800,6 +3837,19 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   under 885 with this test's layout.
 - Checked: nothing beyond the log. The test was not run alone.
 - Status: unresolved. No tracing was added.
+
+### `FileExplorerUITests.testADragWhoseHelperDoesNotAnswerIsRefusedAndTheNextOneStarts`, a helper stopped while a pane still waited on it
+
+- Seen: 2026-12-30, once, in CI `app (1)` attempt 1 of #343, run 52906541117, on a GitHub runner. The job ran shard 1 of
+  3, and the test did not run first. #343 changes no code of the explorer or the lookup helpers.
+- Evidence: "the stopped helper was not replaced", 30 s after the refused drag's popover closed. The test's `unanswered`
+  screenshot shows the data viewer beside the listing still at "Opening first.csv...".
+- Cause: the test stopped the helper as soon as the explorer's row showed. The viewer's file was still being looked up
+  in the same helper. The pool never ends a helper that somebody waits on, so it kept this one, as it should.
+- Fix: "Stop the lookup helper only once nothing waits on it". The test first waits for the viewer's table and for the
+  explorer's finished count.
+- N is not counted yet.
+- Status: fixed, awaiting clean CI runs.
 
 ### `FileExplorerUITests.testADragOfManyPickedRowsLeavesTheAppRunning`, past the time a test may take
 

@@ -22,8 +22,10 @@ final class ScriptRunUITests: UnitermUITestCase {
   /// The shell runs the command again while it exits 69, no uniterm reachable, for up to ten
   /// seconds. A bound socket file exists before the app listens, so the retry is a real connect.
   /// A script that ran is never run again, since it exits with another status.
+  ///
+  /// The script holds its message until the test is about to read the status bar. The bar clears a
+  /// message after five seconds, and closing the review's panel has taken longer than that.
   func testARunDrivesTheRealAppFromTheBundledCommand() throws {
-    let command = try bundledCommand()
     let app = launchApp()
     let window = app.windows["main-window"]
 
@@ -32,13 +34,9 @@ final class ScriptRunUITests: UnitermUITestCase {
 
     enableRemoteControl(pane: 1, in: app)
 
-    let fixture = scratch + "-run.janet"
-    let shell = scratch + "-run.sh"
-    let output = scratch + "-run.out"
-    let errors = scratch + "-run.err"
-    let status = scratch + "-run.status"
+    let release = scratch + "-run.release"
 
-    try write(
+    let run = try startHeldScript(
       """
       (declare-permissions {:name "Synthetic Run"}
         {:kind :pane-control})
@@ -49,53 +47,40 @@ final class ScriptRunUITests: UnitermUITestCase {
       (def panes (uniterm/list-panes ((windows 0) :window-id)))
       (def made (uniterm/open-pane :terminal ((panes 0) :pane-id)))
 
+      (file/read stdin :line)
+
       (uniterm/post-status :info "status from a ui test script")
       (print "windows " (length windows))
       (print "panes " (length panes))
       (print "opened " (string/has-prefix? "p:" (made :pane-id)))
       (print "args " (string/join (slice (dyn :args) 1) " "))
-      """, to: fixture)
+      """, named: "run", arguments: "one two", release: release, in: app)
 
-    try write(
-      """
-      attempts=0
-      while [ $attempts -lt 100 ]; do
-        "\(command)" run --socket "\(testSocket)" "\(fixture)" one two > "\(output)" 2> "\(errors)"
-        code=$?
-        [ $code -ne 69 ] && break
-        attempts=$((attempts + 1))
-        sleep 0.1
-      done
-      echo "exit=$code" > "\(status)"
-      """, to: shell)
-
-    defer {
-      for path in [fixture, shell, output, errors, status] {
-        try? FileManager.default.removeItem(atPath: path)
-      }
-    }
-
-    runInTerminal(shell, in: app)
     answerFirstReview(in: app, pressing: "pending-requests-allow-session")
 
-    let result = try XCTUnwrap(waitForFile(status), "the shell never finished the command")
-    let errorText = (try? String(contentsOfFile: errors, encoding: .utf8)) ?? ""
-
-    XCTAssertEqual(result, "exit=0\n", errorText)
-
-    let printed = try String(contentsOfFile: output, encoding: .utf8)
-
-    XCTAssertEqual(
-      printed.split(separator: "\n").map(String.init),
-      ["windows 1", "panes 1", "opened true", "args one two"])
-
-    XCTAssertTrue(window.groups["pane-2"].appears(timeout: 10), "the pane never opened")
+    XCTAssertTrue(
+      window.groups["pane-2"].appears(timeout: 10),
+      "the pane never opened. The script's standard error: "
+        + ((try? String(contentsOfFile: run.errors, encoding: .utf8)) ?? "none"))
 
     let message = window.staticTexts["status-message"]
+
+    try write("go\n", to: release)
 
     XCTAssertTrue(
       waitFor(message, timeout: 10) { $0.contains("status from a ui test script") },
       "the status bar never showed the script's message")
+
+    let result = try XCTUnwrap(waitForFile(run.status), "the shell never finished the command")
+    let errorText = (try? String(contentsOfFile: run.errors, encoding: .utf8)) ?? ""
+
+    XCTAssertEqual(result, "exit=0\n", errorText)
+
+    let printed = try String(contentsOfFile: run.output, encoding: .utf8)
+
+    XCTAssertEqual(
+      printed.split(separator: "\n").map(String.init),
+      ["windows 1", "panes 1", "opened true", "args one two"])
   }
 
   /// Catches a PDF input that is garbage or locked starting the script anyway, opening a pane, or
@@ -598,8 +583,11 @@ final class ScriptRunUITests: UnitermUITestCase {
   /// The feeder also stops when the command ends, so a command that found no uniterm yet is run
   /// again instead of waiting on a line nobody reads. The command's status crosses the pipe's
   /// subshell through a file.
+  ///
+  /// `arguments` follow the script's file on the command line as the shell reads them.
   private func startHeldScript(
-    _ source: String, named name: String, release: String, in app: XCUIApplication
+    _ source: String, named name: String, arguments: String = "", release: String,
+    in app: XCUIApplication
   ) throws -> ScriptRun {
     let command = try bundledCommand()
     let script = scratch + "-\(name).janet"
@@ -617,7 +605,8 @@ final class ScriptRunUITests: UnitermUITestCase {
       while [ $attempts -lt 100 ]; do
         rm -f "\(ended)"
         ( while [ ! -e "\(release)" ] && [ ! -e "\(ended)" ]; do sleep 0.1; done; echo released ) |
-          { "\(command)" run --socket "\(testSocket)" "\(script)" > "\(run.output)" 2> "\(run.errors)"
+          { "\(command)" run --socket "\(testSocket)" "\(script)" \(arguments) \\
+              > "\(run.output)" 2> "\(run.errors)"
             echo $? > "\(code)"
             : > "\(ended)"; }
         code=$(cat "\(code)")
