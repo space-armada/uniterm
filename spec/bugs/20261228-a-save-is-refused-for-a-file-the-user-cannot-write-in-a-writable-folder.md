@@ -7,7 +7,8 @@ the old file whole "and says why" (line 168)
 on a share another user's file at mode 644. A map Save gets there with no panel. A screenshot, a canvas export, and
 saved tabs get there when the person picks such a file in the save panel. No report from a real user is recorded.
 **Estimate:** small to medium; one open design decision, whether to keep the refusal, ask, or replace, with the wording
-that goes with it. See "Triage on 2026-12-30".
+that goes with it. See "Triage on 2026-12-30". A second reading on 2026-12-30 added one for the option that asks:
+whether to ask again after a save panel's own Replace question. See "Critique 2026-12-30".
 **Observed:** 2026-12-28
 
 ## Observed
@@ -137,3 +138,36 @@ words. Under option 2 or 3, this bug changes what the check does. In either orde
 decide this one by itself.
 
 The change is in `FileReplacement.swift` and `FileReplacementTests.swift`. Option 2 also changes each caller.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, narrowly. The refusal already keeps the old file whole. What fails the purpose is
+the reason given. A scratch `replaceItemAt` over a mode 444 file on the host failed with Cocoa error 513 and the text
+"You don't have permission to save the file “a444” in the folder “d”." The folder was writable. So the message points
+at the wrong thing, and gives no way on.
+
+It found no contract that makes the refusal intended. UTERM-054, lines 83-86, names `replaceItemAt`, and its rationale
+credits the user with separate Copy and Save commands only.
+
+On the wording, the triage above understates the call. "Save As" fits a map only. Screenshots, saved tabs, and canvas
+exports reach the same error and have no Save As. `FileReplacement.swift`, lines 35 and 43, already says "Choose another
+name", which fits all four.
+
+One more design call, under the option that asks. Three callers, and a map's Save As, come from a save panel whose
+Replace question the person has already answered. A plain map Save was never asked. Whether those callers ask again is
+open. The map's conflict alert with Save As, Cancel, and Overwrite, at lines 3472-3483 of `MapViewerApplet.swift`, is
+the pattern to reuse.
+
+Two parts with one answer:
+
+- Where the refusal is detected. A check with `access()` before the write could refuse a save that works today, when a
+  share answers it wrongly, and it was not tried on SMB. While `replaceItemAt` stays, the fix rewords its failure
+  instead. An unwritable folder fails earlier, at line 236.
+- `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md`, line 145, plans "one rename" for saves on other
+  volumes, shares among them. That would pick the silent replace for the reported case. Whoever builds it has to keep
+  the answer chosen here.
+
+Keeping the refusal is a small change. Asking is a medium one.
+
+Not checked: SMB, another user's file, macOS 26.6.2, and whether the system's save panel itself refuses a read-only
+file. The reach of the three callers that use a panel depends on the last one.
