@@ -1,6 +1,7 @@
 # The test of a file of marks after a restore fails in the package suite
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, in a bug sweep's baseline run of every package test in the test VM
 **Purpose:** the test catches a restore that switches the token filter off or leaves a program's marks in force, per
 its doc comment in `Packages/UnitermKit/Tests/TerminalSurfaceTests/TerminalCommandTests.swift`, lines 757-758.
@@ -48,6 +49,9 @@ Expected: the test passes. Actual, 2026-12-31: the failure above, every time.
 
 ## Fix
 
-Not applied yet. Have the test write its own output before the first prompt, such as `echo greeting` in `.zshrc`, as
-`testTwoRestoresKeepACommandsRowsItsOwn` does. The entry for rows of no command then exists with or without
-`.hushlogin`, and the four expected entries hold on every machine. Update the comment above the assertions to match.
+The test now has `.zshrc` run `echo greeting` before the restore, so the entry for rows of no command exists with or
+without `.hushlogin`. All four expected entries and every assertion are unchanged. Only
+`Packages/UnitermKit/Tests/TerminalSurfaceTests/TerminalCommandTests.swift` changed, and the product behaves as before.
+
+The test passed in the test VM with `.hushlogin`, and also from a scratch copy of the checkout whose guest script removed
+the file.
