@@ -91,8 +91,10 @@ final class BrowserNetworkTests: XCTestCase {
       try driver.fields(driver.send("watch-network", [:], on: tab))["watching"], .bool(true))
 
     await driver.harness.eventually("the watch is ready", seconds: 40) {
-      self.events(driver, tab, kind: "network-watch").filter { $0["state"] == .string("ready") }
-        .count >= ready
+      self.events(driver, tab, kind: "network-watch-changed").filter {
+        $0["state"] == .string("ready")
+      }
+      .count >= ready
     }
   }
 
@@ -139,7 +141,7 @@ final class BrowserNetworkTests: XCTestCase {
   private static func finishedReference(of path: String, in all: [[String: JSONValue]]) -> String? {
     var name: String?
 
-    for event in all where event["kind"] == .string("network-request") {
+    for event in all where event["kind"] == .string("network-request-sent") {
       if case .string(let url)? = event["url"], url.hasSuffix(path),
         case .string(let found)? = event["request"]
       {
@@ -198,7 +200,9 @@ final class BrowserNetworkTests: XCTestCase {
     let reference = try await load(driver, tab, owned, "/hello.txt")
     let all = events(driver, tab)
     let request = try XCTUnwrap(
-      all.first { $0["kind"] == .string("network-request") && $0["request"] == .string(reference) })
+      all.first {
+        $0["kind"] == .string("network-request-sent") && $0["request"] == .string(reference)
+      })
 
     XCTAssertEqual(request["method"], .string("GET"))
     XCTAssertEqual(request["type"], .string("Fetch"))
@@ -208,7 +212,9 @@ final class BrowserNetworkTests: XCTestCase {
     XCTAssertFalse(pairs.isEmpty)
 
     let response = try XCTUnwrap(
-      all.first { $0["kind"] == .string("network-response") && $0["request"] == .string(reference) }
+      all.first {
+        $0["kind"] == .string("network-response-received") && $0["request"] == .string(reference)
+      }
     )
 
     XCTAssertEqual(response["status"], .number(200))
@@ -295,8 +301,10 @@ final class BrowserNetworkTests: XCTestCase {
       .refused, "while the restarted watch is not up")
 
     await harness.eventually("the second watch is ready", seconds: 40) {
-      self.events(driver, tab, kind: "network-watch").filter { $0["state"] == .string("ready") }
-        .count >= 2
+      self.events(driver, tab, kind: "network-watch-changed").filter {
+        $0["state"] == .string("ready")
+      }
+      .count >= 2
     }
 
     XCTAssertEqual(
@@ -310,8 +318,10 @@ final class BrowserNetworkTests: XCTestCase {
 
     await harness.host.until("the tab builds a new view") { owned.webView !== view }
     await harness.eventually("the rebuilt view takes the watch again", seconds: 40) {
-      self.events(driver, tab, kind: "network-watch").filter { $0["state"] == .string("ready") }
-        .count >= 3
+      self.events(driver, tab, kind: "network-watch-changed").filter {
+        $0["state"] == .string("ready")
+      }
+      .count >= 3
     }
 
     XCTAssertEqual(
@@ -513,12 +523,13 @@ final class BrowserNetworkTests: XCTestCase {
 
       guard
         let request = all.first(where: {
-          $0["kind"] == .string("network-request") && "\($0["url"] ?? .null)".contains("/moved")
+          $0["kind"] == .string("network-request-sent")
+            && "\($0["url"] ?? .null)".contains("/moved")
         }), case .string(let name)? = request["request"]
       else { return false }
 
       let response = all.contains {
-        $0["kind"] == .string("network-response") && $0["request"] == .string(name)
+        $0["kind"] == .string("network-response-received") && $0["request"] == .string(name)
       }
       let finished = all.contains {
         $0["kind"] == .string("network-finished") && $0["request"] == .string(name)
@@ -742,7 +753,9 @@ final class BrowserNetworkTests: XCTestCase {
       try driver.fields(driver.send("watch-console", [:], on: tab))["watching"], .bool(true))
 
     await harness.eventually("the console watch is ready", seconds: 40) {
-      self.events(driver, tab, kind: "console-watch").contains { $0["state"] == .string("ready") }
+      self.events(driver, tab, kind: "console-watch-changed").contains {
+        $0["state"] == .string("ready")
+      }
     }
 
     XCTAssertEqual(owned.inspectorSession?.attachedFeatures, [.console, .network])
@@ -750,8 +763,8 @@ final class BrowserNetworkTests: XCTestCase {
     await page(owned, "console.log('both'); fetch('/hello.txt'); 0")
 
     await harness.eventually("both kinds arrive", seconds: 30) {
-      !self.events(driver, tab, kind: "console-message").isEmpty
-        && self.events(driver, tab, kind: "network-request").contains {
+      !self.events(driver, tab, kind: "console-message-logged").isEmpty
+        && self.events(driver, tab, kind: "network-request-sent").contains {
           if case .string(let url)? = $0["url"] { return url.hasSuffix("/hello.txt") }
 
           return false

@@ -196,7 +196,7 @@ final class BrowserEventHubTests: XCTestCase {
     else { return XCTFail("answered \(outcome.replies)") }
 
     XCTAssertEqual(events.count, 1)
-    XCTAssertFalse(kinds.contains(.string("console-message")))
+    XCTAssertFalse(kinds.contains(.string("console-message-logged")))
     XCTAssertFalse("\(reply)".contains("a secret"))
   }
 

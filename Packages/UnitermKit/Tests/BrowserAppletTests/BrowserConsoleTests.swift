@@ -96,7 +96,7 @@ final class BrowserConsoleTests: XCTestCase {
       cursor = batch.cursor
 
       return batch.events.contains {
-        $0["kind"] == .string("console-watch") && $0["state"] == .string("ready")
+        $0["kind"] == .string("console-watch-changed") && $0["state"] == .string("ready")
       }
     }
   }
@@ -143,17 +143,17 @@ final class BrowserConsoleTests: XCTestCase {
   }
 
   /// What the tab's watch reported, for a failure message: the evaluation's outcome, each
-  /// `console-watch` event's state and reason, and how many messages arrived with the newest.
+  /// `console-watch-changed` event's state and reason, and how many messages arrived with the newest.
   private func watchReport(
     _ driver: ControllerDriver, _ tab: String, evaluation: String?
   ) -> String {
-    let watches = events(driver, tab, kind: "console-watch").map { event in
+    let watches = events(driver, tab, kind: "console-watch-changed").map { event in
       let state = event["state"].map { "\($0)" } ?? "no state"
       let reason = event["reason"].map { "\($0)" } ?? "no reason"
 
       return "\(state)/\(reason)"
     }
-    let messages = texts(events(driver, tab, kind: "console-message"))
+    let messages = texts(events(driver, tab, kind: "console-message-logged"))
 
     return "The page's evaluation \(evaluation.map { "failed: \($0)" } ?? "ran"). "
       + "The watch events were \(watches). \(messages.count) messages arrived, the newest "
@@ -196,8 +196,8 @@ final class BrowserConsoleTests: XCTestCase {
         && all.contains("careful")
     }
 
-    let messages = events(driver, tab, kind: "console-message")
-    let errors = events(driver, tab, kind: "uncaught-exception")
+    let messages = events(driver, tab, kind: "console-message-logged")
+    let errors = events(driver, tab, kind: "uncaught-exception-thrown")
     let hello = try XCTUnwrap(messages.first { self.texts([$0]).first?.contains("hello") == true })
 
     XCTAssertEqual(hello["level"], .string("log"))
@@ -259,7 +259,7 @@ final class BrowserConsoleTests: XCTestCase {
       await page(owned, "0")
       try await Task.sleep(for: .seconds(1))
 
-      arrived = texts(events(driver, tab, kind: "console-message")).contains("second 9")
+      arrived = texts(events(driver, tab, kind: "console-message-logged")).contains("second 9")
     }
 
     XCTAssertTrue(arrived, watchReport(driver, tab, evaluation: evaluation))
@@ -278,7 +278,7 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('watched'); 0")
 
     await harness.eventually("the watched line arrives") {
-      self.texts(self.events(driver, tab, kind: "console-message")).contains("watched")
+      self.texts(self.events(driver, tab, kind: "console-message-logged")).contains("watched")
     }
 
     XCTAssertFalse(texts(events(driver, tab)).contains("unwatched"))
@@ -289,7 +289,7 @@ final class BrowserConsoleTests: XCTestCase {
 
     XCTAssertNil(second.consoleHandle, "no watch exists, so there is nothing to wait for")
     XCTAssertTrue(second.directSettings.isDefault)
-    XCTAssertTrue(events(driver, other, kind: "console-message").isEmpty)
+    XCTAssertTrue(events(driver, other, kind: "console-message-logged").isEmpty)
   }
 
   /// Catches text that passes its cap. A long line is cut to 1024 bytes with its size, and a line
@@ -305,10 +305,10 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('a'.repeat(5000)); console.log('b'.repeat(40000)); 0")
 
     await harness.eventually("both arrive") {
-      self.events(driver, tab, kind: "console-message").count >= 2
+      self.events(driver, tab, kind: "console-message-logged").count >= 2
     }
 
-    let messages = events(driver, tab, kind: "console-message")
+    let messages = events(driver, tab, kind: "console-message-logged")
     let cut = try XCTUnwrap(messages.first { self.texts([$0]).first?.hasPrefix("aaa") == true })
 
     XCTAssertEqual(texts([cut]).first?.utf8.count, 1024)
@@ -343,7 +343,7 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('secret token'); throw 0; 0")
 
     await harness.eventually("the line arrives") {
-      self.texts(self.events(driver, tab, kind: "console-message")).contains("secret token")
+      self.texts(self.events(driver, tab, kind: "console-message-logged")).contains("secret token")
     }
 
     let reduced = try driver.fields(
@@ -359,10 +359,12 @@ final class BrowserConsoleTests: XCTestCase {
         continue
       }
 
-      XCTAssertFalse(["console-message", "uncaught-exception", "console-watch"].contains(kind))
+      XCTAssertFalse(
+        ["console-message-logged", "uncaught-exception-thrown", "console-watch-changed"].contains(
+          kind))
     }
 
-    XCTAssertFalse(kinds.contains(.string("console-message")))
+    XCTAssertFalse(kinds.contains(.string("console-message-logged")))
     XCTAssertFalse("\(reduced)".contains("secret token"))
 
     let denied = refusal(
@@ -515,7 +517,7 @@ final class BrowserConsoleTests: XCTestCase {
     ) {
       total = 0
 
-      for event in self.events(driver, tab, kind: "console-watch") {
+      for event in self.events(driver, tab, kind: "console-watch-changed") {
         if event["state"] == .string("lost"), case .number(let number)? = event["total"] {
           total = max(total, number)
         }
@@ -529,12 +531,12 @@ final class BrowserConsoleTests: XCTestCase {
         + watchReport(driver, tab, evaluation: evaluation),
       seconds: 30
     ) {
-      self.texts(self.events(driver, tab, kind: "console-message")).contains("flood 1499")
+      self.texts(self.events(driver, tab, kind: "console-message-logged")).contains("flood 1499")
     }
 
-    let kept = events(driver, tab, kind: "console-message").count
+    let kept = events(driver, tab, kind: "console-message-logged").count
 
-    for event in events(driver, tab, kind: "console-watch") {
+    for event in events(driver, tab, kind: "console-watch-changed") {
       if event["state"] == .string("lost"), case .number(let number)? = event["total"] {
         total = max(total, number)
       }
@@ -545,7 +547,7 @@ final class BrowserConsoleTests: XCTestCase {
     XCTAssertLessThanOrEqual(
       kept + Int(total), 1500, "what is kept and what is lost never exceed what was logged")
 
-    let reasons = events(driver, tab, kind: "console-watch").compactMap { $0["reason"] }
+    let reasons = events(driver, tab, kind: "console-watch-changed").compactMap { $0["reason"] }
 
     XCTAssertTrue(reasons.contains(.string("rate")))
   }
@@ -579,7 +581,7 @@ final class BrowserConsoleTests: XCTestCase {
 
       await self.page(owned, "window.__w.postMessage('ping \(pings)'); 0")
 
-      return self.events(driver, tab, kind: "console-message").contains {
+      return self.events(driver, tab, kind: "console-message-logged").contains {
         $0["worker"] != nil && self.texts([$0]).first?.contains("worker says ping") == true
       }
     }
@@ -589,12 +591,12 @@ final class BrowserConsoleTests: XCTestCase {
     // the only proof that they stay silent.
     try await Task.sleep(for: .milliseconds(800))
 
-    let all = texts(events(driver, tab, kind: "console-message"))
+    let all = texts(events(driver, tab, kind: "console-message-logged"))
 
     XCTAssertFalse(all.contains { $0.contains("shared says") }, "\(all)")
     XCTAssertFalse(all.contains { $0.contains("service worker") }, "\(all)")
 
-    let tagged = events(driver, tab, kind: "console-message").filter { $0["worker"] != nil }
+    let tagged = events(driver, tab, kind: "console-message-logged").filter { $0["worker"] != nil }
 
     XCTAssertEqual(
       Set(tagged.compactMap { $0["worker"].flatMap { "\($0)" } }).count, 1, "one worker, one ID")
@@ -619,7 +621,7 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('old run'); 0")
 
     await harness.eventually("the old line arrives") {
-      self.texts(self.events(driver, tab, kind: "console-message")).contains("old run")
+      self.texts(self.events(driver, tab, kind: "console-message-logged")).contains("old run")
     }
 
     harness.applet.grantDidEnd(driver.grant)
@@ -636,10 +638,10 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('after the run'); console.log('marker'); 0")
 
     await harness.eventually("the new run's marker arrives") {
-      self.texts(self.events(next, tab, kind: "console-message")).contains("marker")
+      self.texts(self.events(next, tab, kind: "console-message-logged")).contains("marker")
     }
 
-    let lines = texts(events(next, tab, kind: "console-message"))
+    let lines = texts(events(next, tab, kind: "console-message-logged"))
 
     XCTAssertEqual(
       lines.filter { $0 == "after the run" }.count, 1, "the ended watch also reported: \(lines)")
@@ -687,7 +689,8 @@ final class BrowserConsoleTests: XCTestCase {
     await page(owned, "console.log('kept for the run'); 0")
 
     await harness.eventually("the line arrives") {
-      self.texts(self.events(driver, tab, kind: "console-message")).contains("kept for the run")
+      self.texts(self.events(driver, tab, kind: "console-message-logged")).contains(
+        "kept for the run")
     }
 
     let newest = try driver.events(on: tab, after: 0).cursor
@@ -733,7 +736,7 @@ final class BrowserConsoleTests: XCTestCase {
 
       await self.page(owned, "console.log('on the new view \(count)'); 0")
 
-      return self.texts(self.events(driver, tab, kind: "console-message")).contains {
+      return self.texts(self.events(driver, tab, kind: "console-message-logged")).contains {
         $0.hasPrefix("on the new view")
       }
     }
@@ -764,13 +767,16 @@ final class BrowserConsoleTests: XCTestCase {
     _ = driver.send("watch-console", [:], on: tab)
 
     await harness.eventually("the second watch is ready", seconds: 40) {
-      self.events(driver, tab, kind: "console-watch").filter { $0["state"] == .string("ready") }
-        .count == 2
+      self.events(driver, tab, kind: "console-watch-changed").filter {
+        $0["state"] == .string("ready")
+      }
+      .count == 2
     }
 
     XCTAssertTrue(
       extras(),
-      "the second watch turned the extras on again: \(events(driver, tab, kind: "console-watch"))")
+      "the second watch turned the extras on again: \(events(driver, tab, kind: "console-watch-changed"))"
+    )
 
     _ = driver.send("watch-console", ["enabled": .bool(false)], on: tab)
 
@@ -802,14 +808,16 @@ final class BrowserConsoleTests: XCTestCase {
       _ = driver.send("watch-console", [:], on: tab)
 
       await harness.eventually("restart \(round) is ready", seconds: 25) {
-        self.events(driver, tab, kind: "console-watch").filter { $0["state"] == .string("ready") }
-          .count == round
-          || self.events(driver, tab, kind: "console-watch").contains {
+        self.events(driver, tab, kind: "console-watch-changed").filter {
+          $0["state"] == .string("ready")
+        }
+        .count == round
+          || self.events(driver, tab, kind: "console-watch-changed").contains {
             $0["state"] == .string("stopped")
           }
       }
 
-      let stops = events(driver, tab, kind: "console-watch").filter {
+      let stops = events(driver, tab, kind: "console-watch-changed").filter {
         $0["state"] == .string("stopped")
       }
 
@@ -846,13 +854,15 @@ final class BrowserConsoleTests: XCTestCase {
     await harness.host.until("the tab builds a new view") { owned.webView !== before }
 
     await harness.eventually("the new view's watch is ready", seconds: 40) {
-      self.events(driver, tab, kind: "console-watch").filter { $0["state"] == .string("ready") }
-        .count == 2
+      self.events(driver, tab, kind: "console-watch-changed").filter {
+        $0["state"] == .string("ready")
+      }
+      .count == 2
     }
 
     owned.recordConsoleLoss(reason: "rate", count: 2)
 
-    let totals = events(driver, tab, kind: "console-watch").compactMap { event -> Double? in
+    let totals = events(driver, tab, kind: "console-watch-changed").compactMap { event -> Double? in
       guard event["state"] == .string("lost"), case .number(let total)? = event["total"] else {
         return nil
       }

@@ -251,7 +251,7 @@ final class BrowserEventsTests: XCTestCase {
       on: reference)
 
     let seen = try await collect(harness, reference, from: start, until: "navigation-finished")
-    let redirect = try XCTUnwrap(seen.first { $0["kind"] == .string("server-redirect") })
+    let redirect = try XCTUnwrap(seen.first { $0["kind"] == .string("server-redirected") })
 
     guard case .string(let address)? = redirect["url"] else { return XCTFail("no url") }
 

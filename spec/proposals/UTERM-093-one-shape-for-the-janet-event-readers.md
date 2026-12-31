@@ -6,16 +6,15 @@
 
 ## Dependencies
 
-- No proposal. Two decisions the user made on 2026-12-31, recorded in bug files, change the same code. This proposal
-  builds on them and does not redesign them.
+- No proposal. Two decisions the user made on 2026-12-31, recorded in bug files, changed the same code, and both are
+  built. This proposal builds on them and does not redesign them.
   - Every message names a place as `pane-id`, `window-id`, and `tab-id`, per
     [some messages say pane and window where the rest say pane-id](../bugs/20261224-some-messages-say-pane-and-window-where-the-rest-say-pane-id.md).
-    A command event then carries `:pane-id` and `:window-id`. That rename and this proposal both edit line 2847 of
+    A command event then carries `:pane-id` and `:window-id`. That rename and this proposal both edit line 2849 of
     `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c` and the docstring of `next-command`.
-  - The browser's nine page events take past-tense names, with an old name refused by name, per
+  - The browser's nine page events have past-tense names, and `wait-for` and `:stop-on` refuse an old name by name, per
     [the canvas click event is not in the past tense](../bugs/20261224-the-canvas-click-event-is-not-in-the-past-tense.md).
-    A script names those kinds to `wait-for` and to `:stop-on`. `await-debug-result` waits for the kind `debugger`,
-    which becomes `debugger-changed`.
+    A script names those kinds to both. `await-debug-result` waits for the kind `debugger-changed`.
 
 ## Impacts
 
@@ -61,24 +60,24 @@ All line numbers are in `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`, ch
 
 | | Command events | Browser page events |
 |---|---|---|
-| Wait for one | `(uniterm/next-command reader &opt timeout)`, line 2862 | `(browser/wait-for reader kind deadline ...)`, line 3064 |
+| Wait for one | `(uniterm/next-command reader &opt timeout)`, line 2864 | `(browser/wait-for reader kind deadline ...)`, line 3084 |
 | The time limit | optional, by position, named `timeout` | required, by position, named `deadline` |
-| When a wait's time passes | returns nil | raises a `:timeout` failure, line 3072 |
-| Loop | `(uniterm/each-command reader handlers &opt stop)`, line 2884 | `(browser/each-event reader handler &named ...)`, line 3081 |
+| When a wait's time passes | returns nil | raises a `:timeout` failure, line 3093 |
+| Loop | `(uniterm/each-command reader handlers &opt stop)`, line 2886 | `(browser/each-event reader handler &named ...)`, line 3102 |
 | The handler | a struct or table from a command name to a function | one function |
 | The stop rule | by position, as `stop` | named, as `:stop-on` |
-| What the stop rule accepts | a name, a tuple or array of names, or a function, lines 2875-2880 | one kind, line 3098 |
-| The loop's time limit | none | `:deadline`, 30000 when not given, line 3082 |
-| When a loop's time passes | does not apply | returns `:deadline`, line 3090 |
-| What names an event | a keyword under `:name`, line 2847 | a string under `:kind` |
+| What the stop rule accepts | a name, a tuple or array of names, or a function, lines 2877-2882 | one kind, line 3120 |
+| The loop's time limit | none | `:deadline`, 30000 when not given, line 3104 |
+| When a loop's time passes | does not apply | returns `:deadline`, line 3112 |
+| What names an event | a keyword under `:name`, line 2849 | a string under `:kind` |
 | Dropped events | raise `:dropped` | go to `:on-drop`, and raise `:dropped` with no handler |
 
 The browser family also takes `:on-dialog`. A command reader has no dialogs.
 
 The seven `await-` helpers are `await-result`, `await-bytes`, `await-find`, `await-cookies`, `await-body`,
-`await-debug-result`, and `await-raw-result`. Each takes a `deadline` by position, at lines 3180, 3187, 3194, 3223,
-3320, 3496, and 3543. Six of them share `await-handle`, which raises `:timeout` at line 3165. `await-raw-result` raises
-it at line 3549. A change to `wait-for` alone would move the difference inside `uniterm/browser`.
+`await-debug-result`, and `await-raw-result`. Each takes a `deadline` by position, at lines 3202, 3209, 3216, 3245,
+3342, 3518, and 3565. Six of them share `await-handle`, which raises `:timeout` at line 3187. `await-raw-result` raises
+it at line 3571. A change to `wait-for` alone would move the difference inside `uniterm/browser`.
 
 What was run: the package tests `ScriptCommandsJanetTests` and `ScriptBrowserJanetTests` ran in the VM on 2026-12-29,
 and 50 tests passed. They assert that `next-command` returns nil when its time passes, that `wait-for` raises
@@ -106,14 +105,14 @@ Both were read in the code. The second was also run on 2026-12-31, in a scratch 
 app side: with `:on-dialog` the loop answered `:deadline`, and with no handler it raised `:dialog`. Neither was run in
 the app or in a package test.
 
-- `each-event` never compares its `:stop-on` kind with the reader's `:kinds`. `wait-for` does, at lines 3066-3067, and
+- `each-event` never compares its `:stop-on` kind with the reader's `:kinds`. `wait-for` does, at lines 3087-3088, and
   raises `:hidden-kind` at once. A `:stop-on` kind that is misspelled, or that the program's permissions hide, never
   stops the loop. The loop runs to its deadline and answers `:deadline`, with no hint of the cause. No test covers a
   hidden `:stop-on` kind. `docs/scripting.md`, lines 1301-1303, is the only text that promises `:hidden-kind` for
   `each-event`.
-- A `dialog-opened` event takes its own branch, at lines 3094-3097. The comparison with `:stop-on` sits in the other
-  branch, at line 3098. So a loop with `:stop-on "dialog-opened"` and an `:on-dialog` handler runs the handler, goes
-  on, and answers `:deadline`. The docstring at line 3080 says the loop ends once "an event of kind :stop-on has been
+- A `dialog-opened` event takes its own branch, at lines 3116-3119. The comparison with `:stop-on` sits in the other
+  branch, at line 3120. So a loop with `:stop-on "dialog-opened"` and an `:on-dialog` handler runs the handler, goes
+  on, and answers `:deadline`. The docstring at line 3101 says the loop ends once "an event of kind :stop-on has been
   handled". With a handler, the fix has one answer: compare the kind after `:on-dialog` has handled the event, and
   stop then. The case with no handler is settled under "A dialog named in `:stop-on` goes to a handler, and the loop
   then stops" below.
@@ -247,8 +246,8 @@ it by name. That decides whether an old `each-command` call is refused or read o
 A command event carries a keyword under `:name`. A page event carries a string under `:kind`.
 
 - A keyword in both, or a string in both. UTERM-019 says `wait-for` takes the kind as a string "since an event's kind
-  reaches Janet as one". `wait-for` and `:stop-on` already turn what they are given into a string, at lines 3065 and
-  3098.
+  reaches Janet as one". `wait-for` and `:stop-on` already turn what they are given into a string, at lines 3085 and
+  3120.
 - One key in both, `:name` or `:kind`. A failure is a struct of `:kind` and `:message`, so `:kind` already has a
   second meaning in these helpers.
 - Leave both as they are. This rests on a declared name and an event type being two things.
@@ -299,7 +298,7 @@ No recommendation is recorded.
   Mitigation: "How an old script meets a changed function" decides how an old call is refused, and the presenter
   example and `PresenterExampleTests` change in the same milestone as the helper.
 - **Two renames and this change edit the same lines apart** — likelihood: medium, impact: low. The `pane-id` rename
-  edits the event struct at line 2847, and the past-tense rename changes the kinds a script names. Mitigation: this
+  edits the event struct at line 2849, and the past-tense rename changes the kinds a script names. Mitigation: this
   proposal builds on both, and its docstrings and tests use the new keys and kinds.
 - **A caller is missed** — likelihood: medium, impact: medium. The readers are called from package tests, UI tests, a
   shared UI test helper, the presenter, and the docs. Mitigation: the list under Milestones, and a search for each

@@ -220,7 +220,7 @@ sub observe {
         request(shift @on_advance) if @on_advance;
     }
 
-    if ($message->{type} eq "event" && $message->{name} eq "click") {
+    if ($message->{type} eq "event" && $message->{name} eq "clicked") {
         my $shape = $message->{data}{shape} // "";
         my @due = grep { $_->{shape} eq $shape } @on_click;
         @on_click = grep { $_->{shape} ne $shape } @on_click;

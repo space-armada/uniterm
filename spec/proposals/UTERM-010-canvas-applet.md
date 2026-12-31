@@ -530,6 +530,7 @@ None.
 - An attached exec driver gets each click as a `click` event, declared in the canvas schema at 0.0, only when its run
   owns the scene. Event sinks now say which grant their receiver commands the pane under, so a driver attached to a
   canvas whose scene a script drew never hears that script's clicks.
+  Changed by the user on 2026-12-31; see Decision Log.
 - Every program, driver or script, also gets its clicks through `next-clicks`, a read that may wait. It takes an
   optional cursor and an optional `timeout-ms`, from 0 to 30,000 and 10,000 by default. It answers with the clicks, the
   new cursor, and the count dropped after the caller's cursor. With no cursor, or cursor 0, it reads from the oldest
@@ -1295,6 +1296,10 @@ Amended 2026-12-13; see Decision Log.
 - 2026-12-31: Changed by the user: the canvas's Zoom to Fit is on Command-9, not Command-0. Command-0 is unused on a
   canvas, and no Actual Size is added. The answer is recorded under "Decided 2026-12-31" in
   `spec/bugs/20261224-cmd-0-is-actual-size-in-two-applets-and-zoom-to-fit-in-two.md`.
+- 2026-12-31: Changed by the user: the canvas's `click` event is renamed `clicked`, since an event is named in the past
+  tense. A driver that matches `click` hears no clicks until it is updated. The rename lands in place at schema 0.0. The
+  answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261224-the-canvas-click-event-is-not-in-the-past-tense.md`.
 
 ## References
 

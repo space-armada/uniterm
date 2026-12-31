@@ -378,6 +378,63 @@ final class ScriptBrowserJanetTests: XCTestCase {
     XCTAssertEqual(eventCalls(host).count, 1, "only the reader's own start call")
   }
 
+  private static let retiredKinds = [
+    ("server-redirect", "server-redirected"),
+    ("console-message", "console-message-logged"),
+    ("uncaught-exception", "uncaught-exception-thrown"),
+    ("network-request", "network-request-sent"),
+    ("network-response", "network-response-received"),
+    ("console-watch", "console-watch-changed"),
+    ("network-watch", "network-watch-changed"),
+    ("network-control", "network-control-changed"),
+    ("debugger", "debugger-changed"),
+  ]
+
+  /// Catches a retired event name that a wait takes, and then blames on the script's permissions.
+  /// Each one is a :bad-argument failure that names what replaced it, with no call.
+  func testWaitForARetiredEventNameIsRefusedWithItsNewName() {
+    for (old, new) in Self.retiredKinds {
+      let host = eventsHost([reply([], cursor: 0)])
+      let outcome = run(
+        """
+        (def reader (browser/events "pane-7" "tab-3"))
+        (def [ok failure] (protect (browser/wait-for reader "\(old)" 60000)))
+        (assert (not ok))
+        (assert (= (failure :kind) :bad-argument) (string "kind " (failure :kind)))
+        (assert (string/find `"\(new)"` (failure :message)) (failure :message))
+        """, host: host)
+
+      XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, "\(old): \(outcome.text)")
+      XCTAssertEqual(eventCalls(host).count, 1, "only the reader's own start call")
+    }
+  }
+
+  /// Catches a :stop-on with a retired name, which matches no event, so the loop runs to its
+  /// deadline. It is refused before the first event is handled, given as a string or a keyword.
+  func testEachEventRefusesARetiredStopOnNameBeforeItHandlesAnEvent() {
+    for (old, new) in Self.retiredKinds {
+      let host = eventsHost([
+        reply([], cursor: 0), reply([event("navigation-started", 1)], cursor: 1),
+      ])
+      let outcome = run(
+        """
+        (def reader (browser/events "pane-7" "tab-3" :cursor 0))
+        (array/push (reader :queue) {:kind "navigation-started" :seq 1})
+        (each stop ["\(old)" :\(old)]
+          (def seen @[])
+          (def [ok failure]
+            (protect (browser/each-event reader |(array/push seen $) :stop-on stop :deadline 0)))
+          (assert (not ok))
+          (assert (= (failure :kind) :bad-argument) (string "kind " (failure :kind)))
+          (assert (string/find `"\(new)"` (failure :message)) (failure :message))
+          (assert (empty? seen) "an event was handled")
+          (assert (= (length (reader :queue)) 1)))
+        """, host: host)
+
+      XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, "\(old): \(outcome.text)")
+    }
+  }
+
   /// Catches a wait with no deadline and a call that asks the app to hold longer than its maximum.
   /// A past deadline raises :timeout without another call, and a long deadline is cut to the
   /// maximum timeout in each call.
@@ -1031,6 +1088,26 @@ final class ScriptBrowserJanetTests: XCTestCase {
       XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, "\(helper): \(outcome.text)")
       XCTAssertEqual(commands(host).last, "discard-result", helper)
     }
+  }
+
+  /// Catches a debug result waited for under an event name no controller is shown, which refuses
+  /// every wait as :hidden-kind, even with browser debug granted.
+  func testAwaitDebugResultTakesAHandleThroughADebuggerChangedEvent() {
+    let host = resultHost(
+      text: #"{"kind":"number","value":7}"#,
+      events: [
+        event(
+          "debugger-changed", 1, ["state": .string("result"), "handle": .string("h1")])
+      ], kinds: ["debugger-changed"])
+    let outcome = run(
+      """
+      (def reader (browser/events "pane-7" "tab-3"))
+      (def value (browser/await-debug-result reader "h1" 5000))
+      (assert (= value `{"kind":"number","value":7}`) value)
+      """, host: host)
+
+    XCTAssertEqual(outcome.status, UNITERM_SCRIPT_OK, outcome.text)
+    XCTAssertEqual(commands(host).last, "discard-result")
   }
 
   /// Catches a failed find raised as a script failure. It is a :capture failure that carries the

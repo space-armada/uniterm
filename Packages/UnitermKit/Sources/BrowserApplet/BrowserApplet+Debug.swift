@@ -6,7 +6,7 @@ import Foundation
 /// matched CSS rules, and profiles.
 ///
 /// A pause arrives as a `debugger-paused` event. Every command that changes the debugger answers at
-/// once, and what WebKit says afterward arrives as a `debugger` event. An evaluation, a set of
+/// once, and what WebKit says afterward arrives as a `debugger-changed` event. An evaluation, a set of
 /// matched rules, and a profile answer with a result handle and finish through the existing result
 /// commands. A page that stays paused resumes at the host's deadline, and the controller must start
 /// debugging again to pause it again.

@@ -250,7 +250,7 @@ final class BrowserRemoteUITests: UnitermUITestCase {
       (def reader (browser/events browser tab))
 
       (browser/watch-console tab)
-      (def message (browser/wait-for reader "console-message" 30000))
+      (def message (browser/wait-for reader "console-message-logged" 30000))
       (print "log " (message :text))
 
       (def handle

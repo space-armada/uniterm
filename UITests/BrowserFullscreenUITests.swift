@@ -784,7 +784,7 @@ final class BrowserFullscreenUITests: UnitermUITestCase {
       (def deadline (+ (os/clock) seconds))
       (var found false)
       (while (and (not found) (< (os/clock) deadline))
-        (def [ok message] (protect (browser/wait-for reader "console-message" 2000)))
+        (def [ok message] (protect (browser/wait-for reader "console-message-logged" 2000)))
         (when (and ok message (string/find text (string (get message :text ""))))
           (set found true)))
       found)

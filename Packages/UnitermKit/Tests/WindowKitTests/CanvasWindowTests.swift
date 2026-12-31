@@ -216,7 +216,7 @@ final class CanvasWindowTests: XCTestCase {
     let history = controller.statusCenter.history.map(\.text)
     let data = try XCTUnwrap(history.first { $0.hasPrefix("event data:") }, "\(history)")
 
-    XCTAssertTrue(history.contains("got event click"), "\(history)")
+    XCTAssertTrue(history.contains("got event clicked"), "\(history)")
     XCTAssertTrue(data.contains(#""shape":"a""#), data)
     XCTAssertTrue(data.contains(#""revision":1"#), data)
     XCTAssertTrue(data.contains(#""x":"#) && data.contains(#""y":"#), data)
