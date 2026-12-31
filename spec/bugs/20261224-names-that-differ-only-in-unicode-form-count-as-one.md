@@ -5,10 +5,11 @@
 **Purpose:** two names count as one only when the volume holding them says so, so that another spelling neither widens
 nor narrows what an approval covers, per `Packages/UnitermKit/Sources/SourceAccess/PathComparison.swift:5-10` and
 `docs/scripting.md:970`.
-**Reach:** unproven; mount an NFS export from a Linux server that holds both forms of one folder name, and check that the
-Mac lists and opens the two as different folders. See "Triage 2026-12-30".
+**Reach:** a person whose NFS share holds both forms of one folder name, as a server that compares bytes allows, and who
+approves a program to read one of them, allows a launch in a pane for one, or opens its images. The Mac's NFS client
+keeps the two apart. See "Verified 2026-12-31".
 **Estimate:** large. Open decisions: how an exact comparison treats the two forms, what an approval already saved in
-the other form does, and, if volumes are asked, how to ask one.
+the other form does, and how to tell which volumes keep the two apart.
 
 ## Observed
 
@@ -51,8 +52,9 @@ since the code already asks each volume for its case rule.
 
 Who hits it is narrow. On 2026-12-28, ExFAT, UDF, MS-DOS, case-sensitive HFS+, and case-sensitive APFS disk images each
 refused the second name. So it takes a file system that compares bytes, such as an NFS share from a Linux server, that
-holds both forms side by side. No such mount was tried, and whether macOS's SMB or NFS client keeps the two forms
-apart is not checked. A scope must also name a folder inside `/Volumes` or `/Network` to reach a share mounted there.
+holds both forms side by side. An NFS mount does, as "Verified 2026-12-31" shows. Whether macOS's SMB client keeps the
+two forms apart is not checked. A scope must also name a folder inside `/Volumes` or `/Network` to reach a share
+mounted there.
 
 ## Triage 2026-12-30
 
@@ -68,6 +70,26 @@ UTERM-092, "How names are compared after the split", keeps a composed and a deco
 reviewer's, for the change to how paths are split. It is not read here as making the behavior intended on a volume that
 holds both, since the `PathComparison` doc comment says the volume decides. A fix by option 2 below would reverse it.
 
+## Verified 2026-12-31
+
+A small NFSv3 server on the Mac, comparing names by bytes, served `café/inside.txt` under both forms with different
+content. macOS 27.0 mounted it with `mount_nfs` and no `nfc` option.
+
+- The mount listed both folders, with two inode numbers, and each read its own content.
+- The client sent each name to the server with the bytes the caller gave.
+- `pathconf` said the volume is case-sensitive, as the server had declared.
+- `PathComparison.swift` and `PathNames.swift` from the current tree, compiled with `swiftc` into a small program, read
+  the two folders as different and still reported a file in the decomposed one as inside the composed one.
+
+The server stood in for a Linux export. No Linux server, SMB share, or run of the app was tried.
+
+The SDK's `sys/attr.h`, `sys/unistd.h`, and `sys/mount.h` name no query for whether a volume tells the two forms apart.
+Two ways to learn it without one are untried: go by the file system type from `statfs`, or check whether both spellings
+open the same file.
+
+One place keeps the two forms equal on purpose. `docs/scripting.md:541` says a controller package's skip folders treat a
+decomposed spelling as the composed one on every volume, so that the signer, the reader, and the copy agree.
+
 ## Cause
 
 - `key(_:)` in `Packages/UnitermKit/Sources/SourceAccess/PathComparison.swift` always normalizes, even for
@@ -81,15 +103,16 @@ holds both, since the `PathComparison` doc comment says the volume decides. A fi
 
 ## Repro
 
-Not run in the app, since no local file system tried can hold both names. On a volume that can, make both folders, approve a controller for one, and
-have it ask to read the other. Expected: uniterm asks. Actual, by the trace: it reads without asking.
+Not run in the app. On a mount that holds both names, such as an NFS export from a server that compares bytes, make
+both folders, approve a controller for one, and have it ask to read the other. Expected: uniterm asks. Actual, by the
+trace and the checks above: it reads without asking.
 
 ## Fix
 
 Compare launches, map keys, and listed names by their UTF-8 bytes, as the File Explorer does. An exact comparison of
 paths needs a design call, since an approval on APFS may be written in either form:
 
-1. Ask the volume whether it tells the two forms apart, and normalize only where it does not. Compare bytes when it
-   cannot say. How to ask a volume this is not checked.
+1. Normalize only where the volume is known to treat the two forms as one, and compare bytes where that is not known.
+   It never widens a scope on a share, and an approval on APFS keeps covering both spellings.
 2. Compare bytes everywhere. It never widens a scope, and an approval on APFS written in the other form asks again.
 3. Keep the behavior. An approval can then cover a folder the user did not see.
