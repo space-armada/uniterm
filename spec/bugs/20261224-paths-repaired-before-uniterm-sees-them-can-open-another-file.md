@@ -6,6 +6,8 @@
 [ADR-19](../adr/ADR-19-exact-file-names.md) P1, lines 22 to 24.
 **Reach:** unproven; on a volume that allows names that are not valid UTF-8, pick such a file in the open panel and drop
 it from Finder, and check which path an applet gets. The text case as described below was not reached on 2026-12-28.
+No local volume format tried on 2026-12-31 kept such a name, and no network mount was tried.
+**Triaged:** 2026-12-31 (not reproduced; see "Investigation Notes 2026-12-31")
 **Validation:** not confirmed. A probe showed that `URL(fileURLWithFileSystemRepresentation:)` repairs bytes that are
 not valid UTF-8. No click, panel pick, or drop was run.
 
@@ -104,3 +106,26 @@ The shortened link seen on 2026-12-28, where `a` followed by the byte FF opens a
 It has the cause that
 [a link in printed text stops at some characters](20261228-a-link-in-printed-text-stops-at-some-characters-and-names-another-path.md)
 describes.
+
+## Investigation Notes 2026-12-31
+
+Nothing was built, and no click, panel pick, or drop was run. A probe on the host tried to create a file named `a` and
+the byte FF on fresh disk images, and on the startup volume.
+
+| Volume | Result |
+|---|---|
+| APFS | refused, `EILSEQ` |
+| ExFAT | refused, `EINVAL` |
+| UDF | refused, `ENAMETOOLONG` |
+| HFS+ | created, and listed as `a%FF` |
+| MS-DOS | created, and listed as `a%FF` |
+
+So none of these formats hands uniterm a name that is not valid UTF-8. HFS+ and MS-DOS write the bad byte as `%FF`,
+which is an exact name of its own. A symbolic link on APFS does keep the byte FF in its target. The Repro above also
+names network mounts. None was tried.
+
+The text case stays as the 2026-12-28 triage found it. It can change: the link pattern fix under "Decided 2026-12-31" in
+[a link in printed text stops at some characters](20261228-a-link-in-printed-text-stops-at-some-characters-and-names-another-path.md)
+leaves open whether the pattern takes U+FFFD. A pattern that takes it makes the text case reachable.
+
+Still needed to settle the URL case: a network mount that serves such a name, then an open panel pick and a Finder drop.
