@@ -214,3 +214,14 @@ For whoever builds it.
 - The filter count's line, in `20261230-the-filters-row-count-hides-typed-text-in-a-narrow-pane.md`, adds about 18
   points to the header, so panes under about 142 points high would overflow with both. The low priority on the scroll
   view's bottom serves both fixes. They share a file, and land one after the other.
+
+## Decided 2026-12-31, on a short pane and the width
+
+The user answered on 2026-12-31:
+
+- In a pane too short for the two-line strip, the table area gives way. The filter field and the typed query stay
+  whole. Done and the chevrons may fall below the pane's edge, where a pointer cannot reach them. Return, Escape,
+  Cmd-G, and Edit > Find still work.
+- The strip takes two lines when it is narrower than about 556 points.
+
+No design call is left open.

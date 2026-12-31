@@ -240,3 +240,8 @@ asked together.
 - The two commands are independent, and can land as two changes.
 - Once they land, this file says that the lockout is fixed and that Tab's reach has moved to UTERM-094. Its Repro
   describes Tab skipping the buttons, which the commands do not change.
+
+## Decided 2026-12-31, on the profile command
+
+The user answered on 2026-12-31: the command is titled "Show Profile", and it sits in the Browser menu. No design call
+is left open for the two commands. Tab's reach stays with UTERM-094.

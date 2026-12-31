@@ -254,3 +254,10 @@ Check when built: a pane 100 points high may have no rows left once the bar has 
 Cost of the check. With a new file in `AppletKit`, `make test-changed` selects 29 of 52 UI classes, about 55 minutes,
 and 22 package targets, about 36 minutes. The classes that check the changed behavior are `TextViewerUITests`,
 `DataViewerUITests`, `ScreenshotReviewUITests`, and `ShortcutOwnershipUITests`, about 8.5 minutes.
+
+## Decided 2026-12-31, on Done's name
+
+The user answered on 2026-12-31: VoiceOver reads "Done" for the find bar's Done button, as its visible label says. No
+design call is left open. The narrow shape is settled in the two narrow-pane bugs: the text viewer's bar has it since
+"Give the text viewer's find bar a second line in a narrow pane", and the data viewer's strip is decided in
+`20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md`.
