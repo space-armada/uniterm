@@ -3,6 +3,10 @@
 **Status:** open
 **Estimate:** small to medium; open design decision: what the user sees while the drive has not answered, or when the
 file could not be checked
+**Purpose:** Reveal Latest Download shows the newest finished download in Finder, and says when that file was moved or
+deleted, per `spec/proposals/UTERM-005-browser-applet.md` "Downloads" (line 270) and its M6 text (lines 1029-1031).
+**Reach:** a user whose `~/Downloads` is a link to a network share or another drive, or who links it elsewhere after a
+download, runs Reveal Latest Download while that drive does not answer. Traced, not run.
 
 ## Observed
 
@@ -17,11 +21,13 @@ file's name, so a `~/Downloads` that is a link leads the call to the link's driv
 
 ## Who hits it
 
-The file's drive must first take the finished download, or `~/Downloads` must be linked elsewhere after it. It must
+The downloads folder is the system's `~/Downloads`, and no setting changes it (`BrowserServices.swift`, `live`). The
+file's drive must first take the finished download, or `~/Downloads` must be linked elsewhere after it. The drive must
 then stop answering. This is rare.
 
-A Mac's SMB share is an unlikely way in. It has no exclusive rename (UTERM-087 M1), so a download to it fails before
-there is anything to reveal. See
+A download to a Mac's SMB share can now finish. UTERM-087 M1 read that a free name fails there with `ENOTSUP`
+(`spec/proposals/UTERM-087-file-explorer-applet.md`, line 797). Since "Keep a download on a volume with no exclusive
+rename", `DownloadFiles.finish` answers that error with a name that has a random part. See
 [A download to an ExFAT drive cannot finish](20261224-a-download-to-an-exfat-drive-cannot-finish.md).
 No download to any network share has been run. NFS shares and other SMB servers have not been probed.
 
@@ -41,6 +47,21 @@ test VM. They cover a present file and a removed one, on the local disk.
 Not checked: whether `NSWorkspace.activateFileViewerSelecting`, which runs next on the main thread, reads the file
 itself. If it does, a drive that stops between the check and the reveal can still hold uniterm.
 
+## Decisions already recorded
+
+No ADR or Decision Log entry found names this reveal or what it shows while a drive has not answered.
+
+- `spec/proposals/UTERM-089-folder-and-file-lookups-run-in-a-helper-uniterm-can-end.md`, "The helper does every folder
+  and file lookup" (lines 168-175, decided by the user, 2026-12-24). It names listings, folder checks and watches, drag
+  checks, and the lookup before a file opens. It does not name a reveal.
+- The same file, "A lookup that could not be done says so, and nothing guesses" (lines 285-296, user, 2026-12-25). It
+  names messages for terminals, the explorer, and a file open. It gives no words for a reveal.
+- The same file, "A file open that waits shows a notice with Cancel" (lines 298-307, user, 2026-12-25). It covers opens.
+- `Packages/UnitermKit/Tests/BrowserAppletTests/BrowserDownloadTests.swift`
+  `testRevealLatestDownloadShowsTheNewestFileAndExplainsAMovedOne` (lines 394-431) asserts that the reveal or the
+  "moved or deleted" warning has happened as soon as the command returns. A fix that asks the helper has to change it
+  to wait.
+
 ## Fix
 
 Ask for the file through the lookup helper, as UTERM-089 "The helper does every folder and file lookup" does. It is
@@ -54,6 +75,12 @@ The open decision is what the user sees. An open that waits shows a notice with 
 (UTERM-089 "A file open that waits shows a notice with Cancel"). A reveal could do the same, with its own words and a
 message for a file that could not be checked. It could instead stay silent until the drive answers, and Finder would
 then come forward long after the command.
+
+Recommended, not decided: the notice with Cancel after a short wait, and a message with a way to try again when the
+file could not be checked. It follows the two UTERM-089 decisions above. Its words are new and need the user.
+
+The lookup to use is the helper's `info` request (`LookupWire/LookupAppMessage.swift`, line 7). `DirectoryResolver`
+answers only whether a path is a folder, so it cannot tell a present file from a missing one.
 
 A fix touches `BrowserApplet.swift`, `BrowserServices.swift`, `Package.swift`, the wiring in `App/AppDelegate.swift`,
 and `BrowserDownloadTests.swift`.
