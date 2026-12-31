@@ -56,3 +56,13 @@ Two neighbors, traced and not run:
 
 [A mark after the dot lists a dot file as a deck image](20261230-a-mark-after-the-dot-lists-a-dot-file-as-a-deck-image.md)
 asks which sites get one byte-wise test of a leading dot, and names this file among them.
+
+## Second reading, 2026-12-30
+
+A second reader compiled the real `DownloadName.swift` and ran `sanitize`. A dot and U+0301 before `x.png` keeps its
+dot, and so does a dot and U+FE0F. The caller is line 282 of `BrowserApplet/BrowserDownloads.swift`. Line 938 of
+`spec/proposals/UTERM-005-browser-applet.md` also promises that a page's leading dot is cleaned.
+
+Not checked: whether WebKit cleans the suggested name before uniterm sees it. A real download settles that.
+
+`ScreenshotNaming.swift`, line 56, has the same trim, against lines 432 and 652 of UTERM-054. It was not run.
