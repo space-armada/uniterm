@@ -1,9 +1,8 @@
 # The function table in `docs/scripting.md` leaves out registered functions
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** small; one open design decision, whether the browser and canvas helpers need rows too. See "Critique on
-2026-12-29". A second reading on 2026-12-30 added two that option 1 forces, and one of them makes that option a medium
-fix. See "Critique 2026-12-30".
+**Estimate:** medium; one open design decision, the shape of the browser rows for helpers that are no command. See
+"Triage, 2026-12-31".
 **Observed:** 2026-12-24
 **Purpose:** the table is where an author finds each function uniterm offers to a script, with what it takes and answers,
 per `docs/interface-guidelines.md` line 122 and lines 105-107.
@@ -165,3 +164,30 @@ three modules. The 13 rows are added to the main table, and the browser's 10 mis
 section. The test reaches the browser's and the canvas's names through a small new accessor in the C code.
 
 Still open, and small: the shape of a browser row for a helper that is no command, such as `wait-for`.
+
+## Triage, 2026-12-31
+
+Still a bug, by a comparison of the name arrays in `uniterm_janet.c` with `docs/scripting.md`. Nothing was built or run.
+The `uniterm` module has 45 functions and "The Functions", now at line 890, has 32 rows. The same thirteen have no row.
+Of the 54 browser helpers, 44 are named in a `Helper` column of a table in "Browser" or "Browser Direct Methods", each
+once. The ten with no row are `capabilities`, `wait-for`, `each-event`, and `await-result`, `await-bytes`, `await-find`,
+`await-cookies`, `await-body`, `await-debug-result`, and `await-raw-result`. All 12 canvas helpers have rows.
+
+The decision of 2026-12-31 settles which rows are added and what the test covers. It makes the fix medium:
+
+- `docs/scripting.md`: the thirteen rows and the ten browser rows.
+- `docs/interface-guidelines.md`: the rule on the function table says that each module's helpers have rows in that
+  module's own section.
+- `CJanet/uniterm_janet.c` and its header: an accessor for the browser's and the canvas's names, shaped like
+  `uniterm_janet_module_function`.
+- `ScriptRuntime/ScriptLint.swift` and a test in `ScriptRuntimeTests`: each name of the three modules has a row. The
+  target already reads the doc, so the list in `scripts/test-ci.sh` does not change.
+
+One design decision is open, the one the section above names. The ten are in no `Helper` column today, and nine of them
+are no command. `capabilities` is a command too. The choices, ranked:
+
+1. **A table keyed by helper in the browser's section (recommended).** Ten rows that say what each helper takes and
+   answers, as "Canvas Diagrams" does. The command tables stay as they are.
+2. **Rows in the command tables, with no command.** Each helper sits beside its commands. Those tables then hold rows
+   that are not commands, and a helper such as `wait-for` has no one permission for the `Needs` column.
+3. **One table of all 54 helpers.** It repeats 44 rows, which can drift.
