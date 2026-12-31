@@ -103,8 +103,8 @@ public final class FindBar: NSView, NSSearchFieldDelegate {
   /// Escape or Done closes the bar.
   public var onClose: (() -> Void)?
 
-  /// `longestCount` is the longest line the viewer can make the bar show. A viewer that passes none
-  /// keeps one line at every width.
+  /// `longestCount` is the longest line the viewer means to show whole beside the field, and a longer
+  /// one may be cut. A viewer that passes none keeps one line at every width.
   public init(
     placeholder: String, identifiers: Identifiers, metrics: Metrics, caption: NSTextField? = nil,
     longestCount: String? = nil

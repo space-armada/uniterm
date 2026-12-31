@@ -154,7 +154,8 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     let suffix = isNested ? "-nested" : ""
 
-    // It names no longest count, so it keeps one line at every width.
+    // The count named here is an ordinary long one, and sets where the bar takes two lines: at about
+    // 556 points. A nested table's popover is wider. A count longer than this one is cut.
     findRow = FindBar(
       placeholder: "Find in rows",
       identifiers: FindBar.Identifiers(
@@ -162,7 +163,8 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         count: "data-viewer-find-count\(suffix)", previous: "data-viewer-find-previous",
         next: "data-viewer-find-next", done: "data-viewer-find-done\(suffix)"),
       metrics: FindBar.Metrics(leading: 8, trailing: 6, gap: 6, height: 24),
-      caption: makeCaption("FIND", label: "Find", identifier: "data-viewer-find-caption"))
+      caption: makeCaption("FIND", label: "Find", identifier: "data-viewer-find-caption"),
+      longestCount: "1 of 12,345 matches in the first 250,000 rows")
 
     // A nested table belongs to its cell, not to a file, and a pane-local Open there would replace
     // the file under the popover.
@@ -300,6 +302,12 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     addSubview(readWait)
     edgeJumps.onJump = { [weak self] edge in self?.jump(to: edge) }
 
+    // In a pane too short for the header, the table gives way and the fields above it stay whole.
+    // Only a low priority does that. What falls below the pane's edge is clipped there.
+    let tableBottom = scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+    tableBottom.priority = .defaultLow
+    clipsToBounds = true
+
     NSLayoutConstraint.activate([
       fileRow.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
       findRow.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
@@ -310,7 +318,7 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
       scrollView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
       scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
       scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      tableBottom,
       messageStack.centerXAnchor.constraint(equalTo: centerXAnchor),
       messageStack.centerYAnchor.constraint(equalTo: centerYAnchor),
       messageStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 24),

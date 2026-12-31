@@ -76,6 +76,8 @@ An applet that needs something the app already has uses the shared one. It adds 
   from a control beside it. VoiceOver names its Done button "Done", as the button reads.
   Where the bar cannot hold the field and the longest count on one line, the count and the buttons go on a line under
   the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip keep the whole of it.
+  In a pane too short for the two lines, the content below gives way, and the fields and what is typed in them stay
+  whole. The buttons may fall below the pane's edge, where the keys and Edit > Find still work.
 - A filter shows its row count inside its field. Where the field cannot hold the longest count and a short word, the
   count goes on a line under the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip
   keep the whole of it.
