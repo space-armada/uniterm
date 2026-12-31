@@ -2,8 +2,9 @@
 
 **Status:** open
 **Observed:** 2026-12-28
-**Estimate:** large; no open design decision for the complete fix, which
-[UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) settles and has not built yet
+**Estimate:** large; [UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) settles where reads go
+and has not built it yet. One design decision is open, found on 2026-12-30: whether uniterm still holds, checks, and
+closes the open file once a helper reads it. See "Critique 2026-12-30"
 **Purpose:** the viewers show the user's files, per `README.md` line 6, and a drive that stops answering must not keep
 uniterm from quitting and starting again, per `spec/adr/ADR-07-failure-isolation.md` P2, line 17, and the Summary of
 UTERM-091, line 31
@@ -112,3 +113,34 @@ the quit.
 
 What is left is large: the work is UTERM-091 M1 for the helper, and M2 to M4 to move each viewer's reads. Nothing is
 left to decide about the fix itself. Scheduling those milestones is the open step.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the code and the proposals. Nothing was run. The failed quit rests on
+one run against a loopback SMB server, and no real file server was tried.
+
+"Nothing is left to decide about the fix itself", in the triage above, is too strong. One design call is open.
+
+UTERM-091 does not say whether uniterm still receives, checks, and closes the open file once a helper reads it.
+`spec/proposals/UTERM-089-folder-and-file-lookups-run-in-a-helper-uniterm-can-end.md`, lines 311-318, a decision
+credited to the user, has the helper pass the open file to uniterm, and says "A later read or close there still can"
+block. UTERM-091, lines 17-19, amends only the parts that leave reads in uniterm. uniterm's own `fstat` and `close` of
+such a file run in the app, in `LookupFileChecks` and `LookupFileCloser` of `LookupWire/LookupFile.swift`. UTERM-089,
+lines 1221-1222, records both calls blocked on a frozen SMB share. So moving the reads alone may still leave uniterm
+unable to quit. Whether either call holds a quit has not been tried.
+
+The critic recommends that uniterm hold no descriptor of a file on another volume. That narrows a decision recorded as
+the user's, so it is the user's call. Two runs come first: a quit with only a `close` stuck, and a quit with only an
+`fstat` stuck.
+
+This bug is the same defect that UTERM-091 describes in its Motivation, at lines 35-44, and its M2, M3, and M4 each
+require the quit and the restart, at lines 278, 286, and 294. The file stays open until those land. UTERM-091's
+References do not link it.
+
+Two cases its milestones do not check:
+
+- A quit with a stuck `fstat` or `close` and no read stuck. The triage of 2026-12-29 raised the `close` only, and the
+  one above dropped it.
+- An image with no room for a local copy. Today the decoder gets the drive's own file, at lines 51-52 of
+  `ImageViewerApplet+Reading.swift`, so uniterm holds it too. UTERM-091, lines 113-114, sends the bytes to memory
+  instead, and M4 has no check for it.
