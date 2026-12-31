@@ -2,7 +2,8 @@
 
 **Status:** open
 **Observed:** 2026-12-30
-**Estimate:** small; one open design decision, where the count goes when it does not fit
+**Estimate:** small; one open design decision, where the count goes when it does not fit. See "Critique 2026-12-31",
+which reorders the options
 **Purpose:** the filter field hides rows that do not match, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:296`. The user needs to see what they typed.
 **Reach:** anyone who filters a data file in a pane near 200 points wide, the smallest allowed. A count with more digits
@@ -90,3 +91,40 @@ near line 1058. It does so for the focused pane, and not while the file is still
 
 A fix touches `DataViewerApplet/FilterFindChrome.swift` and a test in `DataViewerViewTests.swift`. A new place for the
 count may also touch the doc comment on `filterCount` in `DataViewerView.swift`.
+
+## Critique 2026-12-31
+
+A second reading upheld the report, by reading the code and by a probe of a plain search field on the host. Neither the
+app nor the VM was run, and the drawn overlap was not looked at. It found no doc, ADR, proposal entry, or test that
+settles the design call.
+
+The probe gave a field 141 points wide 89 points of text room, and counts of 63, 77, 126, and 170 points. That confirms
+the triage's 20, 6, and 0, and the overhangs of 11 and 55 points. The 18 and 4 in the table under "Repro" are slightly
+off. The field does not clip by default. The comment on `sharedFieldWidth`, at lines 226-228 of
+`FilterFindChrome.swift`, also promises room for a count and a short word.
+
+The recommendation above rests on a claim that does not hold. "The status bar already shows the same count" fails in a
+narrow window. `StatusBarView.fit()`, at lines 194-243 of `WindowKit/StatusBarView.swift`, hides an applet's segments
+that do not fit. A window with one pane can be 200 points wide, per lines 651-652 of UTERM-001. That leaves 180 points,
+of which the message area keeps 56. A count of 126 or 170 points cannot fit. So hiding the count in the field leaves it
+showing nowhere, and that option has to say so.
+
+The critic's ranking:
+
+1. A line under the field. It keeps both the text and the count readable, and is the complete option. It costs table
+   height, which was not measured. A count over about 180 points still truncates.
+2. Hide the count, and keep it for VoiceOver.
+3. Beside the name. Too narrow for a long count, and a nested table has no name.
+4. Shorten it. Not enough alone.
+
+An addition to the first or the second: move the filter to its own line sooner, when the widest count would not fit. By
+arithmetic, that alone cures the case at 400 points.
+
+One part the triage leaves out has one answer: what decides the change. The count's width changes as the user types, so
+a test of whether this count fits can flip in the middle of a word. A stable test is the widest count there can be, "N
+of N rows". `isFilterOnOwnLine` alone is not enough, since at 400 points the filter shares its line and still leaves 34
+points or none.
+
+The count label that is never hidden before the first filter, at lines 141-159 of `FilterFindChrome.swift`, is real and
+nothing a user meets. It keeps 10 points, which leaves 79 at the narrowest, and "Filter rows" needs 63. The fix here can
+take it along.
