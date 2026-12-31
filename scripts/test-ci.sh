@@ -19,13 +19,16 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 # The test selection runs against a copy of this tree, so each case changes real files and reads the
 # real targets, classes, and recipes. Every case selects the change twice, as `make test-changed` does
 # from the working tree and as CI does from a commit, and holds the two to the same answer.
+#
+# One tar reads the whole list. xargs starts a second one once the list passes its limit, which is
+# 128 KiB on Linux, and the reader stops at the end of the first archive.
 sel="$scratch/select"
 mkdir -p "$sel"
 (cd "$root" && git ls-files -coz --exclude-standard | while IFS= read -r -d '' path; do
   if [[ "$path" != .claude/* && (-e "$path" || -L "$path") ]]; then
     printf '%s\0' "$path"
   fi
-done | xargs -0 tar -cf -) | tar -xf - -C "$sel"
+done | tar --null -T - -cf -) | tar -xf - -C "$sel"
 git init --quiet "$sel"
 git -C "$sel" config user.name "CI fixture"
 git -C "$sel" config user.email "ci-fixture@example.invalid"
