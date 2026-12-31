@@ -128,3 +128,10 @@ points or none.
 The count label that is never hidden before the first filter, at lines 141-159 of `FilterFindChrome.swift`, is real and
 nothing a user meets. It keeps 10 points, which leaves 79 at the narrowest, and "Filter rows" needs 63. The fix here can
 take it along.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: in a narrow pane the filter's count goes on a line under the field, so the typed text
+and the count both stay readable. A very long count is cut short.
+
+No design call is left open here.

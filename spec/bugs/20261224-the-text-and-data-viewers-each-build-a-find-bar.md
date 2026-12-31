@@ -156,3 +156,16 @@ More places a fix touches:
 
 The shared class's home, each viewer's placeholder, and keeping both sets of accessibility identifiers each have one
 answer.
+
+## Decided 2026-12-31
+
+The user answered two questions on 2026-12-31.
+
+- The data viewer gets no Use Selection for Find on Cmd-E when it moves onto the shared find bar. Only the shared bar
+  is built.
+- The shared bar keeps the data viewer's amber tint and its FIND caption. It is one bar that a viewer can give a
+  caption and a tint, so the data viewer keeps the look the user picked on 2026-11-26.
+
+The narrow shape of the bar follows the user's answer in
+[the data viewer's find field vanishes in a narrow pane](20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md):
+a second line for the count and the buttons. No design call is left open here.
