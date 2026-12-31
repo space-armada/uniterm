@@ -3349,6 +3349,16 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   app at a test's start was WezTerm for 39 of the 331 tests and Chrome for the other 292. Whatever app the desktop
   last had in front is in front again between tests.
 - Status: unresolved, with tracing.
+- Seen: a third symptom, 2026-12-30, once, locally in the test VM, in a run of 11 UI classes. It adds nothing to N.
+- Evidence: "exceeded execution time allowance of 1 minute" at 60.1 s, on the last check of the test. Every assertion
+  had passed. The logged failure, "Failed to terminate dev.uniterm.app", came later. XCTest was taking a spindump from
+  the moment the allowance ended, for 107 s, and the test's teardown fell inside it.
+- Cause: the test's own cost. Its script slept 3 s after each of ten steps, so the test took 44 and 45 s in two clean
+  CI runs. In this run, one lookup of a window's close button took 9.8 s. The kept log's next lines name
+  `ThemeWidgetControlViewService`, a macOS service. Why that lookup stalled is not confirmed.
+- Fix: "Step the image pane test's script once each capture is taken". The script waits for a file that the test
+  writes after each capture. Every check stays, and so does the allowance. The test then took 21.8 s in the VM.
+- Status of the third symptom: fixed, awaiting clean CI runs.
 
 ### `MenuBarUITests.testChoosingARowWorksFromAnotherAppAndBringsNothingForward`
 
