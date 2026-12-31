@@ -121,3 +121,13 @@ The contract that says the behavior is intended:
   `Packages/UnitermKit/Tests/LayoutKitTests/LayoutStoreTests.swift`, lines 190-218.
 
 Whether "Chosen fix" above replaces that contract before version 1 is the user's call.
+
+## Triage, 2026-12-31
+
+`LayoutStoreTests` ran in the VM on the current tree: 22 tests, 0 failures. That includes the two newer-file tests named
+above, so a newer file is still set aside. The return of the newer build was not run again. The repro and the
+contracts above still stand, and the outcome is again by design, pending the user's answer.
+
+"Chosen fix" above does not say who chose it. UTERM-071 lines 125-127 turn the restore offer down as an addition, and
+the user decided that entry on 2026-12-08. If the bug stays one, the offer's design is still open, as "On the two
+calls" lists.
