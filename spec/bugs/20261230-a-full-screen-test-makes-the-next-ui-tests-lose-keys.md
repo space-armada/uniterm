@@ -92,3 +92,51 @@ teardown leaves it is settled by the run.
 
 The repro command is the regression test. It has to fail on the unfixed tree and pass with the fix. If it still fails
 with the fix, leaving full screen is not enough, and the mechanism needs its own investigation.
+
+## Critique 2026-12-31
+
+A second reading of the test sources and the kept log upheld the report. It ran no UI test. The recorded runs show
+that this test is the trigger. They do not show that ending in full screen is, since the test leaves two things behind
+and no run has told them apart.
+
+1. The window is still in full screen when the app is ended.
+2. The pointer still rests where the green button was. That click, at `PaneInspectorUITests.swift`, line 291, is the
+   test's last pointer action.
+
+A second hypothesis, not confirmed: the next app's window opens with its green button under the resting pointer, macOS
+shows its window-tiling menu there, and the keys go to it. Each new window is centered at a default size, so the
+button should land in the same place. The first failing test never moves the pointer, and the other two lose their
+keys before their first click. Not checked: that the frames coincide, and that the menu shows in the VM.
+
+uniterm's own saved state cannot carry anything between tests. Each test gets new scratch folders for its defaults,
+layout, and shell, teardown ends the app, and the main window is not restorable. What survives is outside uniterm: the
+Space, the pointer's position, or `testmanagerd`.
+
+So how the teardown leaves full screen decides what the fix proves. Leaving by Ctrl-Cmd-F keeps the pointer in place,
+and leaving through a menu item moves it. Before the helper is written, the four-test repro runs with two variants of
+the first test:
+
+| Variant | If the three tests after it pass |
+|---|---|
+| Stay in full screen, and move the pointer to the window's center at the end | The pointer is the cause |
+| Leave full screen by key, with the pointer not moved | Full screen is the cause |
+
+The helper then cleans up what the runs name, and this file records that as the cause. When both variants pass, or
+neither does, the mechanism is still unknown, and the bug does not close on that.
+
+Other points.
+
+- The `ThemeWidgetControlViewService` process is normal. The kept log of 2026-12-29 has three browser tests with no
+  full screen, each with its own such process, and no key timed out there.
+- The other two tests that end in full screen both click elsewhere after the green button. Each runs first in the
+  repro before the fix. When neither triggers the failure, converting them is for consistency only, and this file
+  says so.
+- The helper checks the state before it acts. A bare Ctrl-Cmd-F could enter full screen in a window that never did.
+  It also copes with a page still in WebKit's own fullscreen and with pick mode still on.
+- The helper is an extension of `UnitermUITestCase` in a file of its own, as `UITestWheel.swift` is. Such a file needs
+  no entry in `scripts/ui-test-map.txt`.
+- A real user who quits in full screen and starts again is not shown to lose keys. No uniterm state would carry it.
+  A hand check would settle it: go full screen, quit, start again, and type.
+- The size is medium: a helper with a few callers across three or four files.
+- The `ShortcutOwnershipUITests` entry in `spec/flaky-tests.md` cites this bug as a lead, and is updated with the
+  cause the variants show.
