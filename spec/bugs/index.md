@@ -260,3 +260,4 @@
 | [20261230-three-clipboard-writes-say-they-copied-when-the-write-failed](20261230-three-clipboard-writes-say-they-copied-when-the-write-failed.md) | Three clipboard writes say they copied when the write failed (reach not shown) | open |
 | [20261230-each-event-never-stops-on-a-dialog-opened-event](20261230-each-event-never-stops-on-a-dialog-opened-event.md) | `each-event` never stops on a `dialog-opened` event named in `:stop-on` (not run) | open |
 | [20261230-a-download-named-with-a-dot-and-a-combining-mark-stays-hidden](20261230-a-download-named-with-a-dot-and-a-combining-mark-stays-hidden.md) | A download whose suggested name is a dot and a combining mark keeps its leading dot, and is hidden | open |
+| [20261231-the-text-viewers-find-bar-does-not-fit-a-narrow-pane](20261231-the-text-viewers-find-bar-does-not-fit-a-narrow-pane.md) | The text viewer's find bar does not fit a narrow pane (measured, not seen in the app) | open |
