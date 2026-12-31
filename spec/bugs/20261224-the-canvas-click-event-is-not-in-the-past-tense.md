@@ -237,3 +237,8 @@ Dependencies text and cited line numbers are updated after.
 
 The limit to tell the user: a script that compares `(event :kind)` itself, or a program that reads raw `next-events`
 replies, cannot be refused. An old name there stops matching with no error. UTERM-063 allows that at version 0.
+
+## Decided 2026-12-31, to build
+
+The user answered on 2026-12-31: build the event renames now. No design call is open. "Critique 2026-12-31" lists the
+corrections the build follows.

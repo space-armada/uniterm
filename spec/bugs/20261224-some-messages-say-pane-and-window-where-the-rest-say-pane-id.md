@@ -245,3 +245,8 @@ Files and lines the lists above leave out.
 
 Tests to add: `open-file` with `:pane` is refused with text that names `:pane-id`; a command event and an `invocation`
 each carry the long key and lack the short one. The shipped examples read neither short key and need no change.
+
+## Decided 2026-12-31, to build
+
+The user answered on 2026-12-31: build the rename now. No design call is open. "Critique 2026-12-31" lists the
+corrections the build follows.

@@ -190,3 +190,9 @@ For whoever builds it.
 - `uniterm ask form` prints `"form":"h1"` where it printed `"form":1`. The command discards the handle right after it
   prints, and no `uniterm` subcommand takes one, so only a shell script that does arithmetic on the field breaks. The
   commit body names the change.
+
+## Decided 2026-12-31, on the call tags
+
+The user answered on 2026-12-31: `open-form` gets a new call tag too, and its old tag is retired with those of
+`wait-form` and `discard-form`. An older program is then refused by name before any form shows. This replaces the
+note in "Critique 2026-12-31" that `open-form` keeps tag 11. The three calls take tags 29, 30, and 31.

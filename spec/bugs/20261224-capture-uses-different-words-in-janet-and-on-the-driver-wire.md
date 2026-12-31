@@ -230,3 +230,9 @@ Traps for whoever builds it.
 - `driver.pl` has capture frames at lines 491-497, 515, 538-539, and 899. Its applet commands keep `read-result`.
 - `UITests/ExecPaneUITests.swift`, line 847, runs the fixture's `layout-capture` mode, so the change reaches that
   class.
+
+## Decided 2026-12-31, on `content`
+
+The user answered on 2026-12-31: the old value `content` is retired by name. The retired-name table learns to hold a
+value, a driver that sends `content` is told it was renamed, and a test sends each retired name. This answers the
+"Still open" line above. It is built together with the rename of the place keys, since both change the capture frame.
