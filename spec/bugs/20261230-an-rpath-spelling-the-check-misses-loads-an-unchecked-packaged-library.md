@@ -12,7 +12,8 @@ change it later with no new review. The author gains no new power over the Mac, 
 native entry can `dlopen` anything. An author could also meet this by accident: a case difference in an install name or
 a search path leaves a packaged library's outside dependency unrefused. No package like that is known.
 **Estimate:** medium; `MachOLoadCheck.swift`, maybe `SnapshotWriter.swift`, and `MachOLoadCheckTests.swift`. Two open
-design decisions, under "Fix": the empty name, and how a candidate is matched to a listed file.
+design decisions, under "Fix": the empty name, and how a candidate is matched to a listed file. A second reading on
+2026-12-31 added a rival option for the second, and a consequence of the recommended one. See "Critique 2026-12-31".
 
 ## Observed
 
@@ -104,3 +105,37 @@ No decision is recorded on either call. A search of the Decision Logs in `spec/p
 none, and no test in `MachOLoadCheckTests.swift` asserts that a respelled path passes. The nearest entry is in
 `spec/proposals/UTERM-066-verified-identity-for-exec-drivers.md`, lines 827 to 829, marked run best guess. It compares
 a descriptor's skip names by folding case, and says nothing about load paths.
+
+## Critique 2026-12-31
+
+A second reading upheld the report. It read the code and ran three of the built cases again: the two packaged search
+paths, `LIB` in the search path, and the long s. Each printed that the check passed, and then ran the outside library.
+
+That a native entry can `dlopen` anything does not make this intended. `spec/proposals/UTERM-004-control-and-trust.md`,
+lines 590-593, exempts loading at run time only. The next sentence allows "no silent downgrade" for load commands, and
+lines 1495-1500 narrow the check to them. Lines 634-636 say the check is for "ordinary substitution", and lines 98-100
+leave an attacker running as the same user out of scope. So the check is worth holding for an honest author: it catches
+a dependency outside the package that was left in by mistake, and that could change later with no review. The M5 of
+UTERM-004 already fixed a sibling of this fault as a defect, at lines 1055-1057.
+
+The reach is thin and real. The first two cases came from plain `clang`, with no editing of a binary. No real package
+is known to do it. Both callers reach `finish`, at line 751 of `ScriptListener.swift` and line 93 of
+`DriverPackageVerifier.swift`. The app's path was traced and not run.
+
+What the options above leave out:
+
+- A rival to matching by device and inode: refuse, from the text alone, any packaged candidate that is not the exact
+  spelling of a listed path and could name one. It covers an empty name, a `.`, a letter outside ASCII, and a
+  difference of ASCII case. Listed paths are plain ASCII with "no second spelling", per lines 558-560 of UTERM-004. It
+  needs no lookup on disk and answers alike on every volume. It refuses a package with a case difference that works
+  today. The choice between the two is the user's.
+- A consequence of matching by device and inode: it newly accepts loads that are refused today, such as
+  `@rpath/./lib.dylib`, or a direct load that differs in case.
+- Matching by device and inode has to handle `..` as well. A candidate from `@rpath` is joined without `normalized`,
+  at line 86 of `MachOLoadCheck.swift`, so a lookup could leave the snapshot. Refusing whatever is no listed file
+  covers it, and it needs a test.
+
+`UTERM-066`, lines 827-829, is a run best guess about skip names and settles none of this.
+
+The size is medium. `ScriptListener` and `DriverPackageVerifier` need no edit. Two more cases were tried and showed no
+further gap: one library reached through two chains of search paths, and dyld's fallback to `/usr/local/lib`.
