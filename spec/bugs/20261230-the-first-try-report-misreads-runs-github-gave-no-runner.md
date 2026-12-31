@@ -309,3 +309,17 @@ or job is cut off or cancelled, no test is named, and the nightly job keeps reco
 
 The user answered on 2026-12-31: the text GitHub attaches to a job that hit its time limit is read from GitHub with
 one read-only call, and the fixture is written around it. No design call is left open.
+
+## The annotation text, read 2026-12-31
+
+`gh api repos/space-armada/uniterm/check-runs/155433294907/annotations` gave two annotations, both at level `failure`
+with path `.github` and an empty title:
+
+```text
+The job has exceeded the maximum execution time of 5m0s
+The operation was canceled.
+```
+
+So a job that hit its time limit carries a message that starts "The job has exceeded the maximum execution time of".
+The duration at its end varies with the job's limit. "The operation was canceled." alone does not tell the two apart,
+since this job carries it too.
