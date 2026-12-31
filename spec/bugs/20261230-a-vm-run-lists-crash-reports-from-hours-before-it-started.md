@@ -1,13 +1,15 @@
 # A VM run lists crash reports from hours before it started
 
 **Status:** open
-**Validation:** not confirmed; the reports and their times were read, and the cause was not found. A run in the VM
-that prints each report's modification time beside the marker's would settle it.
+**Estimate:** small to medium; two open design decisions: which time says a report is the run's own, and how a run
+learns of a crash that macOS gave no report.
 **Purpose:** a VM run copies back the crash reports written since it started, so that a crash of uniterm fails the run
 and a crash of another process is read and judged, per "UI Runs and Other Apps" and "Where UI Tests Run" in
-`CLAUDE.md`, and the marker in `scripts/ui-test-vm-guest.sh:69-95`.
+`CLAUDE.md`, and the marker in `scripts/ui-test-vm-guest.sh:69-99`.
 **Reach:** anyone who runs a `make` target in the VM and reads the crash reports the run names. Three runs in a row on
-2026-12-30 listed the same two reports.
+2026-12-30 listed the same two reports. A later package test run the same day listed
+`ImageDecoderHelper-2026-12-30-141539.000.ips`, captured about 12 hours before it. The script is unchanged since, and
+the VM `uniterm-ui` still showed the moved file times when read on 2026-12-30.
 **Observed:** 2026-12-30
 
 ## Observed
@@ -28,20 +30,36 @@ Both reports are from `make test-ci`'s watchdog fixtures: a process at `/private
 
 ## Cause
 
-Unknown. `scripts/ui-test-vm-guest.sh:91` copies each `*.ips` file under the VM's `~/Library/Logs/DiagnosticReports`
-that `find -newer "$marker"` returns. The marker is a file made at line 69, just before `make` runs. Two readings fit
-what was seen, and neither was checked:
+macOS changes old reports after they are written, which moves their modification time. `scripts/ui-test-vm-guest.sh:95`
+selects with `find -newer "$marker"`, which reads that time. The VM's clock was not at fault: it matched the host's.
 
-- macOS wrote to the two old reports again after the marker was made, which moved their modification time.
-- The VM's clock was behind when the marker was made, or moved during the run.
+Read in `uniterm-ui` at 07:54 UTC on 2026-12-31, with `stat` on each report:
 
-Neither explains why the two later runs listed no report of their own.
+| Report                                        | Birth time          | Modification time   |
+|-----------------------------------------------|---------------------|---------------------|
+| `xctest-2026-12-30-161128.ips`                | 2026-12-30 16:11:28 | 2026-12-31 05:38:16 |
+| `xctest-2026-12-30-185655.ips`                | 2026-12-30 18:56:55 | 2026-12-31 05:38:07 |
+| `ImageDecoderHelper-2026-12-30-141539.000.ips` | 2026-12-30 14:15:39 | 2026-12-31 05:51:02 |
+
+The birth time stayed with the first write, and `captureTime` inside each file is unchanged.
+
+The VM's log shows one trigger. At 05:38:07 `ReportCrash` handled an `xctest` crash and logged
+`client log create type 309 result FAILED: Log limit exceeded`. No report was written for that crash, and the older
+`xctest` report changed in that second. A second `xctest` crash at 05:38:16 matches the other one. So past its limit
+macOS writes no report for a new crash. That explains the later runs that listed no report of their own. How macOS
+counts the limit, and what it changes in the old file, were not read. The `ImageDecoderHelper` change at 05:51:02 came
+in the same second as a new report for that process, so the limit does not explain every change.
 
 ## Repro
 
-Not reproduced on purpose. The three runs above were ordinary checks. The copied reports of the last one are in
-`.build/ui-test-vm/uniterm-ui/crash-reports`. Expected: a run lists only reports captured after it started. Actual:
-it lists two captured 6 to 10 hours earlier.
+A read of the VM's report folder shows it, with no file edited:
+
+```sh
+scripts/run-ui-tests-in-vm.sh help 'PROBE:=$(info $(shell find $$HOME/Library/Logs/DiagnosticReports -name "*.ips" -exec stat -f "%Sm %SB %N" {} +))'
+```
+
+Expected: a run lists only reports of crashes after it started. Actual: it lists any report whose modification time
+moved, including ones captured hours earlier.
 
 ## Fix
 
@@ -51,3 +69,23 @@ the marker cannot be trusted either, and the run needs another way to tell its o
 
 The risk it carries: a report that names uniterm would fail every later VM run that lists it again, though uniterm
 did not crash in that run. And a run whose own reports are missing from the list would pass over a real crash.
+
+## Triage notes
+
+The `captureTime` comparison above is recorded in this file. It cites no answer from the user, and who made it is not
+confirmed. No Decision Log entry under `spec/proposals/`, no ADR, and no fixture in `scripts/test-ci.sh` settles either
+decision below.
+
+1. Which time says a report is the run's own. Recorded: `captureTime`, which reads what the report says about the
+   crash, and must still list a report it cannot parse. The other choice is the birth time, `find -newerBm`, which is a
+   one-line change that rests on macOS keeping that time.
+2. A crash past macOS's limit. Selecting by either time drops the touched old report, which today is the only trace
+   such a crash leaves. A uniterm crash past the limit would then pass the run. The candidates:
+   - Move the VM's old reports aside before the marker, and also select as in 1. This is the recommendation, on the
+     condition that the limit counts the reports in the folder. That is not checked, and is the first thing to check.
+   - Select as in 1, and name each older report that changed during the run as a sign of an unreported crash. The
+     wording a user reads is part of this call.
+   - Select as in 1 only, which leaves such a crash unseen.
+
+The fix would touch `scripts/ui-test-vm-guest.sh`, a fixture in `scripts/test-ci.sh`, and for a warning
+`scripts/run-ui-tests-in-vm.sh`.
