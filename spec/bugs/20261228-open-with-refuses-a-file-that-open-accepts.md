@@ -94,3 +94,12 @@ amends one or two proposals. `savedAppletTypeID(forType:)`, at line 147 of `File
 only a test was found calling it.
 
 The critic agrees with option 1. It keeps the exact type as the key, and makes "Always use" do what it says.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: Open With lists the applets for a file matched only through its extension, and its
+"Always use" box works there. Opening such a file uses the choice saved for its exact type, when that applet can open
+the extension. This replaces the check at line 185 of UTERM-073, that such a saved choice never decides where a file
+opens.
+
+No design call is left open here. UTERM-073 and UTERM-015 need amendments.

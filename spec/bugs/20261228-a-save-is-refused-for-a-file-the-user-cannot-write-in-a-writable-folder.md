@@ -171,3 +171,11 @@ Keeping the refusal is a small change. Asking is a medium one.
 
 Not checked: SMB, another user's file, macOS 26.6.2, and whether the system's save panel itself refuses a read-only
 file. The reach of the three callers that use a panel depends on the last one.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the save stays refused, in uniterm's own words. The old file is kept. The message says
+that the user may not write this file, and to choose another name, which fits a map, a screenshot, saved tabs, and a
+canvas export alike.
+
+No design call is left open here.
