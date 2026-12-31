@@ -156,6 +156,13 @@ final class DeclaredFileRunTests: XCTestCase {
     return (process, collected, failures)
   }
 
+  /// Whether the command has exited and all it wrote has been collected.
+  private func hasEnded(
+    _ started: (process: HelperHandle, output: LineCollector, errors: LineCollector)
+  ) -> Bool {
+    !started.process.isRunning && started.output.isAtEnd && started.errors.isAtEnd
+  }
+
   private func run(
     _ file: URL, allow: [String] = [], arguments: [String] = [],
     environment extra: [String: String] = [:]
@@ -200,7 +207,7 @@ final class DeclaredFileRunTests: XCTestCase {
     let failure = await host.decideReview(review.id, .allowOnce)
 
     XCTAssertNil(failure)
-    expect(await waitUntil { !started.process.isRunning }, "the file never ran")
+    expect(await waitUntil { hasEnded(started) }, "the file never ran")
     XCTAssertEqual(try started.process.exitStatus(), .exited(0), started.errors.text)
     XCTAssertEqual(started.output.text, "ran\n")
     XCTAssertTrue(runFolders.isEmpty, "a declared file wrote a copy")
@@ -225,7 +232,7 @@ final class DeclaredFileRunTests: XCTestCase {
     XCTAssertEqual(review.identity.controllerID, file.lastPathComponent)
 
     await host.decideReview(review.id, .deny)
-    expect(await waitUntil { !started.process.isRunning }, "the denied file kept running")
+    expect(await waitUntil { hasEnded(started) }, "the denied file kept running")
     XCTAssertNotEqual(try started.process.exitStatus(), .exited(0))
     XCTAssertTrue(started.errors.text.contains("You denied this"), started.errors.text)
     XCTAssertEqual(started.output.text, "")
@@ -335,7 +342,7 @@ final class DeclaredFileRunTests: XCTestCase {
     let review = try XCTUnwrap(host.controllerReviews.first)
 
     await host.decideReview(review.id, .allowForSession)
-    expect(await waitUntil { !started.process.isRunning }, "the file never ran")
+    expect(await waitUntil { hasEnded(started) }, "the file never ran")
     XCTAssertEqual(started.output.text, "reviewed\n")
   }
 
@@ -372,7 +379,7 @@ final class DeclaredFileRunTests: XCTestCase {
 
     defer { started.process.signal(SIGTERM) }
 
-    expect(await waitUntil { !started.process.isRunning }, "the piped script never ran")
+    expect(await waitUntil { hasEnded(started) }, "the piped script never ran")
     XCTAssertEqual(try started.process.exitStatus(), .exited(0), started.errors.text)
     XCTAssertEqual(started.output.text, "piped\n")
   }

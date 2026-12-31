@@ -1920,6 +1920,17 @@ fixed ones.
   passed 4 of 4 locally.
 - Status: fixed, awaiting clean CI runs.
 
+### `DeclaredFileRunTests.testAnUndeclaredScriptReadFromAPipeStillRuns`, output read before it was collected
+
+- Seen: 2026-12-31, once, locally in the test VM, in a full package run beside a run in the other VM. It adds nothing
+  to N.
+- Evidence: the command exited 0, and `XCTAssertEqual failed: ("") is not equal to ("piped\n")`.
+- Cause, read from the code: `LineCollector` reads the pipe on a queue of its own. The test read the text as soon as
+  the process had exited, which can be before that queue ran. The failure was not reproduced on demand.
+- Fix: "Wait for a command's whole output before a test reads it". The collector says when it has reached the end of
+  the pipe. This test, three more of `DeclaredFileRunTests`, and two of `ControllerRunTests` wait for that.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `DeclaredFileRunTests.testBothChoicesGrantTheFolderForTheRunAndTheRevokeEndsIt`
 
 - Seen: 2026-12-04, once in CI `package` of #165, a batch that streams a declared script's bytes. Both passes of

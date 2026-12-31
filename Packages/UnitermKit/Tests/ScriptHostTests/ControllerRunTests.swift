@@ -374,7 +374,7 @@ final class ControllerRunTests: XCTestCase {
       .write(to: package)
     try input.fileHandleForWriting.write(contentsOf: Data("go\n".utf8))
 
-    expect(await waitUntil { !process.isRunning }, "the run never ended")
+    expect(await waitUntil { !process.isRunning && lines.isAtEnd }, "the run never ended")
     XCTAssertEqual(try process.exitStatus(), .exited(0))
     XCTAssertEqual(lines.text, "ready\noriginal\n")
   }
@@ -431,7 +431,7 @@ final class ControllerRunTests: XCTestCase {
 
     try input.fileHandleForWriting.write(contentsOf: Data("go\n".utf8))
 
-    expect(await waitUntil { !process.isRunning }, "the run never ended")
+    expect(await waitUntil { !process.isRunning && lines.isAtEnd }, "the run never ended")
     XCTAssertEqual(lines.text, "ready\nfalse\n")
     XCTAssertFalse(windows.calls.contains(.listWindows))
     XCTAssertTrue(runFolders.isEmpty)
@@ -938,6 +938,7 @@ final class ControllerRunTests: XCTestCase {
 final class LineCollector: @unchecked Sendable {
   private let lock = NSLock()
   private var collected = ""
+  private var ended = false
 
   /// What owns the handle, such as its pipe. A pipe closes its read end when it is released, and
   /// a helper that still writes would then die of SIGPIPE.
@@ -951,6 +952,7 @@ final class LineCollector: @unchecked Sendable {
 
       guard !data.isEmpty else {
         handle.readabilityHandler = nil
+        self?.lock.withLock { self?.ended = true }
 
         return
       }
@@ -969,6 +971,10 @@ final class LineCollector: @unchecked Sendable {
 
     return collected
   }
+
+  /// Whether the text is whole. The reader runs on a queue of its own, so a process that has exited
+  /// may have output that is not in `text` yet.
+  var isAtEnd: Bool { lock.withLock { ended } }
 }
 
 /// Copies of the SwiftPM helper signed as the bundle's command is, with the hardened runtime and the
