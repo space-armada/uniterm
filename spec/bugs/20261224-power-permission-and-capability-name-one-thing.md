@@ -1,8 +1,8 @@
 # "Power", "permission", and "capability" name one thing in the messages a script author sees
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large; it changes script-facing text across several modules. Open: whether the names an author types follow
-the words. The word for a power and the word for a build feature have a recorded choice whose maker is not confirmed.
+**Estimate:** medium; no open design decisions. It changes wording alone, across several modules, the C shim, the docs,
+and their tests. No typed name, key, wire, or saved format changes. See "Triage 2026-12-31".
 **Observed:** 2026-12-24
 **Purpose:** the refusals and help text tell a script author what a program must declare and what the user must allow,
 in one word per thing (`spec/adr/ADR-17-interface-consistency.md`, P3, lines 38-40; `docs/interface-guidelines.md`,
@@ -221,3 +221,38 @@ program declares, and "permission" for the user's approval of it. `declare-permi
 their names, as the user chose on 2026-11-13. The REPL's menu item is retitled.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+Still reproduces. `ControllersWindowTests`, `ScriptInputKindTests`, `ScriptInputFileTests`, `ControllerRunTests`,
+`ScriptLintCommandTests`, and `ControllerDescriptorTests` passed in the VM, 125 tests. Some of them assert the wrong
+words, such as "needs the input-file permission", "no --allow capabilities", and "--allow net is not a capability".
+
+The estimate drops from large to medium. The larger size rested on renaming typed names, which "Decided 2026-12-31"
+rules out. The sweep still crosses modules.
+
+What the recorded decisions settle for the fix:
+
+- Every typed or program-read name stays. That covers `{:kind :capability}`, `restart-with-capabilities`, the
+  `permission-missing` and `unsupported-capability` error kinds, and the REPL's `capabilities` inspection key. Prose
+  about a `:capability` entry calls it a power and still quotes the kind as typed.
+- The third call under "Fix" applied only if "capability" won the first. It did not, so a browser feature keeps the word.
+- The menu item becomes "Restart REPL with Powers…", and the sheet and the "Helper capabilities" label follow.
+- `docs/scripting.md` follows the messages.
+
+Files the fix touches, under `Packages/UnitermKit/Sources/` unless a path says otherwise:
+
+- `AppletKit/ControlDispatcher.swift`
+- `BrowserApplet/BrowserApplet+Remote.swift`, `BrowserApplet/BrowserEventHub.swift`
+- `CJanet/uniterm_janet.c`
+- `ControllerPackage/ControllerPermissionReader.swift`, `ControllerPackage/PackageManifest.swift`, and the refusals in
+  `ControllerPackage/DeclaredFile.swift`
+- `ControllerTrust/ControllerPolicy.swift`, `ControllerTrust/ControllerPolicyFile.swift`
+- `ReplApplet/ReplApplet.swift`, `ReplApplet/ReplCommands.swift`
+- `ScriptHost/ScriptMenuBarCalls.swift`, `ScriptHost/ScriptDirect.swift`, `ScriptHost/ScriptFiles.swift`
+- `ScriptRuntime/ScriptCapabilities.swift`, `ScriptRuntime/ScriptReplMain.swift`, `ScriptRuntime/ScriptHelperMain.swift`,
+  `ScriptRuntime/ScriptLintCommand.swift`
+- `WindowKit/WindowScripting.swift`, `WindowKit/ControllerReviewText.swift`, `WindowKit/LayoutRequest.swift`,
+  `WindowKit/PendingRequestsWindowController.swift`
+- `docs/scripting.md`, `docs/repl.md`
+- The tests listed under "Critique 2026-12-30", with `UITests/ReplCapabilityUITests.swift`
