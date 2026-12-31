@@ -190,8 +190,17 @@ extension BrowserTab {
   /// empty pane.
   func viewLeftItsWindow() {
     Task { @MainActor [weak self] in
-      guard let self, !isClosed, let view = current, view.window == nil, view.superview == nil
-      else { return }
+      guard let self, !isClosed, let view = current else { return }
+
+      let isNowhere = view.window == nil && view.superview == nil
+
+      if fullscreenStateOf(view) != .notInFullscreen {
+        let place = FullscreenTrace.place(of: view)
+        FullscreenTrace.log(
+          "A turn after it left, the page has \(place). The pane asks for it: \(isNowhere)")
+      }
+
+      guard isNowhere else { return }
 
       delegate?.tabDidLeaveFullscreen(self)
     }

@@ -423,6 +423,9 @@ final class MapPinEditingTests: XCTestCase {
   /// starts no second read. It reads once more after the first returns, and the pane then shows
   /// the file. A held read stands in for the hung mount, so this cannot prove the default reader
   /// leaves the main thread.
+  ///
+  /// The first read starts a reload, and a read that a reload overtakes looks again. The second read
+  /// is held until the reload is over, so it is always overtaken and the third is always the last.
   func testAChangeCheckReadsThroughTheReaderOneReadAtATime() async throws {
     let scratch = try GeoScratch(self)
     let file = try mixedFile(scratch)
@@ -430,12 +433,20 @@ final class MapPinEditingTests: XCTestCase {
       startDirectory: nil, directories: DirectoryResolver.testing(), sources: .testing())
     await load(applet, file)
 
+    // The test reports each change itself. The real watcher would see the write below too, and a
+    // report of its own during the last read rightly asks for another.
+    applet.selected.watcher?.stop()
+
     let gate = ReadGate()
+    let reloaded = ReadGate()
     let reads = ReadCount()
     applet.readOnDisk = { _, read in
-      await reads.add()
+      let number = await reads.begin()
       await gate.wait()
-      return await read()
+      if number == 2 { await reloaded.wait() }
+      let found = await read()
+      await reads.end()
+      return found
     }
 
     try Data(GeoFixtures.collection([GeoFixtures.point("C", 3, 3)]).utf8).write(to: file)
@@ -453,24 +464,34 @@ final class MapPinEditingTests: XCTestCase {
 
     await gate.open()
 
-    var turns = 0
+    let isReloaded = await eventually { applet.filePinsShown.map(\.label) == ["C"] }
+    XCTAssertTrue(isReloaded, "the map never showed the changed file")
 
-    while applet.filePinsShown.map(\.label) != ["C"], turns < 1000 {
-      await Task.yield()
-      await applet.opening?.value
-      turns += 1
-    }
-
-    XCTAssertEqual(applet.filePinsShown.map(\.label), ["C"])
+    await reloaded.open()
+    await applet.checkingDisk?.value
 
     let total = await reads.count
-    XCTAssertEqual(total, 2)
+    let most = await reads.mostAtOnce
+    XCTAssertEqual(total, 3)
+    XCTAssertEqual(most, 1, "two reads ran at once")
+    XCTAssertEqual(applet.filePinsShown.map(\.label), ["C"])
   }
 
   private actor ReadCount {
     private(set) var count = 0
+    private(set) var mostAtOnce = 0
+    private var running = 0
 
-    func add() { count += 1 }
+    /// Returns the read's number, counting from 1.
+    func begin() -> Int {
+      count += 1
+      running += 1
+      mostAtOnce = max(mostAtOnce, running)
+
+      return count
+    }
+
+    func end() { running -= 1 }
   }
 
   /// Catches a watcher that never fires, or one that stops after an editor replaces the file by

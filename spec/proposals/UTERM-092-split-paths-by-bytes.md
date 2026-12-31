@@ -1,6 +1,6 @@
 # UTERM-092: Split Paths by Bytes
 
-**Status:** accepted
+**Status:** implemented
 **Created:** 2026-12-30
 **Updated:** 2026-12-30
 
@@ -173,7 +173,7 @@ None.
   together, with a test that writes such an approval, reads it back, and uses it.
 - **A site is missed** — likelihood: medium, impact: medium. The list in the bug file had gaps, and so did this
   proposal's first list. Mitigation: M3's check script finds every remaining site by its form, and each exemption says why
-  the string is not a path.
+  its expression reads no path by characters. Amended 2026-12-30; see Decision Log.
 - **A string that is not a path changes meaning** — likelihood: low, impact: medium. Cookie paths, addresses, workbook
   part names, and block-list rules also hold slashes. Mitigation: each site is judged by what its string is, and only
   paths move to the helper.
@@ -191,7 +191,7 @@ None.
 
 ### M1: The helper, and the checks that guard files
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 Closes the protected-places hole and the lookup across a mount.
 
@@ -219,30 +219,88 @@ Closes the protected-places hole and the lookup across a mount.
 - Each test of a marked name fails before the change. The tests of both spellings and of a link recorded as `/` pass
   before and after it
 
+**As built:**
+
+- Each test of a marked name failed on the unfixed code, in the VM. The tests of both spellings and of a link recorded as
+  `/` passed there and after the change. The tests of `PathNames` itself could not run there, since the target was new.
+- Where a comparison of names replaced a test of a text prefix, an empty list of names would hold everything. Three
+  places keep what they did before. The policy file's reader refuses a link recorded as `/`. A folder is below an
+  approved one only when it has more names. A home folder that resolves to `/` adds no protected place.
+- The input file of a script is read through the helper everywhere but its test for `/dev`, which M3 keeps.
+
 ### M2: Packages
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - `isSkipName`, the packaged paths, and the rest of `ControllerDescriptor` read paths through the helper
 - `PackageFiles` and `SnapshotWriter` open a packaged path one name at a time, split by the helper
-- `MachOLoadCheck` refuses a system load path with a `..` before a marked name, and one that climbs out of the package
-  that way
+- `MachOLoadCheck` reads every load path through the helper. It refuses a system load path with a `..` before a marked
+  name, and one that climbs out of the package that way. A marked name inside the package or a system folder is read
+  as any other name. Amended 2026-12-30; see Decision Log.
+
+**As built:**
+
+- A packaged path is ASCII, and only the tests reach `PackageFiles` or `SnapshotWriter` with a marked one. Their tests
+  show the rule. No hole that a package could use was closed there.
+- A load path comes from the package's own binary, so `MachOLoadCheck` is where a package meets the change. Before it,
+  the check accepted `@loader_path/../../<mark>x` and `@executable_path/../../<mark>x`, which leave the package. It
+  also accepted `/usr/lib/../<mark>x` and `/System/Library/../<mark>x`, which leave the system folders. The tests build
+  the load commands. No library was loaded through any of these paths.
+- Some load paths go from refused to accepted, each one inside the package or a system folder by the kernel's reading.
+  They are a search path `@loader_path/<mark>x` or `@executable_path/<mark>x`, a library `@rpath/<mark>x`, and a path
+  under `/usr/lib/<mark>x` or `/System/Library/<mark>x`. A marked library still cannot be a packaged file.
+- `PackageFiles` and `SnapshotWriter` refuse a path that holds no name. Each ended the process on one before. No caller
+  passes such a path, and the tests of it were added after the run on the unfixed code, so they pin the fix.
+- A skip name with a slash beside a mark is now refused. It matched no folder before, since the walk compares one name
+  at a time.
 
 ### M3: The remaining sites
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - The viewers' descriptions, `TerminalLinks`, `LayoutRequest`, `ScriptFiles`, `ScriptProtocol`, the script
   command files, the rest of the script input file, and `WatchedChain` read a path through the helper
 - So do `ExecDeclaration`, the path form in `AppletCommandSchema`, `DescriptorPath`, `HelperFolderAccess`,
-  `SourceLoader`, `OpenedSource`, `ScriptCommandInstaller`, `ScreenshotNaming`, and the three test hooks in `App`
+  `SourceLoader`, `OpenedSource`, `ScriptCommandInstaller`, `ScreenshotNaming`, and the test hooks in `App`. Amended
+  2026-12-30; see Decision Log.
 - `MountPaths`, `LookupDriveKey`, `FolderPath`, `TargetLocks`, `DirectoryResolver`, and `AppletDirectory` call the helper,
   and their tests pass unchanged
 - A viewer on a marked file in a linked folder refreshes when the file changes
 - A marked name directly in `/` is taken as absolute wherever a path is read
 - `make check` runs the new script. Its self-test rejects each form that "Whether a check keeps new sites out" names, and
   rejects an exemption that matches nothing
-- The script passes on the finished tree, and each exemption says why its string is not a path
+- The script passes on the finished tree, and each exemption says why its expression reads no path by characters.
+  Amended 2026-12-30; see Decision Log.
+
+**As built:**
+
+- Each test of a marked name failed on the unfixed code, in the VM, for the bug's reason. The tests of the sites that
+  already split by bytes pass unchanged.
+- No test fails before the change for the helper beside the command that asks whether it runs from a bundle, since no
+  path moves between accepted and refused there. The test hooks in `App` have no unit tests. The UI tests run them with
+  unmarked paths only.
+- A member name with a hidden slash was already refused by the helper's own check of the folder, which called the
+  folder replaced. It is now called missing. A viewer's remembered image name with a hidden slash was followed into a
+  folder below, and no longer is.
+- An image viewer's saved pane whose current image name hides a slash is now refused, so the pane shows the
+  placeholder and keeps its bytes. No build writes such a name, so no version moved.
+- A path under `/dev` is now judged by its first name, so `//dev/null` is under `/dev` too. The test of the text missed
+  it for a reason that was not a mark.
+- A trailing slash after a name that ends in U+0600 stayed on a path brought under `/private`. It is trimmed by its
+  byte.
+- The check catches each form that "Whether a check keeps new sites out" names. A method form is caught with any literal
+  that holds a slash. A prefix put in a variable first is caught as a join that ends in a slash, or as a literal with a
+  slash at its edge bound to any name. A closure is caught comparing its argument, numbered or named, with `"/"`. It
+  scans the Swift of the app, the helpers, and the package's sources, and not the tests or C.
+- What a scan of text still cannot see is in its header. A prefix that a function returns or another file declares is
+  one, and so is a variable bound to a literal whose only slash is in its middle, which no scan can tell from an
+  address or a type name.
+- It holds 58 exemptions. Twenty are real paths that are used whole, such as a shell's path or a folder that the helper
+  splits. The rest are strings that are not paths.
+- `NSString` and `URL` path calls are outside this proposal and the check does not see them. A probe on macOS 27.0 found
+  that they keep a mark with its name after a slash.
+- A driver's path of `/<mark>x` resolved under the driver's start folder before, and now resolves to `/<mark>x`, which is
+  read as correcting a misreading under ADR-13; see the Decision Log entry of 2026-12-30 on that reading.
 
 ## Decision Log
 
@@ -276,6 +334,25 @@ Closes the protected-places hole and the lookup across a mount.
 - 2026-12-30 (design-critic): not checked by the critique: the VM runs in the bug file, the count of about 25 files,
   and whether a read or launch can follow from `/approved/../<mark>x`. It read the code and ran two probes of string
   behavior, and ran no package test.
+- 2026-12-30: ADR candidate (cuts across the system): a check on a path judges the same names the kernel will act on.
+  Undecided. Found in UTERM-092 M1.
+- 2026-12-30 (run best guess): M2 is built. Its third check said "`MachOLoadCheck` refuses a system load path with a
+  `..` before a marked name, and one that climbs out of the package that way". `MachOLoadCheck` reads every load path
+  by its bytes, so the check now says so, and says that a marked name inside the package or a system folder is accepted
+  where it was refused. Converting only the refusals would have left the check cutting a prefix by characters, which
+  drops a mark with its slash.
+- 2026-12-30 (run best guess): M3 is built. Its second check said "and the three test hooks in `App`". A fourth test
+  hook tests a process's path at its end, and the check script flags it, so the check now says "the test hooks in
+  `App`".
+- 2026-12-30 (run best guess): M3's last check said "each exemption says why its string is not a path". The check now
+  flags a path written into a variable or a list, as a prefix put in a variable first would be. A path used whole takes
+  an exemption, so the check now says "why its expression reads no path by characters". The mitigation of "A site is
+  missed" said "why the string is not a path", and changed with it.
+- 2026-12-30 (run best guess): a driver's path of `/<mark>x` was read as relative and resolved under the driver's start
+  folder. It now resolves to `/<mark>x`. This corrects a misreading and does not reinterpret an older program's message
+  under ADR-13 C1: `docs/scripting.md` gives the start-folder rule only to a relative directory, and a string whose first
+  byte is a slash was never relative. ADR-13 has no carve-out for a bug fix, so this rests on reading "old meaning" as
+  the wire's documented meaning. Both wires are at version 0.
 
 ## References
 

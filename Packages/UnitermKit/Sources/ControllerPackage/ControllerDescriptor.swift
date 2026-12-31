@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PathNames
 import ScriptWire
 import SourceAccess
 
@@ -784,26 +785,15 @@ public struct HostLaunchScope: Hashable, Sendable {
 
   /// True when `path` is `directory` or a folder inside it.
   public func allows(directory path: String) -> Bool {
-    guard Self.isPlainAbsolute(path) else { return false }
+    guard let names = PathComparison.plainComponents(of: path),
+      let holder = PathComparison.plainComponents(of: directory)
+    else { return false }
 
-    if path == directory { return true }
-
-    let prefix = directory == "/" ? "/" : directory + "/"
-
-    return path.hasPrefix(prefix)
+    return PathComparison.exact.isInside(names, holder)
   }
 
   static func isPlainAbsolute(_ path: String) -> Bool {
-    guard path.hasPrefix("/"), path.utf8.count <= ControllerDescriptor.maxPathBytes else {
-      return false
-    }
-
-    if path == "/" { return true }
-
-    let components = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-
-    return components.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
-      && !path.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    PathComparison.plainComponents(of: path) != nil
   }
 
   static func isEnvironmentKey(_ key: String) -> Bool {
@@ -1123,7 +1113,7 @@ public struct ControllerDescriptor: Equatable, Sendable {
 
   static func isSkipName(_ name: String) -> Bool {
     !name.isEmpty && name.utf8.count <= maxComponentBytes && name != "." && name != ".."
-      && !name.contains("/")
+      && !PathNames.holdsSlash(name)
       && !name.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
   }
 
@@ -1187,7 +1177,7 @@ public struct ControllerDescriptor: Equatable, Sendable {
   /// is a hidden file or reads as an option. Nothing can climb out, name the descriptor, or spell
   /// one file two ways under Unicode normalization.
   static func checkPath(_ path: String) throws {
-    let components = path.split(separator: "/", omittingEmptySubsequences: false)
+    let components = PathNames.keepingEmpty(path)
     let plain = components.allSatisfy { component in
       guard let first = component.utf8.first, component.utf8.count <= maxComponentBytes else {
         return false
@@ -1238,8 +1228,8 @@ public struct ControllerDescriptor: Equatable, Sendable {
     for member in members {
       try checkPath(member.key)
 
-      if let folder = member.key.split(separator: "/").dropLast().first(where: {
-        skip.contains(PathComparison.alwaysFolding.key(String($0)))
+      if let folder = PathNames.droppingEmpty(member.key).dropLast().first(where: {
+        skip.contains(PathComparison.alwaysFolding.key($0))
       }) {
         throw ControllerPackageError.malformed(
           "\(member.key) is listed and lies in \(folder), which the descriptor skips")
@@ -1259,8 +1249,8 @@ public struct ControllerDescriptor: Equatable, Sendable {
     for path in files.keys {
       var prefix = ""
 
-      for component in path.split(separator: "/").dropLast() {
-        prefix += prefix.isEmpty ? String(component) : "/" + component
+      for component in PathNames.droppingEmpty(path).dropLast() {
+        prefix += prefix.isEmpty ? component : "/" + component
 
         if let file = folded[prefix.lowercased()] {
           throw ControllerPackageError.malformed(

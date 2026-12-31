@@ -249,6 +249,20 @@ fixed ones.
 - N: none. The one sighting is local.
 - Status: fixed. With no CI failure it stays under Potential.
 
+### `BrowserFullscreenUITests.testAPageDialogInFullscreenLeavesThePageInItsPaneUnderTheCard`, a page that never came back
+
+- Seen: 2026-12-31, once, in CI `app (0)` attempt 1 of #345, run 53000037016, on a GitHub runner. The job ran shard 0 of
+  3, and the test did not run first. #345 changes no browser code.
+- Evidence: "the page is not in its pane under the card", 10 s after WebKit's window went away. The card showed, and the
+  page's view was still in WebKit's hidden window.
+- Checked: 5 runs of the test alone passed in a test VM, and 3 with the page's dialog 5 s after its entry in the other.
+- Suspected cause: a fault in uniterm, not in the test. See `spec/bugs/20261231-a-page-dialog-in-fullscreen-can-leave-an-empty-pane-under-its-card.md`.
+- Tracing 2026-12-31: "Log where a fullscreen page's view goes". At the next sighting, read the kept log's `fullscreen`
+  lines after WebKit's `requestExitFullScreen`. "The pane asks for it: false" with a `WebCoreFullScreenWindow` confirms
+  that the one look came too late. No such line means that the view never left WebKit's window.
+- N is not counted yet.
+- Status: tracing landed, cause not confirmed.
+
 ### `BrowserFullscreenUITests.testAPageThatClosesInFullscreenWhileTheAppIsHiddenCrashesNothing`, the app's state read after it is shown again
 
 - Seen: 2026-12-25, once, in CI `app (0)` attempt 2 of #310, run 51704081272. #310 does not touch the browser. The
@@ -3848,6 +3862,39 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   under 885 with this test's layout.
 - Checked: nothing beyond the log. The test was not run alone.
 - Status: unresolved. No tracing was added.
+
+### `CommandPaletteUITests.testAClickRunsOnlyTheSelectedRow`, a pointer that selected nothing
+
+- Seen: 2026-12-31, once, in CI `app (0)` attempt 2 of #345, run 52958342208, on a GitHub runner. The job ran shard 0 of
+  3, and the test did not run first. #345 changes no palette code.
+- Evidence: "the pointer did not select the row under it", 5 s after the hover. The hover went to (471.5, 136) in the
+  window, as in the passing CI runs that were compared. The kept log has uniterm take the last of the pointer's moves
+  in its main window at 13:10:35.071, at that point, with the palette's field holding the keyboard. No event went
+  unconfirmed.
+- Checked: 40 runs of the test alone in the two test VMs, 20 in each, all passed.
+- Cause: unknown. Either the move never reached the list, or the list met no row that can run, or a later change to the
+  list took the selection away. The log could not tell them apart.
+- Tracing 2026-12-31: "Log what the palette's pointer meets". The kept log's `palette` lines now give the row under the
+  pointer, the selected row, and each change to the list. At the next sighting, read them after the hover's last
+  `mouseMoved`. No line about the pointer means the list never got the move. "no row" or "which cannot run" means the
+  list was not what the test read. A later "a new list" or "changed in place" with another selected row means the
+  selection was taken away.
+- N is not counted yet.
+- Status: tracing landed, cause unknown.
+
+### `MapPinEditingTests.testAChangeCheckReadsThroughTheReaderOneReadAtATime`, a count that left out an overtaken read
+
+- Seen: 2026-12-31, once, in CI `package (1)` attempt 5 of #345, run 52977108576, on a GetMac runner. #345 does not touch
+  how a map checks its file.
+- Evidence: `MapPinEditingTests.swift:467` failed with `("3") is not equal to ("2")`, the number of reads.
+- Cause: the check's first read starts a reload. When that reload ends during the second read, the check looks again, as
+  `checkDisk` says an overtaken read does. The test took the second read to be the last.
+- Reproduced: with the second read held for 700 ms, the old test failed with 3 at its first run. It failed the same way
+  with the file's watcher stopped, so the watcher was not the cause.
+- Fix: "Hold a map's second read until its reload is over". The test holds that read itself, so there are always three,
+  and it checks that no two run at once. It also waits by time and not by a count of turns.
+- N is not counted yet.
+- Status: fixed, awaiting clean CI runs.
 
 ### `FileExplorerUITests.testADragWhoseHelperDoesNotAnswerIsRefusedAndTheNextOneStarts`, a helper stopped while a pane still waited on it
 

@@ -560,6 +560,21 @@ final class ControllerDescriptorTests: XCTestCase {
     }
   }
 
+  /// Catches a skip name that holds a slash passing as one folder name, because a mark beside the
+  /// slash makes one character with it. A marked name with no slash is a plain folder name.
+  func testASkipNameWithASlashHiddenByAMarkIsRefused() {
+    for name in ["a/\u{301}b", "a/\u{200D}b", "a\u{600}/b"] {
+      XCTAssertThrowsError(
+        try ControllerDescriptor.parse(
+          driverDescriptor(extra: #", "role": "driver", "skip": ["\#(name)"]"#)),
+        name.debugDescription)
+    }
+
+    XCTAssertNoThrow(
+      try ControllerDescriptor.parse(
+        driverDescriptor(extra: #", "role": "driver", "skip": ["\#u{301}b"]"#)))
+  }
+
   /// Catches a path check that refuses a leading underscore, which package managers write, and one
   /// that lets a leading dot or hyphen through.
   func testAPathMayStartWithAnUnderscoreButNotADotOrHyphen() throws {
@@ -712,5 +727,29 @@ final class ControllerDescriptorTests: XCTestCase {
         listed
       ) { XCTAssertTrue("\($0)".contains("which the descriptor skips"), "\($0)") }
     }
+  }
+
+  /// Catches a `..` hidden before a marked name counting as inside the approved folder, and a
+  /// marked folder inside it not counting.
+  func testAMarkedNameDoesNotChangeWhatAHostLaunchFolderCovers() throws {
+    let scope = try HostLaunchScope(
+      executable: "/usr/bin/true", directory: "/approved", environmentKeys: [])
+
+    XCTAssertFalse(scope.allows(directory: "/approved/../\u{301}x"))
+    XCTAssertTrue(scope.allows(directory: "/approved/\u{301}x"))
+    XCTAssertThrowsError(
+      try HostLaunchScope(
+        executable: "/usr/bin/true", directory: "/approved/../\u{301}x", environmentKeys: []))
+  }
+
+  /// Catches names coming to be compared as bytes, which would end an approval that was written
+  /// with the other spelling of a name.
+  func testAHostLaunchFolderCoversBothSpellingsOfAName() throws {
+    let scope = try HostLaunchScope(
+      executable: "/usr/bin/true", directory: "/approved/caf\u{E9}", environmentKeys: [])
+
+    XCTAssertTrue(scope.allows(directory: "/approved/cafe\u{301}"))
+    XCTAssertTrue(scope.allows(directory: "/approved/cafe\u{301}/x"))
+    XCTAssertFalse(scope.allows(directory: "/approved/cafe"))
   }
 }

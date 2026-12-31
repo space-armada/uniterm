@@ -196,6 +196,10 @@ final class BrowserWebView: WKWebView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
 
+    if !isReleased, fullscreenState != .notInFullscreen {
+      FullscreenTrace.log("The page moved to \(FullscreenTrace.place(of: self))")
+    }
+
     if window == nil { onLeftWindow?() }
   }
 
