@@ -2,7 +2,8 @@
 
 **Status:** open
 **Estimate:** small to medium; open design decision: what the user sees while the drive has not answered, or when the
-file could not be checked
+file could not be checked. A second reading on 2026-12-30 added two: whether a late answer may still bring Finder
+forward, and where the notice shows, which may raise the size. See "Critique 2026-12-30"
 **Purpose:** Reveal Latest Download shows the newest finished download in Finder, and says when that file was moved or
 deleted, per `spec/proposals/UTERM-005-browser-applet.md` "Downloads" (line 270) and its M6 text (lines 1029-1031).
 **Reach:** a user whose `~/Downloads` is a link to a network share or another drive, or who links it elsewhere after a
@@ -84,3 +85,37 @@ answers only whether a path is a folder, so it cannot tell a present file from a
 
 A fix touches `BrowserApplet.swift`, `BrowserServices.swift`, `Package.swift`, the wiring in `App/AppDelegate.swift`,
 and `BrowserDownloadTests.swift`.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the code. Nothing was run.
+
+A stronger contract than the triage cites: `spec/proposals/UTERM-005-browser-applet.md`, lines 258-259, says of
+downloads, "Every file operation runs off the main thread, since the folder can be on a network or iCloud volume."
+`BrowserDownloads.swift`, line 27, repeats it. So the check breaks the feature's own rule as well as ADR-08 P1. No doc,
+ADR, or test allows the wait. The test at lines 394-431 of `BrowserDownloadTests.swift` covers a local disk only.
+
+The reach does not depend on SMB. `DownloadFiles.finish` answers the system's Downloads folder and the name, with links
+not resolved, so a linked `~/Downloads` leads the check to its drive, and an external APFS drive takes the ordinary
+rename. One limit the `Reach:` line leaves out: `latest` lives in memory for a pane, so the download has to have
+finished in that same pane since it opened.
+
+Two design calls the triage above leaves out:
+
+- Whether a late answer may still bring Finder forward once the user has moved on. A notice with Cancel does not settle
+  it. `docs/interface-guidelines.md`, line 86, has a late file take focus only when the user has not moved on, which
+  points to not raising Finder then.
+- Where the notice shows. The banner with Cancel is WindowKit's `OpenWaitBanner`, which only `RoutedOpener` feeds, and
+  `BrowserApplet` does not depend on WindowKit. AppletKit's `NoticeBar` takes one button and is documented for
+  something that went wrong. Reusing the banner likely needs a new route through the host, which could take the fix
+  past a medium one.
+
+`docs/interface-guidelines.md` covers the neighboring cases and names no reveal: lines 78-82 give the banner after half
+a second with Cancel, Try Again, and Dismiss, and line 68 gives `NoticeBar` for a failure with a button. They support
+the recommendation above.
+
+Two parts have one answer: the helper's `info` request, passed in through `BrowserServices`, since `AppDelegate`
+already holds the pool; and withdrawing the lookup when the pane closes.
+
+Not checked, and to settle before the fix is called complete: whether `activateFileViewerSelecting`, at line 22 of
+`BrowserServices.swift`, itself waits on a dead drive. When it does, moving the check leaves a smaller freeze.
