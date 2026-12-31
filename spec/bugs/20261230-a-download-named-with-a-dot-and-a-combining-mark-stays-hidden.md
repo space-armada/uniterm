@@ -43,9 +43,9 @@ Actual, by the probe of the loop: the name keeps its leading dot.
 
 ## Fix
 
-Trim by what the file system sees: drop a leading dot or space byte, and after that a mark that would join the next
-kept character wrongly, or test the first scalar and not the first character. A case in the table of
-`DownloadNameTests` holds it. No design call is known for the trim itself.
+Trim by what the file system sees: test the first scalar of the name, and not its first character, so a dot is
+dropped whatever follows it. A case in the table of `DownloadNameTests` holds it. No design call is known for the trim
+itself. What becomes of a mark left at the start of the name, with nothing to sit on, is for the fix to settle.
 
 Two neighbors, traced and not run:
 
