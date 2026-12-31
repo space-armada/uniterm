@@ -146,3 +146,28 @@ When the user treats the folder case as a bug, these decisions are open:
   listing's expected folder exists in `LookupPool.start(folder:)`, but `FolderLister.swift` line 366 passes none.
 
 No swap was run for this reading, and no test asserts the folder behavior.
+
+## Triage 2026-12-31
+
+The folder case may be by design. The contract is the "Residual" under M6 "As built" in
+`spec/proposals/UTERM-015-cross-applet-file-opening.md:903`: "The router and the viewer open the verified path by name
+again after the check. A same-user process that renames or replaces the path in between changes what opens. ADR-14
+accepts this as no isolation from the user's own processes." Line 870 of that file says a folder takes the same check,
+and `spec/adr/ADR-14-controller-authority.md:32` holds the statement it relies on. Only the user can close the bug on it.
+
+Against it, the comment at `AppletKit/Applet.swift:212` says the host "opens what that check opened", and the settled
+text of UTERM-015, at line 834, opens a clicked target "only if it is exactly that file". Closing as by design leaves
+that comment to reword.
+
+Repro for the folder case:
+
+1. A program prints the path of a folder, and the user Command-clicks it.
+2. Between the check and the pane's creation, the program replaces the folder with a link to another folder.
+3. The applet is handed the clicked path, which now leads to the other folder.
+
+This swap was last run on 2026-12-28, with a stand-in folder applet. It was not run again. No commit since then changes
+`HelperFileLooker.swift`, `RoutedOpener.swift`, `RoutedOpener+Wait.swift`, or `LookupKit`. `RoutedOpener+Wait.swift:204`
+still hands a folder on without the checked folder, and `RoutedOpener.swift:699` passes the path to the applet.
+
+Run in the VM on 2026-12-31: the two `testAClickedPath` tests in `StuckOpenTests` and the eleven tests of
+`CheckedFileViewerTests` passed. They cover files. No test covers the folder case.
