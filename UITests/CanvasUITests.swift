@@ -92,7 +92,8 @@ final class CanvasUITests: UnitermUITestCase {
     let app = launchApp(settings: ["appearance": "light"])
     let window = mainWindow(in: app)
 
-    XCTAssertTrue(waitForForeground(app, activating: true))
+    // The split goes to the key window, and a new app is in front before it has one.
+    _ = waitForTerminal(in: app)
 
     app.typeKey("d", modifierFlags: [.command, .shift])
 

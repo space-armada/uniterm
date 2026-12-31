@@ -3716,6 +3716,15 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
 - Checked: nothing beyond the log. The test was not run alone.
 - Status: unresolved. No tracing was added.
 
+### `CanvasUITests.testTheLauncherOpensAnEmptyCanvas`, a split asked for before the window was key
+
+- Seen: 2026-12-31, once, locally in the test VM, in a run of five UI classes. It adds nothing to N.
+- Evidence: "the launcher shows no Canvas row". The kept log has the D of Cmd-Shift-D reach uniterm at 10:11:53.246,
+  with no key window in its record. The main window became key at 10:11:53.461.
+- Cause: the test waited only for the app to be frontmost, which comes before its window is key.
+- Fix: "Wait for the window before the canvas test splits it". It waits for the terminal's prompt, as other tests do.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `CommandPaletteUITests.testAClickRunsOnlyTheSelectedRow`, a pointer that selected nothing
 
 - Seen: 2026-12-31, once, in CI `app (0)` attempt 2 of #345, run 52958342208, on a GitHub runner. The job ran shard 0 of
