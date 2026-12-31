@@ -1,6 +1,7 @@
 # The filter's row count hides the typed text in a narrow pane
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-30
 **Estimate:** small; no open design decisions. See "Triage after the decision, 2026-12-31"
 **Purpose:** the filter field hides rows that do not match, per
@@ -173,3 +174,26 @@ This is arithmetic from the constraints, not measured. The table has next to no 
 Files: `DataViewerApplet/FilterFindChrome.swift`, `DataViewerApplet/DataViewerView.swift`,
 `Tests/DataViewerAppletTests/DataViewerViewTests.swift`, and `docs/interface-guidelines.md`. The regression test sets a
 filter in a narrow pane and reads the text room left in the field.
+
+## Fixed 2026-12-31
+
+In a narrow pane the filter's row count is now on a line under the field. The count moves when the field cannot hold the
+widest count, "N of N rows" or "N of the first N rows", and a short word of 40 points. The line takes room only while
+there is a count, so the table shifts down once when the first character is typed. A count longer than the row is cut at
+its end, with the whole text kept for VoiceOver and shown in a tooltip. A click on a count drawn inside the field still
+starts editing.
+
+Two effects a user can see:
+
+- The count can drop below the field although the current count would fit, since the rule uses the widest one.
+- Widening a pane can push the count down, when the filter stops having a line of its own and the field gets narrower.
+
+Known limit: in a pane 200 points wide and 100 high, with a filter on and find open, the count's line pushes the find
+strip past the bottom edge. This is arithmetic from the constraints, not measured.
+
+The tests read frames in a hosted window. How the line looks, and whether VoiceOver draws its cursor on a count outside
+the field, were not checked.
+
+Files changed, under `Packages/UnitermKit/`: `Sources/DataViewerApplet/FilterFindChrome.swift`,
+`Sources/DataViewerApplet/DataViewerView.swift`, and `Tests/DataViewerAppletTests/DataViewerViewTests.swift`. Also
+`docs/interface-guidelines.md`.

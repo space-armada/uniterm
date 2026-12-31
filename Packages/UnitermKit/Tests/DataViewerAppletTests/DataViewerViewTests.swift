@@ -631,6 +631,122 @@ final class DataViewerViewTests: XCTestCase {
     }
   }
 
+  /// The width of a short word, such as "Oslo", with the room a caret needs around it.
+  private static let shortWordRoom: CGFloat = 40
+
+  private func textRoom(_ field: NSSearchField) -> CGFloat {
+    (field.cell as? NSSearchFieldCell)?.searchTextRect(forBounds: field.bounds).width ?? 0
+  }
+
+  /// Catches a count that takes the room of the typed text in a narrow pane. There it goes under
+  /// the field, inside the pane, and in a wide pane it stays inside the field, where a click on it
+  /// still starts editing. The line goes with the filter, and the field keeps its editor throughout.
+  ///
+  /// It reads frames, so it cannot prove how the parts look or where VoiceOver draws its cursor.
+  func testANarrowPanesFilterCountGoesUnderTheField() async throws {
+    let scratch = try Scratch(self)
+    var text = "city\n"
+    for index in 0..<1_234 { text += "Oslo \(index)\n" }
+
+    let file = try scratch.write("sales.csv", text)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 200)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let field = content.filterField
+    window.makeFirstResponder(field)
+    window.layoutIfNeeded()
+
+    let editor = try XCTUnwrap(field.currentEditor())
+    let unfilteredHeight = try XCTUnwrap(field.superview).frame.height
+
+    applet.session.setFilter("oslo 1")
+    _ = await eventually { !field.count.isEmpty && applet.session.visibleCount < 1_234 }
+
+    for width in [200, 900, 400, 260, 200] as [CGFloat] {
+      window.setContentSize(NSSize(width: width, height: 400))
+      window.layoutIfNeeded()
+
+      let row = try XCTUnwrap(field.superview)
+      let label = field.countLabel
+      let labelFrame = label.convert(label.bounds, to: content)
+      let fieldFrame = field.convert(field.bounds, to: content)
+      let context = "at \(width): count \(labelFrame), field \(fieldFrame)"
+
+      XCTAssertTrue(field.currentEditor() === editor, "the field lost its editor, \(context)")
+      XCTAssertGreaterThanOrEqual(textRoom(field), Self.shortWordRoom, context)
+      XCTAssertGreaterThanOrEqual(
+        editor.superview?.frame.width ?? 0, Self.shortWordRoom, "editor, \(context)")
+      XCTAssertTrue(
+        row.convert(row.bounds, to: content).insetBy(dx: -0.5, dy: -0.5).contains(labelFrame),
+        context)
+
+      if width == 200 {
+        XCTAssertGreaterThanOrEqual(labelFrame.minY, fieldFrame.maxY, context)
+        XCTAssertEqual(label.toolTip, field.count, context)
+      }
+
+      if width == 900 {
+        XCTAssertTrue(fieldFrame.contains(labelFrame), context)
+        XCTAssertEqual(row.frame.height, field.frame.height, "a count took a line, \(context)")
+
+        let point = NSPoint(x: labelFrame.midX, y: labelFrame.midY)
+        let hit = content.hitTest(content.convert(point, to: content.superview))
+        XCTAssertTrue(
+          hit.map { $0.isDescendant(of: field) && $0 !== label } ?? false,
+          "a click on the count lands on \(String(describing: hit)), \(context)")
+      }
+
+      var spoken = field.countElement.accessibilityFrameInParentSpace()
+      if field.isFlipped { spoken.origin.y = field.bounds.height - spoken.maxY }
+      let drawn = field.convert(label.bounds, from: label)
+      XCTAssertEqual(spoken.midX, drawn.midX, accuracy: 0.5, context)
+      XCTAssertEqual(spoken.midY, drawn.midY, accuracy: 0.5, context)
+    }
+
+    applet.session.setFilter("")
+    _ = await eventually { field.count.isEmpty }
+    window.layoutIfNeeded()
+
+    XCTAssertEqual(field.superview?.frame.height, unfilteredHeight, "an empty count took a line")
+    XCTAssertTrue(field.currentEditor() === editor)
+  }
+
+  /// Catches a count longer than the pane that draws past its edge, or loses its text. It is cut at
+  /// its tail, and VoiceOver and the tooltip keep all of it. A nested table, which has no name and
+  /// no Open button, moves its count the same way.
+  func testAVeryLongFilterCountIsCutAndKeptWhole() throws {
+    let session = TableSession(budget: makeBudget(), sources: .testing())
+    let view = DataViewerView(session: session, isNested: true)
+    let window = hosted(view, width: 200)
+    view.show(.table, filter: "y", sort: nil)
+    let field = view.filterField
+
+    let long = "1,234,567 of the first 12,345,678 rows"
+    field.widestCount = long
+    field.count = long
+    window.layoutIfNeeded()
+    XCTAssertEqual(view.bounds.width, 200)
+
+    let row = try XCTUnwrap(field.superview)
+    let label = field.countLabel
+    let labelFrame = label.convert(label.bounds, to: row)
+    let context = "count \(labelFrame) in row \(row.bounds)"
+
+    XCTAssertGreaterThanOrEqual(labelFrame.minX, -0.5, context)
+    XCTAssertLessThanOrEqual(labelFrame.maxX, row.bounds.width + 0.5, context)
+    XCTAssertGreaterThanOrEqual(textRoom(field), Self.shortWordRoom, context)
+    XCTAssertGreaterThan(label.fittingSize.width, labelFrame.width, "nothing to cut, \(context)")
+    XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+    XCTAssertEqual(label.toolTip, long)
+    XCTAssertEqual(field.countElement.accessibilityValue() as? String, long)
+  }
+
   /// Catches a filter count that forgets the load stopped early. After a budget stop it reads "of
   /// the first N rows", as the status bar does.
   ///
@@ -670,10 +786,14 @@ final class DataViewerViewTests: XCTestCase {
     XCTAssertTrue(
       (reached.accessibilityParent() as AnyObject?) === field,
       "the count names another parent than the field that lists it")
+    // The label sits in the row that holds the field, so VoiceOver would reach it there.
+    let row = try XCTUnwrap(applet.content.filterField.superview)
+    let exposed = NSAccessibility.unignoredChildren(from: row.accessibilityChildren() ?? [])
     XCTAssertFalse(
-      applet.content.filterField.accessibilityChildren()?.contains {
-        ($0 as AnyObject) === applet.content.filterField.countLabel
-      } ?? false, "the count's label shows to VoiceOver a second time")
+      exposed.contains {
+        (($0 as? NSAccessibilityProtocol)?.accessibilityValue() as? String) == count
+      },
+      "the count's label shows to VoiceOver a second time")
   }
 
   /// Catches a find strip whose buttons do nothing. Next and previous step the match, and Done

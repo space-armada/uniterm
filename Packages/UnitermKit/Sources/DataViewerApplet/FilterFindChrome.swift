@@ -98,13 +98,29 @@ enum Contrast {
 
 // MARK: Filter field
 
-/// The filter's search field: a funnel where the magnifier would be, and the row count inside the
-/// field on the right, beside the clear button.
+/// The filter's row count. Inside the field it is drawn over it and takes no click, so a click there
+/// still starts editing. On its own line it takes the pointer, for its tooltip.
+final class FilterCountLabel: NSTextField {
+  var isBelowField = false
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    isBelowField ? super.hitTest(point) : nil
+  }
+}
+
+/// The filter's search field: a funnel where the magnifier would be, and the row count. The count is
+/// drawn inside the field on the right, beside the clear button, or on a line under a field too
+/// narrow for both it and the typed text. `FilterRow` holds the label and places it.
 @MainActor
 final class FilterField: NSSearchField {
-  let countLabel = NSTextField(labelWithString: "")
+  /// The least text room that still shows a short word and the caret.
+  private static let shortWordWidth: CGFloat = 40
 
-  /// The count as VoiceOver and the UI tests read it: static text inside the field.
+  private static let countGap: CGFloat = 6
+
+  let countLabel = FilterCountLabel(labelWithString: "")
+
+  /// The count as VoiceOver and the UI tests read it: static text that the field's cell lists.
   let countElement = NSAccessibilityElement()
 
   override class var cellClass: AnyClass? {
@@ -123,8 +139,11 @@ final class FilterField: NSSearchField {
     countLabel.font = .monospacedDigitSystemFont(
       ofSize: NSFont.smallSystemFontSize, weight: .regular)
     countLabel.alignment = .right
+    countLabel.lineBreakMode = .byTruncatingTail
+    countLabel.isHidden = true
+    countLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     countLabel.setAccessibilityElement(false)
-    addSubview(countLabel)
+    countLabel.cell?.setAccessibilityElement(false)
 
     countElement.setAccessibilityRole(.staticText)
     countElement.setAccessibilityIdentifier("data-viewer-filter-count")
@@ -146,26 +165,60 @@ final class FilterField: NSSearchField {
       countLabel.stringValue = newValue
       countLabel.isHidden = newValue.isEmpty
       countElement.setAccessibilityValue(newValue)
-      needsLayout = true
+      placementChanged()
     }
   }
 
+  /// The longest `count` can be while the user types, for the rows loaded now. The count's place
+  /// follows it, so the count does not jump in the middle of a word.
+  var widestCount = "" {
+    didSet {
+      if widestCount != oldValue { placementChanged() }
+    }
+  }
+
+  /// True while the count sits on a line under the field.
+  var isCountBelow: Bool {
+    get { countLabel.isBelowField }
+    set {
+      countLabel.isBelowField = newValue
+      placementChanged()
+    }
+  }
+
+  /// Whether the field, at its width now, holds the widest count and still shows a short word.
+  var fitsCountInside: Bool {
+    guard let cell = cell as? FilterFieldCell, let font = countLabel.font else { return true }
+
+    // A label's cell pads its text by two points on each side.
+    let widest = ceil((widestCount as NSString).size(withAttributes: [.font: font]).width) + 4
+    let room = cell.unreservedTextWidth(forBounds: bounds) - widest - Self.countGap
+
+    return room >= Self.shortWordWidth
+  }
+
+  private func placementChanged() {
+    countLabel.toolTip = isCountBelow && !count.isEmpty ? count : nil
+    needsLayout = true
+    superview?.needsLayout = true
+  }
+
   override func layout() {
+    if let cell = cell as? FilterFieldCell {
+      let inside = !countLabel.isHidden && !isCountBelow
+      cell.reservedTrailing = inside ? ceil(countLabel.fittingSize.width) + Self.countGap : 0
+    }
+
     super.layout()
+    placeCountElement()
+  }
 
-    guard let cell = cell as? FilterFieldCell else { return }
-
-    let width = countLabel.isHidden ? 0 : ceil(countLabel.fittingSize.width)
-    cell.reservedTrailing = width > 0 ? width + 6 : 0
-
-    let cancel = cell.cancelButtonRect(forBounds: bounds)
-    let height = countLabel.fittingSize.height
-
-    countLabel.frame = NSRect(
-      x: cancel.minX - width - 2, y: (bounds.height - height) / 2, width: width, height: height)
+  /// Puts the VoiceOver element where the label is drawn, which may be outside the field.
+  func placeCountElement() {
+    guard let holder = countLabel.superview else { return }
 
     // The parent's space has its origin at the bottom left.
-    var frame = countLabel.frame
+    var frame = convert(countLabel.frame, from: holder)
     if isFlipped { frame.origin.y = bounds.height - frame.maxY }
     countElement.setAccessibilityFrameInParentSpace(frame)
   }
@@ -188,6 +241,10 @@ final class FilterFieldCell: NSSearchFieldCell {
     guard let countElement, !count.isEmpty else { return own }
 
     return own + [countElement]
+  }
+
+  func unreservedTextWidth(forBounds rect: NSRect) -> CGFloat {
+    super.searchTextRect(forBounds: rect).width
   }
 
   override func searchTextRect(forBounds rect: NSRect) -> NSRect {
@@ -218,13 +275,14 @@ func makeCaption(_ text: String, label: String, identifier: String) -> NSTextFie
 
 /// The open file's name, the filter, and the Open button. They share one line while the filter field
 /// has room to type. In a narrower pane the filter moves to a line of its own, below the other two.
+/// The row count is inside the field, or on one more line under it when the field cannot hold it.
 ///
-/// Only the constraints change between the two shapes. The field never leaves its superview, which
-/// would take the keyboard from it while a pane is resized.
+/// Only the constraints change between the shapes. The field never leaves its superview, which would
+/// take the keyboard from it while a pane is resized.
 @MainActor
 final class FilterRow: NSView {
   /// The least the field may be on a shared line. It fits the funnel, the clear button, a count
-  /// such as "5 of 250 rows", and a short word.
+  /// such as "5 of 250 rows", and a short word. A field too narrow for its count puts it below.
   private static let sharedFieldWidth: CGFloat = 190
 
   /// A long name shortens to this before the filter moves to its own line.
@@ -237,7 +295,10 @@ final class FilterRow: NSView {
 
   private let name: NSTextField?
   private let caption: NSTextField
+  private let field: FilterField
   private let open: NSButton?
+  private var countInside: [NSLayoutConstraint] = []
+  private var countBelow: [NSLayoutConstraint] = []
   private var sharedLine: [NSLayoutConstraint] = []
   private var ownLine: [NSLayoutConstraint] = []
 
@@ -245,16 +306,18 @@ final class FilterRow: NSView {
   private(set) var isFilterOnOwnLine = false
 
   /// A nested table passes no name and no button, so its filter always has the whole line.
-  init(name: NSTextField?, caption: NSTextField, field: NSSearchField, open: NSButton?) {
+  init(name: NSTextField?, caption: NSTextField, field: FilterField, open: NSButton?) {
     self.name = name
     self.caption = caption
+    self.field = field
     self.open = open
 
     super.init(frame: .zero)
 
     translatesAutoresizingMaskIntoConstraints = false
 
-    for view in [name, caption, field, open].compactMap({ $0 as NSView? }) {
+    // The count comes after the field, so it is drawn over it.
+    for view in [name, caption, field, field.countLabel, open].compactMap({ $0 as NSView? }) {
       view.translatesAutoresizingMaskIntoConstraints = false
       addSubview(view)
     }
@@ -266,8 +329,9 @@ final class FilterRow: NSView {
     NSLayoutConstraint.activate([
       field.leadingAnchor.constraint(equalTo: caption.trailingAnchor, constant: Self.captionGap),
       caption.centerYAnchor.constraint(equalTo: field.centerYAnchor),
-      field.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
+
+    constrainCount()
 
     let captionToEdge = caption.leadingAnchor.constraint(equalTo: leadingAnchor)
 
@@ -314,6 +378,40 @@ final class FilterRow: NSView {
     fatalError("init(coder:) is not supported")
   }
 
+  private func constrainCount() {
+    let count = field.countLabel
+
+    // The clear button keeps its distance from the trailing edge at any width.
+    let nominal = NSRect(x: 0, y: 0, width: 200, height: field.intrinsicContentSize.height)
+    let cancel = (field.cell as? NSSearchFieldCell)?.cancelButtonRect(forBounds: nominal) ?? nominal
+    let inset =
+      nominal.width - cancel.minX + 2 + count.alignmentRectInsets.right
+      - field.alignmentRectInsets.right
+
+    // Anchors join alignment rects, and these line up the two frames.
+    let trailing = field.alignmentRectInsets.right - count.alignmentRectInsets.right
+    let leading = count.alignmentRectInsets.left
+
+    countInside = [
+      field.bottomAnchor.constraint(equalTo: bottomAnchor),
+      count.trailingAnchor.constraint(equalTo: field.trailingAnchor, constant: -inset),
+      count.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+    ]
+
+    // A count longer than the row is cut at its tail. The row is zero wide before its first layout.
+    let countFromEdge = count.leadingAnchor.constraint(
+      greaterThanOrEqualTo: leadingAnchor, constant: leading)
+    countFromEdge.priority = .init(999)
+
+    countBelow = [
+      count.topAnchor.constraint(equalTo: field.bottomAnchor, constant: Self.lineGap),
+      count.bottomAnchor.constraint(equalTo: bottomAnchor),
+      count.trailingAnchor.constraint(equalTo: field.trailingAnchor, constant: trailing),
+      countFromEdge,
+    ]
+    NSLayoutConstraint.activate(countInside)
+  }
+
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     fit()
@@ -326,6 +424,14 @@ final class FilterRow: NSView {
     if wantsOwnLine != isFilterOnOwnLine { needsUpdateConstraints = true }
   }
 
+  /// The count's place depends on the field's width, which is known only once the field is laid out.
+  override func layout() {
+    super.layout()
+
+    if wantsCountBelow != field.isCountBelow { needsUpdateConstraints = true }
+    field.placeCountElement()
+  }
+
   override func updateConstraints() {
     if wantsOwnLine != isFilterOnOwnLine {
       isFilterOnOwnLine.toggle()
@@ -333,7 +439,21 @@ final class FilterRow: NSView {
       NSLayoutConstraint.activate(isFilterOnOwnLine ? ownLine : sharedLine)
     }
 
+    let below = wantsCountBelow
+
+    if below != field.isCountBelow {
+      field.isCountBelow = below
+      NSLayoutConstraint.deactivate(below ? countInside : countBelow)
+      NSLayoutConstraint.activate(below ? countBelow : countInside)
+    }
+
     super.updateConstraints()
+  }
+
+  private var wantsCountBelow: Bool {
+    guard field.bounds.width > 0 else { return field.isCountBelow }
+
+    return !field.count.isEmpty && !field.fitsCountInside
   }
 
   private var wantsOwnLine: Bool {
