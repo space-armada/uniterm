@@ -89,3 +89,34 @@ decision below.
 
 The fix would touch `scripts/ui-test-vm-guest.sh`, a fixture in `scripts/test-ci.sh`, and for a warning
 `scripts/run-ui-tests-in-vm.sh`.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the scripts, the workflow, the docs, and the host's report folder.
+Nothing inside the VM was checked, the "Log limit exceeded" line included. It found no further design call, and sizes
+the fix as medium at most.
+
+The host's own marker cannot correct the selection. Line 97 of `scripts/ui-test-vm-guest.sh` copies with plain `cp`, so
+each copy gets a new time and passes `reports_since`, at line 70 of `scripts/report-crash-reports.py`.
+
+On the first decision, the critic recommends the birth time. In the host's report folder, 255 of 1,204 reports had a
+moved modification time, and all 255 kept a birth time that matches their file name. `captureTime` needs a parser and
+an answer for a report that cannot be read. When it is chosen, the fixture covers such a report.
+
+On the second, moving the old reports aside still ranks first, and still rests on how macOS counts. The host's folder
+points to a count for each process in the active folder: ten process names sit at 25 to 29 active reports, `Retired`
+holds 232 for `xctest` alone, and the 12 latest moved reports had no new report for their process within 5 seconds.
+That is a correlation and no proof. It is checked in the VM first. The place the reports move to has to be outside
+`DiagnosticReports`, since line 95 searches its subfolders too.
+
+The rule that a VM run fails when a report names uniterm can pass a crash today, in principle. Lines 187-203 of
+`scripts/run-ui-tests-in-vm.sh` fail on a copied report only. A crash with no report, and with no old uniterm report
+touched, passes when the tests pass. Nobody has shown it happen. When the limit is for each process, uniterm needs
+about 25 kept reports first, and the VM's count was not read.
+
+Today a touched old uniterm report fails the run by accident. Selecting by either time alone takes that away, and
+leaves the rule weaker than it is now. So the two decisions land together. When the choice is to select by time only,
+the gap is filed as a bug of its own.
+
+`.github/workflows/ci.yml`, line 369, and the CI shard's call of `reports_since` also select by modification time.
+Whether CI machines keep old reports was not checked.
