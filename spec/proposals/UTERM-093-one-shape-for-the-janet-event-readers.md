@@ -102,7 +102,9 @@ does".
 
 ### The two faults of `each-event`
 
-Both were read in the code. Neither was run in a script or a test.
+Both were read in the code. The second was also run on 2026-12-31, in a scratch build of the helper against a stubbed
+app side: with `:on-dialog` the loop answered `:deadline`, and with no handler it raised `:dialog`. Neither was run in
+the app or in a package test.
 
 - `each-event` never compares its `:stop-on` kind with the reader's `:kinds`. `wait-for` does, at lines 3066-3067, and
   raises `:hidden-kind` at once. A `:stop-on` kind that is misspelled, or that the program's permissions hide, never
@@ -113,7 +115,8 @@ Both were read in the code. Neither was run in a script or a test.
   branch, at line 3098. So a loop with `:stop-on "dialog-opened"` and an `:on-dialog` handler runs the handler, goes
   on, and answers `:deadline`. The docstring at line 3080 says the loop ends once "an event of kind :stop-on has been
   handled". With a handler, the fix has one answer: compare the kind after `:on-dialog` has handled the event, and
-  stop then. The case with no handler is an open question below.
+  stop then. The case with no handler is settled under "A dialog named in `:stop-on` goes to a handler, and the loop
+  then stops" below.
 
 The same doc sentence also says `each-event` raises `:timeout`, which it does not. That sentence is corrected ahead of
 this proposal and is not part of it.
@@ -132,6 +135,18 @@ reader cannot predict the other.
 The command readers and the browser's page-event readers take one shape. This proposal designs it. It carries the
 open design calls of the event readers bug, the seven `await-` helpers, the `:stop-on` kind a program cannot see, and
 the `dialog-opened` event that never stops a loop.
+
+**Decided by:** user, 2026-12-31
+
+### A dialog named in `:stop-on` goes to a handler, and the loop then stops
+
+When `:stop-on` names `dialog-opened` and no `:on-dialog` is given, the loop's own handler gets the dialog event, and
+the loop then stops. With an `:on-dialog` handler, the kind is compared after that handler runs, and the loop stops.
+
+The event reaches a handler in both cases, so the script still has the ID that `answer-dialog` needs.
+
+Rejected: raising `:dialog`, as the loop does today for any dialog with no handler. Stopping with `:stopped` and
+handing the event to nobody, which drops the dialog's ID, since the event has left the queue.
 
 **Decided by:** user, 2026-12-31
 
@@ -263,13 +278,6 @@ answer, ADR, or Decision Log entry on the call.
 
 Not checked: how the app fills the reader's `:kinds`.
 
-### What a loop does on `:stop-on "dialog-opened"` with no `:on-dialog` handler
-
-- It raises `:dialog`, as it does for any dialog with no handler. UTERM-019 says a dialog is never skipped.
-- It stops and returns `:stopped`, since the script named the dialog as its stop.
-
-The docstring does not say. No recommendation is recorded.
-
 ### How an old script meets a changed function
 
 The bug files do not list this as a design call. The triage of 2026-12-29 names the constraint under "Cost of a
@@ -322,6 +330,10 @@ Whatever the shape, the work reaches these places. Each was checked on 2026-12-3
 - 2026-12-31: the two families of Janet event readers take one shape, and this proposal designs it. It carries the
   open calls of the event readers bug, the seven `await-` helpers, the hidden `:stop-on` kind, and the dialog event
   that never stops a loop.
+- 2026-12-31: when `:stop-on` names `dialog-opened` and no `:on-dialog` is given, the loop's own handler gets the
+  dialog event, and the loop then stops. With an `:on-dialog` handler, the kind is compared after that handler runs,
+  and the loop stops. The open question listed two options, raising `:dialog` and stopping with `:stopped`. The bug
+  file added the one chosen.
 
 ## References
 
