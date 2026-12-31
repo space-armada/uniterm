@@ -2,10 +2,8 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-27
-**Estimate:** large for the planned fix in UTERM-091; small to medium for a fix ahead of it. Open design decisions:
-whether to fix this now, or leave it to UTERM-091; and, for a fix now, what the pane says while the read waits. A
-second reading on 2026-12-30 added two for a fix now: what Run does when the package folder's lookup gets no answer,
-and where the interpreter check goes. See "Critique 2026-12-30"
+**Estimate:** medium for the fix decided for now; no open design decisions. See "Triage 2026-12-31". UTERM-091's M6,
+which later replaces it, is large
 **Purpose:** Run reads a driver's package once, off the main thread, verifies a copy of it, and starts that copy, per
 `docs/scripting.md:507-521`
 **Reach:** a user whose pane declares a driver package, or a script package's interpreter, on a network drive that
@@ -141,3 +139,28 @@ turns for each drive, as viewers' reads do. Run ends with the reason when the dr
 the drive while a read waits. UTERM-091 later replaces this code.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+The bug still holds, by a trace. `verifyDriverPackage` still calls `verifyPackage` from `Task.detached`
+(`MainWindowController+ExecPackage.swift:382-384`), and `start` still calls `interpreterProblem()` from another
+(`MainWindowController+Exec.swift:440`). Nothing was built or run. The VM run of 2026-12-29 was not repeated. UTERM-091
+is accepted, its milestones are all NOT STARTED, and it is not in the queue.
+
+The mechanisms that "Decided 2026-12-31" does not name each have one answer:
+
+- The drive is learned from a helper lookup of the package folder, and of the interpreter path with links followed.
+  `DriveReads.run(onDriveOf:as:waiting:)` needs a `FileIdentity`, and a `stat` in uniterm would block. The window's
+  `FolderResolving` gives no device, so this needs a seam of its own, asked as `.noPane`. That asker is what ends Run
+  when the drive does not answer.
+- A lookup that says the path is not there ends Run with today's refusal text for that path.
+- Both turns are `.view` reads. A user pressed Run and waits for it.
+- Once a read has a place, it has no time limit, as a viewer's read has none. The pane goes on naming a drive that is
+  not the startup disk, as a viewer's "Opening" text does. Closing the pane or declaring again withdraws the Run.
+- The strip keeps "is being verified." and adds the viewers' words, "Waiting for" and the drive's name.
+- A copy that was verified for a Run that is gone is removed. `DriveReads` drops a late result, and
+  `ControllerSnapshot` has no cleanup of its own, so the body returns a holder that removes the copy when it is let go.
+
+The fix touches `MainWindowController+ExecPackage.swift`, `MainWindowController+Exec.swift`,
+`MainWindowController.swift`, `WindowSet.swift`, `App/AppDelegate.swift`, the lookup seam in WindowKit, a WindowKit
+test with a blocking reader, and `docs/scripting.md`.
