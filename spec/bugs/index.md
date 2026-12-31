@@ -248,3 +248,4 @@
 | [20261230-a-mark-after-the-dot-lists-a-dot-file-as-a-deck-image](20261230-a-mark-after-the-dot-lists-a-dot-file-as-a-deck-image.md) | A folder deck lists a dot file whose name has a combining mark after the dot | open |
 | [20261230-a-photos-library-whose-name-ends-in-u0600-is-not-protected](20261230-a-photos-library-whose-name-ends-in-u0600-is-not-protected.md) | A Photos library whose name ends in U+0600 is not treated as a protected place | open |
 | [20261230-an-rpath-spelling-the-check-misses-loads-an-unchecked-packaged-library](20261230-an-rpath-spelling-the-check-misses-loads-an-unchecked-packaged-library.md) | A respelled `@rpath` load lets a packaged library's own loads go unchecked | open |
+| [20261231-a-page-dialog-in-fullscreen-can-leave-an-empty-pane-under-its-card](20261231-a-page-dialog-in-fullscreen-can-leave-an-empty-pane-under-its-card.md) | A page dialog that ends a page's fullscreen can leave the pane empty under its card | open |
