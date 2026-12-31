@@ -51,8 +51,8 @@ public enum FormOutcome: Equatable, Sendable {
   /// `scriptValue` is nil.
   case ended
 
-  public func scriptValue(form handle: UInt64, spec: FormSpec) -> ScriptValue? {
-    let form = ScriptValue.integer(min(handle, ScriptProtocol.maxID))
+  public func scriptValue(form handle: String, spec: FormSpec) -> ScriptValue? {
+    let form = ScriptValue.string(handle)
 
     switch self {
     case .submitted(let submission, let action, let answers):

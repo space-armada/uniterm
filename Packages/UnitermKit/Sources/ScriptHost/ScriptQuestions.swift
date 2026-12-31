@@ -25,7 +25,7 @@ enum FormRequesterKind: Equatable, Sendable {
 
 /// One form a connection opened: the result slot ADR-11 asks for.
 struct FormSlot {
-  let handle: UInt64
+  let handle: String
   let connection: UInt64
 
   /// The pane the connection acted for when it opened the form. A wait delivers answers only to a
@@ -67,21 +67,21 @@ struct FormCredit: Equatable {
 struct FormSlots {
   static let perConnection = 32
 
-  private var slots: [UInt64: FormSlot] = [:]
-  private var order: [UInt64] = []
-  private var lastHandle: UInt64 = 0
+  private var slots: [String: FormSlot] = [:]
+  private var order: [String] = []
+  private var lastSerial: UInt64 = 0
 
-  subscript(handle: UInt64) -> FormSlot? { slots[handle] }
+  subscript(handle: String) -> FormSlot? { slots[handle] }
 
   var isEmpty: Bool { slots.isEmpty }
 
   /// The next handle, which no slot has held. Nil when the handles ran out.
-  mutating func nextHandle() -> UInt64? {
-    guard lastHandle < ScriptProtocol.maxID else { return nil }
+  mutating func nextHandle() -> String? {
+    guard lastSerial < ScriptProtocol.maxID else { return nil }
 
-    lastHandle += 1
+    lastSerial += 1
 
-    return lastHandle
+    return FormHandle.text(lastSerial)
   }
 
   func slots(of connection: UInt64) -> [FormSlot] {
@@ -108,7 +108,7 @@ struct FormSlots {
     order.append(slot.handle)
   }
 
-  mutating func update(_ handle: UInt64, _ change: (inout FormSlot) -> Void) {
+  mutating func update(_ handle: String, _ change: (inout FormSlot) -> Void) {
     guard var slot = slots[handle] else { return }
 
     change(&slot)
@@ -116,7 +116,7 @@ struct FormSlots {
   }
 
   @discardableResult
-  mutating func remove(_ handle: UInt64) -> FormSlot? {
+  mutating func remove(_ handle: String) -> FormSlot? {
     order.removeAll { $0 == handle }
 
     return slots.removeValue(forKey: handle)
@@ -229,7 +229,7 @@ extension ScriptHost {
   /// the placement waits, so an answer can never arrive for a form no slot names. The program's
   /// authority is read again before anything opens, and again once the form is placed.
   private func openFirstForm(
-    _ spec: FormSpec, handle: UInt64, requester: FormRequester, kind: FormRequesterKind,
+    _ spec: FormSpec, handle: String, requester: FormRequester, kind: FormRequesterKind,
     caller: ScriptCaller, payment: TakenPayment, on connection: ScriptConnection,
     windows: any ScriptWindowAPI, reply: @escaping (ScriptResult) -> Void
   ) {
@@ -298,17 +298,17 @@ extension ScriptHost {
 
   /// What `open-form` answers: the handle the program waits on, and the pane and tab the form
   /// fills.
-  static func formAnswer(handle: UInt64, placed: ScriptValue) -> ScriptValue {
+  static func formAnswer(handle: String, placed: ScriptValue) -> ScriptValue {
     var fields: [String: ScriptValue] = [:]
 
     if case .record(let known) = placed { fields = known }
 
-    fields["form"] = .integer(handle)
+    fields["form"] = .string(handle)
 
     return .record(fields)
   }
 
-  private func waitForm(_ handle: UInt64, id: UInt32, on connection: ScriptConnection) {
+  private func waitForm(_ handle: String, id: UInt32, on connection: ScriptConnection) {
     guard let slot = forms[handle], slot.connection == connection.id else {
       return connection.reply(
         id: id, result: .failure(.notFound, "No form is open under that handle."))
@@ -326,7 +326,7 @@ extension ScriptHost {
     forms.update(handle) { $0.waiting = id }
   }
 
-  private func discardForm(_ handle: UInt64, on connection: ScriptConnection) -> ScriptResult {
+  private func discardForm(_ handle: String, on connection: ScriptConnection) -> ScriptResult {
     guard let slot = forms[handle], slot.connection == connection.id else {
       return .failure(.notFound, "No form is open under that handle.")
     }
@@ -351,7 +351,7 @@ extension ScriptHost {
   // MARK: Results
 
   /// The form ended. The answer is kept under the handle, and a wait that waits is answered.
-  private func formResolved(_ handle: UInt64, _ outcome: FormOutcome) {
+  private func formResolved(_ handle: String, _ outcome: FormOutcome) {
     guard let slot = forms[handle], slot.isOpen else { return }
 
     forms.update(handle) {

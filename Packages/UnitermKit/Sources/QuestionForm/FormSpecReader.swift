@@ -649,7 +649,7 @@ public enum FormSpecReader {
   private static func checkResultBudget(_ spec: FormSpec) throws {
     let longestID = String(repeating: "x", count: FormLimits.maxIDBytes)
     let envelope = ScriptValue.record([
-      "form": .integer(ScriptProtocol.maxID), "submission": .integer(ScriptProtocol.maxID),
+      "form": .string(FormHandle.longest), "submission": .integer(ScriptProtocol.maxID),
       "action": .string(longestID), "answers": .record([:]),
     ])
 

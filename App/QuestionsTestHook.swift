@@ -150,7 +150,8 @@
     }
 
     private func write(_ outcome: FormOutcome, spec: FormSpec, to name: String) {
-      let value = outcome.scriptValue(form: 1, spec: spec) ?? .record(["outcome": .string("ended")])
+      let value =
+        outcome.scriptValue(form: "h1", spec: spec) ?? .record(["outcome": .string("ended")])
 
       guard
         let data = try? JSONSerialization.data(

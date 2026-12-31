@@ -65,7 +65,9 @@ public struct ScriptRetiredNames: Equatable, Sendable {
   /// tag, and the app's answer that named a copy of the file is gone. That declaration now carries
   /// the folder as the user named it beside where it leads, so it took a new tag again. A
   /// controller's begin does the same for a package, and the app's admission names a snapshot only
-  /// for a native entry.
+  /// for a native entry. A form's handle is now a string. The calls that wait for a form and discard
+  /// it changed their field, and the call that opens one took a new tag with them, so a program that
+  /// still holds numbers is refused before any form shows.
   public static let current = ScriptRetiredNames(
     messages: [
       Message(sender: .helper, tag: 18, name: "file declaration with no written input folder"),
@@ -78,7 +80,12 @@ public struct ScriptRetiredNames: Equatable, Sendable {
       Message(
         sender: .app, tag: 7, name: "controller admitted that names a snapshot for every entry"),
     ],
-    calls: [Call(tag: 3, name: "list-panes with a window number")],
+    calls: [
+      Call(tag: 3, name: "list-panes with a window number"),
+      Call(tag: 11, name: "open-form that answers a number, not a string handle"),
+      Call(tag: 12, name: "wait-form that names a number, not a string handle"),
+      Call(tag: 13, name: "discard-form that names a number, not a string handle"),
+    ],
     targets: [
       Target(tag: 0, name: "a pane reference of window, pane, and tab numbers"),
       Target(tag: 1, name: "the nearest pane of an applet type"),

@@ -318,7 +318,7 @@ enum ScriptAskCommand {
   private static func ask(_ invocation: Invocation, spec: String, on session: ScriptSession)
     -> Int32
   {
-    let form: UInt64
+    let form: String
 
     do {
       form = try ScriptAskOutput.handle(of: try session.call(.openForm(spec: spec)))

@@ -78,10 +78,10 @@ final class ScriptCodecTests: XCTestCase {
       .writeClipboard(text: String(repeating: "x", count: ScriptProtocol.maxClipboardBytes)),
       .openForm(spec: #"{"items":[{"id":"a","text":"A?","type":"boolean"}]}"#),
       .openForm(spec: String(repeating: " ", count: ScriptProtocol.maxFormBytes)),
-      .waitForm(form: 1),
-      .waitForm(form: top),
-      .discardForm(form: 0),
-      .discardForm(form: top),
+      .waitForm(form: "h1"),
+      .waitForm(form: String(repeating: "h", count: ScriptCall.maxHandleBytes)),
+      .discardForm(form: "one"),
+      .discardForm(form: "h\(top)"),
       .capture(of: .tab, place: tab),
       .capture(of: .pane, place: pane),
       .capture(of: .fullPage, place: nearest),
@@ -228,7 +228,7 @@ final class ScriptCodecTests: XCTestCase {
     func body(declared: Int, actual: Int) -> Data {
       var body = ByteWriter()
 
-      body.put(UInt16(11))
+      body.put(UInt16(29))
       body.put(UInt32(declared))
       body.put(raw: Data(repeating: 0x20, count: actual))
 
@@ -253,11 +253,11 @@ final class ScriptCodecTests: XCTestCase {
   /// Catches a form handle that is read short or with bytes left over, which would name another
   /// form than the script meant.
   func testAFormHandleIsReadExactly() {
-    for code: UInt16 in [12, 13] {
+    for code: UInt16 in [30, 31] {
       var writer = ByteWriter()
 
       writer.put(code)
-      writer.put(id: 5)
+      writer.put(string: "h5", limit: ScriptCall.maxHandleBytes)
 
       var whole = ByteReader(writer.bytes)
 
@@ -266,7 +266,8 @@ final class ScriptCodecTests: XCTestCase {
       var shortWriter = ByteWriter()
 
       shortWriter.put(code)
-      shortWriter.put(UInt32(5))
+      shortWriter.put(UInt16(2))
+      shortWriter.put(raw: Data("h".utf8))
 
       var cut = ByteReader(shortWriter.bytes)
 
@@ -514,7 +515,8 @@ extension ScriptCodecTests {
     for id in [ScriptProtocol.maxID + 1, UInt64.max] {
       var body = ByteWriter()
       body.put(UInt32(1))
-      body.put(UInt16(12))
+      body.put(UInt16(17))
+      body.put(string: "h1", limit: ScriptCall.maxHandleBytes)
       body.put(id: id)
 
       XCTAssertThrowsError(try ScriptHelperMessage.decode(type: 3, body: body.bytes), "\(id)") {
@@ -637,6 +639,31 @@ extension ScriptCodecTests {
 
     XCTAssertTrue(text.contains("tag 28"), text)
     XCTAssertTrue(text.contains(ScriptRetiredNames.advice), text)
+  }
+
+  /// Catches a form call of a program that holds its handle as a number being read by a newer
+  /// uniterm. All three calls are refused by name, `open-form` too, so no form shows.
+  func testTheNumberedFormCallsAreRefusedByName() {
+    for (tag, name) in [(UInt16(11), "open-form"), (12, "wait-form"), (13, "discard-form")] {
+      var body = ByteWriter()
+      body.put(UInt32(1))
+      body.put(tag)
+
+      if tag == 11 {
+        body.put(UInt32(2))
+        body.put(raw: Data("{}".utf8))
+      } else {
+        body.put(id: 1)
+      }
+
+      XCTAssertThrowsError(try ScriptHelperMessage.decode(type: 3, body: body.bytes)) {
+        guard case WireError.notRecognized(let text) = $0 else { return XCTFail("\($0)") }
+
+        XCTAssertTrue(text.contains("\"\(name) "), text)
+        XCTAssertTrue(text.contains("not a string handle"), text)
+        XCTAssertTrue(text.contains("retired"), text)
+      }
+    }
   }
 
   /// Catches a reply value that does not survive the bytes the shim reads, including the largest

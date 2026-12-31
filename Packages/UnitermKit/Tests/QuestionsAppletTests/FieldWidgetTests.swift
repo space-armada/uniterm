@@ -41,7 +41,7 @@ final class FieldWidgetTests: XCTestCase {
     let outcome = FormOutcome.submitted(
       submission: 1, action: "ok", answers: answer.map { ["q": $0] } ?? [:])
 
-    guard case .record(let fields) = outcome.scriptValue(form: 1, spec: spec),
+    guard case .record(let fields) = outcome.scriptValue(form: "h1", spec: spec),
       case .record(let answers) = fields["answers"]
     else { return nil }
 

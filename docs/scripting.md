@@ -914,7 +914,7 @@ does.
 | `send`               | A tab identity, a name, content       | The pane and tab it filled                       |
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
-| `open-form`          | A form                                | The form's handle, and its pane and tab          |
+| `open-form`          | A form                                | The form's handle, a string, and its pane and tab |
 | `capture`            | A tab or pane identity, and `:of`     | A handle, the PNG's size, and whether it was cut |
 | `read-capture`       | A handle, and a byte offset           | A chunk of the PNG, and its offset               |
 | `discard-capture`    | A handle                              | Nothing                                          |

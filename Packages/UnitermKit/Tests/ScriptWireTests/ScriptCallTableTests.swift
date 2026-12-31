@@ -18,9 +18,6 @@ final class ScriptCallTableTests: XCTestCase {
       8: ("request-layout", .paneControl),
       9: ("read-clipboard", .clipboardRead),
       10: ("write-clipboard", .clipboardWrite),
-      11: ("open-form", .askUser),
-      12: ("wait-form", .askUser),
-      13: ("discard-form", .askUser),
       14: ("list-panes", .paneControl),
       15: ("find-tabs", .paneControl),
       16: ("capture", .paneControl),
@@ -36,6 +33,9 @@ final class ScriptCallTableTests: XCTestCase {
       26: ("set-menu-bar-menu", .menuBar),
       27: ("adopt-group", .paneControl),
       28: ("open-file", .pathRead),
+      29: ("open-form", .askUser),
+      30: ("wait-form", .askUser),
+      31: ("discard-form", .askUser),
     ]
     let samples = ScriptCodecTests.calls + [.postStatus(level: .info, text: "")]
     var seen: Set<UInt16> = []

@@ -447,9 +447,6 @@ enum {
     CALL_REQUEST_LAYOUT = 8,
     CALL_READ_CLIPBOARD = 9,
     CALL_WRITE_CLIPBOARD = 10,
-    CALL_OPEN_FORM = 11,
-    CALL_WAIT_FORM = 12,
-    CALL_DISCARD_FORM = 13,
     CALL_FIND = 15,
     CALL_CAPTURE = 16,
     CALL_READ_CAPTURE = 17,
@@ -463,7 +460,10 @@ enum {
     CALL_REMOVE_MENU_BAR_ICON = 25,
     CALL_SET_MENU_BAR_MENU = 26,
     CALL_ADOPT_GROUP = 27,
-    CALL_OPEN_FILE = 28
+    CALL_OPEN_FILE = 28,
+    CALL_OPEN_FORM = 29,
+    CALL_WAIT_FORM = 30,
+    CALL_DISCARD_FORM = 31
 };
 
 /* The largest ID a script may hold. Every integer below it is exact in a double. */
@@ -1912,13 +1912,23 @@ static Janet cfun_open_form(int32_t argc, Janet *argv) {
     return invoke_call(request, 1);
 }
 
+static JanetString string_handle(Janet value) {
+    if (!janet_checktype(value, JANET_STRING)) janet_panic("the handle must be a string");
+
+    JanetString handle = janet_unwrap_string(value);
+
+    check_text(handle, "the handle", UNITERM_JANET_MAX_RESULT_HANDLE_BYTES, 1);
+
+    return handle;
+}
+
 static Janet cfun_wait_form(int32_t argc, Janet *argv) {
     janet_fixarity(argc, 1);
 
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_WAIT_FORM);
-    put_id(request, checked_id(argv[0], "the form"));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -1929,7 +1939,7 @@ static Janet cfun_discard_form(int32_t argc, Janet *argv) {
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_DISCARD_FORM);
-    put_id(request, checked_id(argv[0], "the form"));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -2000,20 +2010,10 @@ static Janet cfun_capture(int32_t argc, Janet *argv) {
     return invoke_call(request, 1);
 }
 
-static JanetString capture_handle(Janet value) {
-    if (!janet_checktype(value, JANET_STRING)) janet_panic("the handle must be a string");
-
-    JanetString handle = janet_unwrap_string(value);
-
-    check_text(handle, "the handle", UNITERM_JANET_MAX_RESULT_HANDLE_BYTES, 1);
-
-    return handle;
-}
-
 static Janet cfun_read_capture(int32_t argc, Janet *argv) {
     janet_arity(argc, 1, 2);
 
-    JanetString handle = capture_handle(argv[0]);
+    JanetString handle = string_handle(argv[0]);
     uint64_t offset = argc > 1 ? checked_id(argv[1], "the offset") : 0;
     JanetBuffer *request = janet_buffer(64);
 
@@ -2030,7 +2030,7 @@ static Janet cfun_discard_capture(int32_t argc, Janet *argv) {
     JanetBuffer *request = janet_buffer(48);
 
     put_u16(request, CALL_DISCARD_CAPTURE);
-    put_text(request, capture_handle(argv[0]));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -2290,14 +2290,14 @@ static Janet form_result(Janet decoded) {
  * Frees a form's handle after the form is done or the wait failed. A failure here, such as a
  * handle the app already freed, changes nothing the script needs, so it is dropped.
  */
-static void discard_form_quietly(uint64_t handle) {
+static void discard_form_quietly(JanetString handle) {
     JanetTryState state;
 
     if (janet_try(&state) == JANET_SIGNAL_OK) {
         JanetBuffer *request = janet_buffer(16);
 
         put_u16(request, CALL_DISCARD_FORM);
-        put_id(request, handle);
+        put_text(request, handle);
         invoke_call(request, 1);
     }
 
@@ -2329,8 +2329,12 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     if (!janet_checktype(opened, JANET_STRUCT)) form_refuse("the app did not answer with a form");
 
     Janet form = janet_struct_get(janet_unwrap_struct(opened), janet_ckeywordv("form"));
-    uint64_t handle = checked_id(form, "the form");
+    JanetString handle = string_handle(form);
     JanetTryState state;
+
+    /* The wait and the discard outlive the reply that holds the handle. */
+    janet_gcroot(janet_wrap_string(handle));
+
     Janet result = janet_wrap_nil();
 
     call_interrupted = 0;
@@ -2339,7 +2343,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
         JanetBuffer *wait = janet_buffer(16);
 
         put_u16(wait, CALL_WAIT_FORM);
-        put_id(wait, handle);
+        put_text(wait, handle);
         result = invoke_call(wait, 1);
         janet_restore(&state);
     } else {
@@ -2347,16 +2351,19 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
 
         janet_restore(&state);
         discard_form_quietly(handle);
+        janet_gcunroot(janet_wrap_string(handle));
         janet_panicv(failure);
     }
 
     if (call_interrupted) {
         call_interrupted = 0;
+        janet_gcunroot(janet_wrap_string(handle));
 
         return janet_wrap_nil();
     }
 
     discard_form_quietly(handle);
+    janet_gcunroot(janet_wrap_string(handle));
 
     return form_result(result);
 }
@@ -2679,6 +2686,7 @@ static const JanetReg uniterm_cfuns[] = {
     {"open-form", cfun_open_form,
      "(uniterm/open-form spec)\n\nShows a form to the user and returns {:form handle :window-id "
      "id :pane-id id :tab-id id} at once. The "
+     "handle is a string, which wait-form and discard-form take. The "
      "spec is the form's JSON text, at most 32 KiB, which uniterm reads strictly. Asking is a "
      "permission of its own, :ask-user, which gives no pane control. A failure raises a struct of "
      ":kind and :message, where :kind is :bad-argument for a spec uniterm refuses, :busy while "

@@ -77,7 +77,7 @@ final class ScriptAskJanetTests: XCTestCase {
     }
 
   private static let submitted: ScriptValue = .record([
-    "form": .integer(5), "submission": .integer(1), "action": .string("go"),
+    "form": .string("h5"), "submission": .integer(1), "action": .string("go"),
     "answers": .record(["answer": .string("x"), "n": .integer(3)]),
   ])
 
@@ -85,7 +85,7 @@ final class ScriptAskJanetTests: XCTestCase {
   private func host(waiting result: Reply = .value(ScriptAskJanetTests.submitted)) -> Host {
     Host { call in
       switch call {
-      case .openForm: return .value(.record(["form": .integer(5)]))
+      case .openForm: return .value(.record(["form": .string("h5")]))
       case .waitForm: return result
       default: return .value(.null)
       }
@@ -296,7 +296,7 @@ final class ScriptAskJanetTests: XCTestCase {
       (def result (uniterm/ask {:items [{:id :answer :text "x" :type :string}]}))
       (assert (= (result :action) :go) (string/format "%q" result))
       (assert (= (result :submission) 1))
-      (assert (= (result :form) 5))
+      (assert (= (result :form) "h5"))
       (assert (= ((result :answers) :answer) "x"))
       (assert (= ((result :answers) :n) 3))
       """, host: host())
@@ -311,7 +311,7 @@ final class ScriptAskJanetTests: XCTestCase {
       host: host(
         waiting: .value(
           .record([
-            "form": .integer(5), "outcome": .string("cancelled"), "action": .string("cancel"),
+            "form": .string("h5"), "outcome": .string("cancelled"), "action": .string("cancel"),
           ]))))
 
     assertRuns(
@@ -319,7 +319,8 @@ final class ScriptAskJanetTests: XCTestCase {
       (def result (uniterm/ask {:items [{:id :a :text "x" :type :string}]}))
       (assert (= (result :outcome) :dismissed))
       """,
-      host: host(waiting: .value(.record(["form": .integer(5), "outcome": .string("dismissed")]))))
+      host: host(
+        waiting: .value(.record(["form": .string("h5"), "outcome": .string("dismissed")]))))
   }
 
   // MARK: Discard
@@ -332,7 +333,7 @@ final class ScriptAskJanetTests: XCTestCase {
     assertRuns("(uniterm/ask {:items [{:id :a :text \"x\" :type :string}]})", host: host)
 
     XCTAssertEqual(host.names, ["open", "wait", "discard"])
-    XCTAssertEqual(host.calls.last, .discardForm(form: 5))
+    XCTAssertEqual(host.calls.last, .discardForm(form: "h5"))
   }
 
   /// Catches a handle left behind by an error. A wait that fails raises the failure as it was, and
@@ -361,7 +362,7 @@ final class ScriptAskJanetTests: XCTestCase {
   func testADiscardThatFailsDoesNotHideTheWaitsFailure() {
     let host = Host { call in
       switch call {
-      case .openForm: return .value(.record(["form": .integer(5)]))
+      case .openForm: return .value(.record(["form": .string("h5")]))
       case .waitForm: return .failure(.ended, "the wait ended")
       default: return .failure(.notFound, "no such handle")
       }
@@ -378,7 +379,7 @@ final class ScriptAskJanetTests: XCTestCase {
 
     let again = Host { call in
       switch call {
-      case .openForm: return .value(.record(["form": .integer(5)]))
+      case .openForm: return .value(.record(["form": .string("h5")]))
       case .waitForm: return .value(ScriptAskJanetTests.submitted)
       default: return .failure(.notFound, "no such handle")
       }
@@ -442,7 +443,7 @@ final class ScriptAskJanetTests: XCTestCase {
       host(
         waiting: .value(
           .record([
-            "form": .integer(5), "submission": .integer(1), "action": .string("ok"),
+            "form": .string("h5"), "submission": .integer(1), "action": .string("ok"),
             "answers": .record(["answer": value]),
           ])))
     }
@@ -516,7 +517,7 @@ final class ScriptAskJanetTests: XCTestCase {
       host(
         waiting: .value(
           .record([
-            "form": .integer(5), "submission": .integer(1), "action": .string("ok"),
+            "form": .string("h5"), "submission": .integer(1), "action": .string("ok"),
             "answers": .record(["answer": value]),
           ])))
     }
@@ -541,7 +542,7 @@ final class ScriptAskJanetTests: XCTestCase {
     assertRuns(
       #"(assert (nil? (uniterm/ask-choose "Which?" ["a"] :multiple true)))"#,
       host: host(
-        waiting: .value(.record(["form": .integer(5), "outcome": .string("dismissed")]))))
+        waiting: .value(.record(["form": .string("h5"), "outcome": .string("dismissed")]))))
   }
 
   /// Catches a confirm that says Yes for a No, or loses a close. Yes is true, the cancel button is
@@ -550,14 +551,14 @@ final class ScriptAskJanetTests: XCTestCase {
     let yes = host(
       waiting: .value(
         .record([
-          "form": .integer(5), "submission": .integer(1), "action": .string("yes"),
+          "form": .string("h5"), "submission": .integer(1), "action": .string("yes"),
           "answers": .record([:]),
         ])))
     let no = host(
       waiting: .value(
-        .record(["form": .integer(5), "outcome": .string("cancelled"), "action": .string("no")])))
+        .record(["form": .string("h5"), "outcome": .string("cancelled"), "action": .string("no")])))
     let closed = host(
-      waiting: .value(.record(["form": .integer(5), "outcome": .string("dismissed")])))
+      waiting: .value(.record(["form": .string("h5"), "outcome": .string("dismissed")])))
 
     assertRuns("(assert (= (uniterm/ask-confirm \"Delete?\") true))", host: yes)
     assertRuns("(assert (= (uniterm/ask-confirm \"Delete?\") false))", host: no)
@@ -570,7 +571,8 @@ final class ScriptAskJanetTests: XCTestCase {
       "(assert (nil? (uniterm/ask-text \"x\")))",
       host: host(
         waiting: .value(
-          .record(["form": .integer(5), "outcome": .string("cancelled"), "action": .string("c")]))))
+          .record(["form": .string("h5"), "outcome": .string("cancelled"), "action": .string("c")]))
+      ))
   }
 
   /// Catches a helper that leaves the handle behind or hides a bad argument. A keyword prompt or

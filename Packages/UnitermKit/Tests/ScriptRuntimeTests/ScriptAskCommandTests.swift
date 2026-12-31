@@ -180,7 +180,7 @@ final class ScriptAskCommandTests: XCTestCase {
     XCTAssertEqual(
       try ScriptAskOutput.result(
         of: .record([
-          "form": .integer(1), "submission": .integer(1), "action": .string("go"),
+          "form": .string("h1"), "submission": .integer(1), "action": .string("go"),
           "answers": .record(["answer": .string("x")]),
         ])),
       .answered(action: "go", answers: ["answer": .string("x")]))
