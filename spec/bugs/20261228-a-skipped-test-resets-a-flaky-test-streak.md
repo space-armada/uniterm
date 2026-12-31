@@ -4,11 +4,9 @@
 **Purpose:** `make ci-waiting-evidence` reports each counted entry's streak of clean CI runs and says FIRED at 3N, and
 only a failed test or one that started and never finished breaks it, per `spec/flaky-tests.md` lines 12-19 and 32-37 and
 the docstring of `scripts/flaky-clean-runs.py` lines 21-23
-**Reach:** a person or a `/work-queue` run that runs `make ci-waiting-evidence` after a CI attempt in which a test of a
-counted entry skipped. `testAPageThatClosesInFullscreenWhileTheAppIsHiddenCrashesNothing` has a Count line and skips
-through `launch` and `requireGPUProcess` (`UITests/BrowserFullscreenUITests.swift` lines 280 and 290-304) when a machine
-starts no WebKit GPU process. The body of "Start a WebKit GPU process on every fullscreen test page" records a CI runner
-that started none. No cached log shows this test skipping yet.
+**Reach:** unproven. The one path is a person or a `/work-queue` run that runs `make ci-waiting-evidence` after a CI
+attempt in which a test of an entry under "Potential" with a Count line skipped. No such skip has been shown. See
+"Triage, 2026-12-31".
 
 ## Observed
 
@@ -86,3 +84,24 @@ and 38-39 of `spec/flaky-tests.md` count any attempt with a `started` line towar
 and the target of 3N. The new rule line has to say that such an attempt does not count, since a skip gives the flake no
 full trial. The line fills a gap in a definition recorded as autonomous, in UTERM-045 at lines 100-112 and 396-398, and
 changes no existing bullet.
+
+## Triage, 2026-12-31
+
+The fault still reproduces. A fixture that drives `count` with a `started` line and a `skipped` line for one test ends
+with streak 0 and "a test started and never finished". The same fixture with a `passed` line ends with streak 1.
+
+Nobody is shown to meet it, so this replaces the reach that "Who hits it" describes.
+
+- "Move six flaky-test entries to Fixed after their clean CI runs" moved the fullscreen entry to "Fixed".
+  `parse_entries` reads Count lines under "Potential" only, so the script no longer counts
+  `testAPageThatClosesInFullscreenWhileTheAppIsHiddenCrashesNothing`.
+- The Count lines still under "Potential" name one test each in `DataViewerUITests`, `DataAsideLoadTests`,
+  `DocumentHelperTests`, and `ScriptReplLimitsTests`. The three package test files hold no `XCTSkip`. The cached logs
+  show no skip of any of the four.
+- `DataViewerUITests` can skip through `UnitermUITestCase` when uniterm.app is not beside the test runner. No cached
+  log holds that message.
+- The cached logs under `.build/ci-waiting-evidence/flaky` show skips of 63 tests. `spec/flaky-tests.md` names none of
+  their methods.
+
+A Count line on a test that skips would show the reach. So would a skip of one of the four counted tests in CI. The
+answers on the fix in "Critique 2026-12-30" still hold.
