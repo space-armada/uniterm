@@ -254,3 +254,5 @@
 | [20261230-a-full-screen-test-makes-the-next-ui-tests-lose-keys](20261230-a-full-screen-test-makes-the-next-ui-tests-lose-keys.md) | A UI test that ends in full screen makes the next three tests lose their keys | open |
 | [20261230-review-screenshots-change-between-identical-runs](20261230-review-screenshots-change-between-identical-runs.md) | About 100 of 230 review screenshots differ between two runs of the same uniterm | open |
 | [20261230-a-narrowed-terminal-sometimes-repeats-its-prompt](20261230-a-narrowed-terminal-sometimes-repeats-its-prompt.md) | A narrowed terminal sometimes shows a leftover piece of its prompt (cause not known) | open |
+| [20261230-a-form-question-limited-to-one-character-says-1-characters](20261230-a-form-question-limited-to-one-character-says-1-characters.md) | A form question limited to one character says "Use at most 1 characters." | open |
+| [20261230-the-text-viewers-character-count-counts-utf-16-units](20261230-the-text-viewers-character-count-counts-utf-16-units.md) | The text viewer's character count counts UTF-16 units, so one emoji reads "2 characters" (purpose not settled) | open |
