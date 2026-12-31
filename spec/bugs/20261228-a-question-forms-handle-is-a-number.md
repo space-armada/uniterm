@@ -7,8 +7,9 @@ says a handle is a string.
 **Reach:** every script that calls `uniterm/open-form` gets the number, and so does every reader of the JSON that
 `uniterm ask form` prints (`ScriptAskRunTests.swift` line 329). `uniterm/ask` results carry it under `:form`. It
 matters to an author who stores, builds, or types a handle. Passing it back unchanged works.
-**Estimate:** medium; one design call the file names, the change of a script-facing type, which no user answer for
-forms settles.
+**Estimate:** large, since it changes a wire format, a script-facing value, and the JSON that `uniterm ask form`
+prints; one design call the file names, the change of a script-facing type, which no user answer for forms settles.
+See "Critique 2026-12-30" for the size and for a correction to the fix.
 
 ## Observed
 
@@ -88,3 +89,33 @@ Files, under `Packages/UnitermKit/`:
 
 Outside the package, `App/QuestionsTestHook.swift` line 153 passes `form: 1`. `docs/scripting.md` needs no change
 unless it is to name the type.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the code. Nothing was run. The harm is small, since a handle passed back
+unchanged works.
+
+The reading of the user's confirmation holds. Line 88 of the viewers' bug file names the two viewers only, lines 101-102
+leave forms as a bug of their own, and the commit that closed it names the viewers only. "Every applet", at line 53,
+cites no answer from the user, and none was found under `spec/reports` or `spec/proposals`. ADR-17 P3 supports a string
+and names no type.
+
+The size is large, not medium. The fix changes a wire format, a public script value, and a command's JSON.
+
+One part of "Fix, if confirmed" is wrong as written. `wait-form` and `discard-form` cannot change in place under call
+tags 12 and 13. ScriptWire's own rule, at lines 17-20 of `ScriptWire/ScriptProtocol.swift` and lines 5-10 of
+`ScriptRetired.swift`, gives a changed positional field a new tag and retires the old one. Retired call tag 3, at line
+81 of `ScriptRetired.swift`, is the precedent. An old numeric body under tag 12 would be refused anyway for a realistic
+serial, as an empty string and then trailing bytes. What a change in place loses is the refusal that names the tag as
+retired. So the fix also touches `ScriptRetired.swift`, `ScriptCallTableTests.swift`, lines 22-23, and the constants at
+lines 451-452 of `uniterm_janet.c`.
+
+More that the list above leaves out, each with one answer:
+
+- `QuestionForm` needs the spelling too, for its result and its budget. `Package.swift`, lines 403-406, says it has no
+  AppKit, so it cannot depend on `AppletKit`. `HandleText` moves lower, or the string is passed in.
+- The longest handle is about 11 bytes longer when encoded. A form within that margin of the reply cap becomes refused.
+- `cfun_ask` and `discard_form_quietly` hold a `uint64_t`, near lines 2291 and 2329 of `uniterm_janet.c`.
+- `WindowKitTests/QuestionsWireWindowTests.swift` matches `.integer`, and `ScriptLintTests.swift`, line 643, calls
+  `(uniterm/wait-form 1)`.
+- The UI class to run is `QuestionsWireUITests`.
