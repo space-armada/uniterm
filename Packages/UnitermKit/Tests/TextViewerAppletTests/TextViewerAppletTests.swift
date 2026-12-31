@@ -99,6 +99,22 @@ final class TextViewerAppletTests: XCTestCase {
     }
   }
 
+  /// Catches a status segment that writes "characters" for a count of one.
+  func testTheCharacterCountIsSingularOnlyForOne() async throws {
+    let scratch = try Scratch(self)
+
+    for (body, segment) in [("a", "1 character"), ("ab", "2 characters")] {
+      let file = try scratch.write("\(body).rtf", try DocumentFixtures.rtf(body: body))
+      let applet = Harness.applet(startDirectory: scratch.url.path)
+
+      try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+      let done = await Harness.settled(applet)
+
+      XCTAssertTrue(done, body)
+      XCTAssertEqual(applet.segments.first?.text, segment, body)
+    }
+  }
+
   /// Catches a pane view that the accessibility tree cannot find. UI tests locate the pane by
   /// identifier, and a plain view with an identifier but no element flag is invisible to them.
   func testThePaneIsAnAccessibleGroupWithItsIdentifier() {

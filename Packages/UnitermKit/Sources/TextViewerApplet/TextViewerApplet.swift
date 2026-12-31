@@ -1896,20 +1896,24 @@ final class TextTab: ViewerTab {
       guard let textLength else { return [] }
 
       return [
-        AppletSegment(
-          symbolName: "doc.text", text: "\(textLength.formatted()) characters")
+        AppletSegment(symbolName: "doc.text", text: Self.counted(textLength, "character"))
       ]
 
     case .markdown:
       guard let view = content.markdownView, view.isRendered else { return [] }
 
       return [
-        AppletSegment(symbolName: "text.alignleft", text: "\(view.lineCount.formatted()) lines")
+        AppletSegment(symbolName: "text.alignleft", text: Self.counted(view.lineCount, "line"))
       ]
 
     case .message:
       return []
     }
+  }
+
+  /// A count with its noun, such as "1 line" or "1,204 lines". The noun's plural adds an "s".
+  private static func counted(_ count: Int, _ noun: String) -> String {
+    "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
   }
 }
 

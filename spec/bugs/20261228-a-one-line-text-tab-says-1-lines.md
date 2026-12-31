@@ -1,6 +1,7 @@
 # A one-line Markdown file says "1 lines", and a one-character file "1 characters"
 
-**Status:** open
+**Status:** fixed 2026-12-30
+**Fixed:** 2026-12-30
 **Purpose:** the status bar segment tells the reader how big the shown document is, as a phrase to read.
 `spec/proposals/UTERM-007-text-viewer-applet.md:134` gives the applet status bar segments, and the doc comment of
 `testAREADMERendersInTheLightAndDarkThemes` in `UITests/TextViewerUITests.swift` says "the status bar reports its line
@@ -42,3 +43,9 @@ As built note, has another surface's detail read "in the singular for a count of
 `StatusKit/StatusProducer.swift:99`.
 
 The noun is the only choice: "line" or "character" for exactly one, and the plural otherwise, zero included.
+
+## Fix note
+
+The text viewer's status bar now reads "1 line" or "1 character" for a count of one, and the plural for every other
+count. The change is in `TextViewerApplet.swift`, with tests in `TextViewerAppletTests.swift` and
+`TextAsideLoadTests.swift`.
