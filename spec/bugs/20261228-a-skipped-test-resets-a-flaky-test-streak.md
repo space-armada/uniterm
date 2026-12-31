@@ -9,7 +9,6 @@ counted entry skipped. `testAPageThatClosesInFullscreenWhileTheAppIsHiddenCrashe
 through `launch` and `requireGPUProcess` (`UITests/BrowserFullscreenUITests.swift` lines 280 and 290-304) when a machine
 starts no WebKit GPU process. The body of "Start a WebKit GPU process on every fullscreen test page" records a CI runner
 that started none. No cached log shows this test skipping yet.
-**Estimate:** small; no open design decisions
 
 ## Observed
 
@@ -53,3 +52,37 @@ asserts the present behavior.
 
 The cached logs on this day held 105 passes, 4 failures, and no skip for the fullscreen test, and 49 passes and 62 skips
 for `testAPausedPageShowsACardAndResumeClearsIt`. These count log lines in the cache, not attempts since a fix.
+
+## Critique 2026-12-30
+
+A second reading confirmed the fault and did not find anyone who meets it. The estimate is removed until the reach is
+shown. The bug stays open.
+
+The fault is real. `outcomes` on a log with a `started` line and then a `skipped` line returns `started`, and `count`
+resets the streak, at lines 309-311 of `scripts/flaky-clean-runs.py`. No doc, ADR, or test asserts that reset.
+
+The paths traced for the reach:
+
+- The skip the `Reach:` line names came from a runner that started no WebKit GPU process. The commit it cites, "Start a
+  WebKit GPU process on every fullscreen test page", fixed that on 2026-12-21. Each page now makes a WebGL context, at
+  lines 49-55 of `UITests/BrowserFullscreenUITests.swift`, and this test's `closerOpener` and `closer` pages do too, at
+  lines 130-133 and 165-168.
+- In the cached logs under `.build/ci-waiting-evidence`, the counted test has 109 starts, 105 passes, 4 failures, and
+  no skip. The text "WebKit runs no GPU process" appears in none.
+- No test with a Count line has a `skipped` line in the cache.
+- The tests that do skip, `testAPausedPageShowsACardAndResumeClearsIt` among them, are not named in
+  `spec/flaky-tests.md`. Their skips reach no streak.
+- `UITests/UnitermUITestCase.swift`, line 309, skips when uniterm.app is absent. Whether CI can cause that was not
+  traced.
+
+Two things would show the reach: a runner that starts no GPU process in spite of the WebGL context, or a Count line on
+a test that skips. The second is plausible, since `testAPausedPage...` passes in some logs and skips in others.
+
+Not checked: logs GitHub would not serve, and runs outside the cache.
+
+When it is fixed, the triage's answers hold: a skip is neutral, a skip beside a failure or a cut-off still breaks the
+streak, no output line is added, and line 312 has to require that every test passed. One point is missing. Lines 24-26
+and 38-39 of `spec/flaky-tests.md` count any attempt with a `started` line toward N, so a skipped attempt would raise N
+and the target of 3N. The new rule line has to say that such an attempt does not count, since a skip gives the flake no
+full trial. The line fills a gap in a definition recorded as autonomous, in UTERM-045 at lines 100-112 and 396-398, and
+changes no existing bullet.
