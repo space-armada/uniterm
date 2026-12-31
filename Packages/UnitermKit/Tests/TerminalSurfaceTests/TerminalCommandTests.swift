@@ -767,10 +767,14 @@ final class TerminalCommandTests: XCTestCase {
     XCTAssertEqual(shown.exitCode, 0)
     XCTAssertEqual(try text(.output, of: shown.number, in: session), "fake forged\n")
     // The restored command, the new session's login lines, which belong to no command, the cat, and
-    // the prompt.
-    XCTAssertEqual(session.commands()?.visible.map(\.result.exitCode), [3, nil, 0, nil])
+    // the prompt. A hushed login prints no lines.
+    let isHushed = TestShell.loginIsHushed
     XCTAssertEqual(
-      session.commands()?.visible.map(\.state), [.finished, .prompt, .finished, .prompt])
+      session.commands()?.visible.map(\.result.exitCode),
+      isHushed ? [3, 0, nil] : [3, nil, 0, nil], screen(session))
+    XCTAssertEqual(
+      session.commands()?.visible.map(\.state),
+      isHushed ? [.finished, .finished, .prompt] : [.finished, .prompt, .finished, .prompt])
   }
 
   /// Catches a replay that switches the token filter on for a shell that never sends the token. zsh

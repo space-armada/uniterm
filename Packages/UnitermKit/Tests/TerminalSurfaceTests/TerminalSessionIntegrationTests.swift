@@ -503,10 +503,7 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     XCTAssertLessThan(saved, prompt)
 
     // `login` prints this line unless the account's home holds a .hushlogin file.
-    let hushed = FileManager.default.fileExists(
-      atPath: NSHomeDirectoryForUser(NSUserName()).map { $0 + "/.hushlogin" } ?? "")
-
-    if !hushed {
+    if !TestShell.loginIsHushed {
       let login = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("Last login") }, "\(lines)")
 
       XCTAssertGreaterThan(login, saved, "the new session's line is above the saved output")
