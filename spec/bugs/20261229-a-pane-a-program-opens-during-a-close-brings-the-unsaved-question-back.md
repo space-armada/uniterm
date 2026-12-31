@@ -1,8 +1,13 @@
 # A pane a program opens during a window close or a quit brings the unsaved question back
 
 **Status:** open
-**Estimate:** not sized; one open design decision, what covers a pane that did not exist when the question was asked
-**Validation:** traced in the code, not run.
+**Estimate:** medium; one open design decision, what covers a pane that did not exist when the question was asked
+**Purpose:** no program may hold the user at an unsaved question without limit, per ADR-15 C3
+(`spec/adr/ADR-15-program-actions.md:28`), ADR-14 P15 (`spec/adr/ADR-14-controller-authority.md:67`), and the doc comment
+on `UnsavedSettlement` (`AppletKit/UnsavedSettlement.swift:48`).
+**Reach:** a quit only. A program the user ran, with the powers to open a pane and command it, opens a remote-controlled
+map pane in a window other than the one asking and sends `add-pin` while the question is up. A window close is not
+reached. See "Triage, 2026-12-30".
 **Observed:** 2026-12-29, in the reach check of the fix for
 [20261222-a-program-that-keeps-editing-a-map-holds-a-close-or-a-quit-at-its-question](20261222-a-program-that-keeps-editing-a-map-holds-a-close-or-a-quit-at-its-question.md)
 
@@ -43,3 +48,45 @@ One design call: what covers a pane that did not exist when the question was ask
 ## Workarounds
 
 Cancel the close, revoke or end the program, then close again.
+
+## Triage, 2026-12-30
+
+Traced, not built or run. The quit half holds. The window-close half of "Observed" does not.
+
+**A window close.** The question is a sheet on the closing window (`WindowKit/CloseConfirmation.swift:278`). A program's
+open into a window with a sheet is refused: `open-pane` (`WindowKit/WindowScripting.swift:659` and `:760`), `open-tab`
+(`:880`, `:913`), `open-file` (`:1048`, `:1214`), and a layout (`MainWindowController.publish`, line 1574). So no new
+pane appears in the closing window. `open-window` and a program's first pane can make a new window, which the close
+does not cover. A window that is not visible gets a modal alert and no sheet. No way to close such a window was traced.
+
+**A quit.** `WindowSet.shouldQuit` covers every window (`WindowKit/WindowSet.swift:281`), and its sheet is on the active
+window alone. Another window has no sheet, so `open-pane` succeeds there. A program with no window also gets a new one,
+through `openFirstPane` or `open-window`. `UnsavedSettlement.run` tells the new pane it is settling only at the next
+question (`beginSettling`, line 188), so a pin added before then brings one more question.
+
+**The bound.** Each further question needs another new pane, because a pane already told refuses edits in every tab.
+The opening budget limits the rate to six turns and then one every ten seconds (`StatusKit/ProgramBudget.swift:19`). No
+script call closes a pane (`ScriptWire/ScriptCallTable.swift`), so room in the other windows limits how many panes can
+be split off. That limit was not measured. "No limit on their number" under "Cause" was not shown.
+
+**The repro above.** A package test with a stub confirmer attaches no sheet, so a window-close version would pass the
+open that the app refuses. A regression test needs a quit with two windows.
+
+**Recorded decisions.** None settles this call. Searched `spec/adr/` and the Decision Logs under `spec/proposals/`.
+ADR-15 C3 covers a program's change to unsaved work while the user is asked, and says nothing of a new pane. The fix of
+the related bug records that the user chose the refusal on 2026-12-29, and files this case apart. The `UnsavedSettlement`
+doc comment says "A party that appears during the run is told at the next question" (line 50). It is a code comment, not
+a decision, and a fix changes it. No test asserts that behavior: `UnsavedSettlementTests` and `MapEditCommandTests`
+cover panes that exist at the first question. UTERM-040 accepts that a program leaves panes unsaved
+(`spec/proposals/UTERM-040-program-map-pins-edit-the-map.md:523`, autonomous), which is not this call.
+
+**Estimate.** Medium. The options under "Fix", ranked:
+
+1. Tell an applet it is settling when it is made during a settlement. Recommended. It covers every way a pane appears,
+   delays no open, and stays inside ADR-15 C3. The settlement has to hold the new party, so that the end of the run
+   releases it. `UnsavedSettlement`, `WindowSet`, `MainWindowController`, and tests.
+2. Refuse a program's opens in every window while the quit asks. One window already refuses them while its sheet is up,
+   so this extends that to the others. The existing refusal, "the window is waiting for an answer to a question", would
+   not be true of a window with no question, so its wording is part of the call.
+3. Keep it. The bug stays, limited by the opening budget and by room. ADR-14 P15 counts a limit on how often a program
+   acts as a bound, so whether this needs a carve-out is part of the call.
