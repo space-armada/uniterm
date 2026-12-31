@@ -2,7 +2,8 @@
 
 **Status:** open
 **Observed:** 2026-12-30
-**Estimate:** small; one open design decision, what gives way in a narrow pane
+**Estimate:** small; one open design decision, what gives way in a narrow pane. See "Critique 2026-12-31" for
+corrections to the figures and to the options
 **Purpose:** find takes a query and steps through its matches, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:415`. A field with no width cannot show the query.
 **Reach:** anyone who presses Cmd-F in a data viewer in a narrow split pane. A pane may be 200 points wide.
@@ -77,3 +78,37 @@ Fixed first, this layout has to move into the shared bar with it.
 
 A fix touches `DataViewerApplet/FilterFindChrome.swift`, the count's compression priority in
 `DataViewerApplet/DataViewerView.swift` line 190, and a test in `DataViewerViewTests.swift`.
+
+## Critique 2026-12-31
+
+A second reading upheld the report, by reading the code and by measuring rebuilt controls on the host. Neither the app
+nor the VM was run. It found no doc, ADR, or test that makes the behavior intended. The nested table's popover is 640
+points wide, at line 14 of `NestedTable.swift`, so it is not affected.
+
+The design call stays with the user. Two things were checked against it and settle nothing:
+
+- "UI Feedback" in `CLAUDE.md` takes away the need for a proposal, and makes building now one of the options offered.
+  It does not pick the layout.
+- For the filter, the choice was the user's: "the filter moves to a line of its own", under "Open decision" in
+  [the filter row overlaps in a narrow pane](20261224-the-data-viewers-filter-row-overlaps-in-a-narrow-pane.md). That
+  covers the filter only. It supports a second line as the recommendation here, and the question to the user cites it.
+
+Corrections to this file:
+
+- "A second line hides nothing", under "Fix", is false at 200 points.
+- The figure of 191.5 points looks wrong. Rebuilt controls measured 184 for the count and the buttons. The conclusion
+  stands, since the applet sits inside a gutter of 2 points, at lines 354 and 730-737 of `PaneFrameView.swift`. A pane
+  200 points wide gives the bar about 180.
+- A line of its own does not save a long count. "1 of 12,345 matches in the first 250,000 rows" is 242 points wide. So
+  the count truncates or wraps in every version.
+
+One part the triage above leaves out has one answer: what decides when the bar changes shape. The count changes while
+the user types, from "Searching…" to "1 of N matches in…", at lines 436-456 of `DataViewerApplet.swift`. A shape
+chosen by whether the count fits could jump in the middle of typing. A fixed width decides it.
+
+One thing to check when it is built, by arithmetic and not run: a pane may be 100 points high. The header with find
+open already takes about 96 of them, which is all the applet gets. A second line of about 24 points leaves no rows
+there.
+
+The fix can land before the shared find bar. The older line in this file that says to settle the two together differs
+from the triage above. ADR-17 P2 means the layout later moves into the shared bar.
