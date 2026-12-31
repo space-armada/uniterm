@@ -436,7 +436,7 @@ final class BrowserFullscreenUITests: UnitermUITestCase {
 
     XCTAssertTrue(holds("main-window-fullscreen: false"), "\(describe())")
 
-    window.buttons[XCUIIdentifierFullScreenWindow].click()
+    enterFullScreen(window)
 
     XCTAssertTrue(
       waitFor("main-window-fullscreen: true"),
