@@ -90,7 +90,7 @@ decision below.
 The fix would touch `scripts/ui-test-vm-guest.sh`, a fixture in `scripts/test-ci.sh`, and for a warning
 `scripts/run-ui-tests-in-vm.sh`.
 
-## Critique 2026-12-30
+## Critique 2026-12-31
 
 A second reading upheld the report, by reading the scripts, the workflow, the docs, and the host's report folder.
 Nothing inside the VM was checked, the "Log limit exceeded" line included. It found no further design call, and sizes
