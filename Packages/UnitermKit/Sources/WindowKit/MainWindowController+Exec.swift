@@ -39,6 +39,9 @@ final class ExecAttachment {
   var values: [String: String] = [:]
   var state: State
 
+  /// The name of the drive a launch is waiting for, once the wait has lasted.
+  var driveWait: String?
+
   /// Counts runs, so the end of an earlier run never changes a later one.
   var run: UInt64 = 0
 
@@ -427,6 +430,8 @@ extension MainWindowController {
   ) {
     let pending = attachment.declaration.package == nil ? nil : attachment.pendingPackage
     let resolve = folderResolver
+    let checks = driverChecks
+    let say = driveWords(of: attachment, in: pane)
 
     attachment.state = .verifying
     refreshExecStatus(of: pane)
@@ -437,7 +442,7 @@ extension MainWindowController {
 
       if let pending {
         unchanged = await Task.detached { pending.package.copyIsUnchanged() }.value
-        interpreterFailure = await Task.detached { pending.interpreterProblem() }.value
+        interpreterFailure = await self?.interpreterFailure(of: pending, by: checks, saying: say)
       }
 
       let stillStarting = { () -> Bool in
@@ -1353,7 +1358,9 @@ extension MainWindowController {
       let checking =
         attachment.declaration.package == nil ? "waits for its folder." : "is being verified."
 
-      return PaneExecStatus(text: "Driver \(program) \(checking)", action: nil)
+      let drive = attachment.driveWait.map { " Waiting for \($0)." } ?? ""
+
+      return PaneExecStatus(text: "Driver \(program) \(checking)\(drive)", action: nil)
 
     case .waitingForApproval:
       return PaneExecStatus(

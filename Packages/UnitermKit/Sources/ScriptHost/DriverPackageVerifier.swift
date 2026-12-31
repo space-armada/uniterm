@@ -49,6 +49,14 @@ public struct VerifiedDriverPackage: Sendable {
   }
 }
 
+/// A driver package as it was read from its own folder, before anything checked it.
+public struct DriverPackageContents: Sendable {
+  /// The package's own folder, with every link resolved.
+  public let source: String
+
+  public let contents: PackageContents
+}
+
 /// Reads a package for an exec driver, the way the app reads a package it receives for a
 /// controller: copy it, check the copy, and admit a native entry's code signature. An interpreter
 /// entry has no signature to admit, and the interpreter is never inspected. A package that
@@ -62,6 +70,15 @@ public enum DriverPackageVerifier {
   public static func verify(
     at path: String, runsRoot: URL, reading: RealPath.Reader = RealPath.system
   ) throws -> VerifiedDriverPackage {
+    try verify(read(at: path, reading: reading), runsRoot: runsRoot)
+  }
+
+  /// The part of `verify` that reads the package's own folder, and so waits on its drive. It makes
+  /// no copy. `progress` is called each time the drive answers, and what it throws ends the read.
+  public static func read(
+    at path: String, reading: RealPath.Reader = RealPath.system,
+    progress: () throws -> Void = {}
+  ) throws -> DriverPackageContents {
     let source: String
 
     switch RealPath.of(path, reading: reading) {
@@ -76,7 +93,18 @@ public enum DriverPackageVerifier {
     case .failed:
       throw ControllerPackageError.io("cannot find the package \(path)")
     }
-    let contents = try PackageSource.read(at: source)
+
+    try progress()
+
+    return DriverPackageContents(
+      source: source, contents: try PackageSource.read(at: source, progress: progress))
+  }
+
+  /// The rest of `verify`, which touches only the private folder under `runsRoot`.
+  public static func verify(
+    _ package: DriverPackageContents, runsRoot: URL
+  ) throws -> VerifiedDriverPackage {
+    let (source, contents) = (package.source, package.contents)
     let manifest = try PackageManifest.checkDriver(
       descriptor: contents.descriptorBytes, signature: contents.signatureBytes,
       counts: contents.counts)

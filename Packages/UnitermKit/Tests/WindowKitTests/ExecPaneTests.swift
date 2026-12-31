@@ -18,6 +18,7 @@ import ProcessTestSupport
 import ScriptHost
 import ScriptTestSupport
 import ScriptWire
+import SourceAccess
 import SourceTestSupport
 import TextViewerApplet
 import XCTest
@@ -115,6 +116,9 @@ final class ExecPaneFixture {
     scripting = WindowScripting(windows: windows, directories: .testing())
     windows.folderResolver = diskFolders
     windows.linkResolver = windows.folderResolver
+    windows.driverPathLooker = { path in
+      FileIdentity.at(path: path).map(DriverPath.found) ?? .absent
+    }
 
     // A hosted choice, as a layout makes, gets its own fixture. Any other gets a slides fixture.
     factory = { [unowned self] choice, directory in

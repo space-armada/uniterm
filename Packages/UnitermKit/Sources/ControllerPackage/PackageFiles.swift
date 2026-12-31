@@ -71,7 +71,11 @@ enum PackageFiles {
     }
   }
 
-  static func readFile(_ path: String, in root: Int32, limit: Int) throws -> Data {
+  /// `progress` is called after each call that the file's drive answered. What it throws ends the
+  /// read.
+  static func readFile(
+    _ path: String, in root: Int32, limit: Int, progress: () throws -> Void = {}
+  ) throws -> Data {
     let file = try openFile(path, in: root)
 
     defer { close(file) }
@@ -86,6 +90,8 @@ enum PackageFiles {
         throw ControllerPackageError.io("cannot read \(path): \(errnoText())")
       }
 
+      try progress()
+
       if count == 0 { return bytes }
 
       bytes.append(contentsOf: buffer[..<count])
@@ -96,7 +102,9 @@ enum PackageFiles {
     }
   }
 
-  static func readOptionalFile(_ name: String, in root: Int32, limit: Int) throws -> Data? {
+  static func readOptionalFile(
+    _ name: String, in root: Int32, limit: Int, progress: () throws -> Void = {}
+  ) throws -> Data? {
     var info = stat()
 
     guard fstatat(root, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -105,7 +113,7 @@ enum PackageFiles {
       return nil
     }
 
-    return try readFile(name, in: root, limit: limit)
+    return try readFile(name, in: root, limit: limit, progress: progress)
   }
 
   /// What a folder holds, as paths relative to it. A link or a special file anywhere throws.
@@ -117,7 +125,7 @@ enum PackageFiles {
   /// that ignores case, and a different spelling of one Unicode name is the same name.
   static func listTree(
     _ root: Int32, what: String, skipping: Set<String> = [],
-    entryBytes: ([UInt8]) -> [UInt8] = { $0 }
+    entryBytes: ([UInt8]) -> [UInt8] = { $0 }, progress: () throws -> Void = {}
   ) throws -> (files: Set<String>, folders: Set<String>) {
     var files = Set<String>()
     var folders = Set<String>()
@@ -166,6 +174,8 @@ enum PackageFiles {
           throw ControllerPackageError.io("cannot read \(path): \(errnoText())")
         }
 
+        try progress()
+
         if info.st_mode & S_IFMT == S_IFDIR, skipKeys.contains(comparison.key(name)) {
           continue
         }
@@ -208,9 +218,11 @@ enum PackageFiles {
   /// The folder must hold the descriptor, the signature when there is one, and the listed files,
   /// and no other file. A file that is not listed could be code the descriptor does not cover.
   static func checkTree(
-    _ root: Int32, matches descriptor: ControllerDescriptor, signed: Bool, what: String
+    _ root: Int32, matches descriptor: ControllerDescriptor, signed: Bool, what: String,
+    progress: () throws -> Void = {}
   ) throws {
-    let tree = try listTree(root, what: what, skipping: Set(descriptor.skipFolders))
+    let tree = try listTree(
+      root, what: what, skipping: Set(descriptor.skipFolders), progress: progress)
     var expected = Set(descriptor.files.keys)
 
     expected.insert(ControllerDescriptor.fileName)

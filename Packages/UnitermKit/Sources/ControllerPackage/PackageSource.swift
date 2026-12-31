@@ -50,19 +50,29 @@ public enum PackageSource {
   /// nothing. No component is followed if it is a link. A link, a FIFO, or any special file
   /// anywhere in the package is refused, listed or not. A file the descriptor does not list is
   /// refused by name, before any file bytes are sent.
-  public static func read(at path: String) throws -> PackageContents {
+  ///
+  /// `progress` is called each time the package's drive answers, so a caller can tell a slow read
+  /// from a stuck one. What it throws ends the read.
+  public static func read(
+    at path: String, progress: () throws -> Void = {}
+  ) throws -> PackageContents {
     let directory = try PackageFiles.openDirectory(path, what: "the package \(path)")
 
     defer { close(directory) }
 
+    try progress()
+
     let descriptorBytes = try PackageFiles.readFile(
-      ControllerDescriptor.fileName, in: directory, limit: ControllerDescriptor.maxBytes)
+      ControllerDescriptor.fileName, in: directory, limit: ControllerDescriptor.maxBytes,
+      progress: progress)
     let signatureBytes = try PackageFiles.readOptionalFile(
-      ControllerSignature.fileName, in: directory, limit: ControllerSignature.maxBytes)
+      ControllerSignature.fileName, in: directory, limit: ControllerSignature.maxBytes,
+      progress: progress)
     let descriptor = try ControllerDescriptor.parse(descriptorBytes)
 
     try PackageFiles.checkTree(
-      directory, matches: descriptor, signed: signatureBytes != nil, what: path)
+      directory, matches: descriptor, signed: signatureBytes != nil, what: path,
+      progress: progress)
 
     var files: [String: Data] = [:]
     var sizes: [String: Int] = [:]
@@ -70,7 +80,7 @@ public enum PackageSource {
 
     for file in descriptor.files.keys.sorted() {
       let bytes = try PackageFiles.readFile(
-        file, in: directory, limit: ControllerDescriptor.maxFileBytes)
+        file, in: directory, limit: ControllerDescriptor.maxFileBytes, progress: progress)
 
       total += bytes.count
 

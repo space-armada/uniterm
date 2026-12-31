@@ -830,6 +830,18 @@ public final class WindowSet {
     }
   }
 
+  /// What says which drive holds a driver's package or interpreter. Every window gets it as it opens.
+  /// The app sets it to the one that asks the lookup helpers, and until then no package is read.
+  public var driverPathLooker: DriverPathLooking = WindowSet.noDriverPathLooker {
+    didSet {
+      for controller in controllers { controller.driverChecks.look = driverPathLooker }
+    }
+  }
+
+  nonisolated static let noDriverPathLooker: DriverPathLooking = { _ in
+    .unchecked(FolderResolution.notConnectedReason)
+  }
+
   /// What ends a driver's process if the app dies. Every window gets it as it opens. Without one,
   /// drivers run unguarded.
   public var childRegistrar: (any ChildRegistrar)? {
@@ -903,6 +915,7 @@ public final class WindowSet {
     controller.scopedOpener = scopedOpener
     controller.folderResolver = folderResolver
     controller.linkResolver = linkResolver
+    controller.driverChecks.look = driverPathLooker
     controller.permissionRequests = permissionRequests
     controller.clipboard = clipboard
     controller.routedOpener = routedOpener
