@@ -5,9 +5,11 @@
 **Purpose:** no program may hold the user at an unsaved question without limit, per ADR-15 C3
 (`spec/adr/ADR-15-program-actions.md:28`), ADR-14 P15 (`spec/adr/ADR-14-controller-authority.md:67`), and the doc comment
 on `UnsavedSettlement` (`AppletKit/UnsavedSettlement.swift:48`).
-**Reach:** a quit only. A program the user ran, with the powers to open a pane and command it, opens a remote-controlled
-map pane in a window other than the one asking and sends `add-pin` while the question is up. A window close is not
-reached. See "Triage, 2026-12-30".
+**Reach:** a quit, and by a second reading a window close too. A program the user ran, with the powers to open a pane
+and command it, opens a remote-controlled map pane and sends `add-pin` before the close or the quit ends. In a quit,
+it opens the pane in a window other than the one asking. In a window close, it opens the pane after the user answers
+Save and before the wait for the saves shows its sheet. Traced, not run. See "Critique 2026-12-30", which corrects
+"Triage, 2026-12-30" on the window close.
 **Observed:** 2026-12-29, in the reach check of the fix for
 [20261222-a-program-that-keeps-editing-a-map-holds-a-close-or-a-quit-at-its-question](20261222-a-program-that-keeps-editing-a-map-holds-a-close-or-a-quit-at-its-question.md)
 
@@ -90,3 +92,38 @@ cover panes that exist at the first question. UTERM-040 accepts that a program l
    not be true of a window with no question, so its wording is part of the call.
 3. Keep it. The bug stays, limited by the opening budget and by room. ADR-14 P15 counts a limit on how often a program
    acts as a bound, so whether this needs a carve-out is part of the call.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, and found the triage above wrong to drop the window close. All of it is from
+reading the code. Nothing was run.
+
+A window close is reached. A program's opens are refused only while a sheet is attached, and a close has a stretch with
+none:
+
+- The user answers Save, so the question's sheet ends and the saves run.
+- `awaitSaves` waits up to 300 ms before it shows its own sheet, in `MainWindowController+SaveWait.swift`, near line 34.
+- A program's `open-pane` can pass the check at lines 659 and 760 of `WindowScripting.swift` in that stretch, and
+  `add-pin` works, since the new pane has not been told it is settling.
+- When the save ends, `run` loops, finds the new pin, and asks again.
+
+A refused open throws before `windows.spend`, so a program that retries until the stretch comes spends no turns on the
+refusals. Don't Save opens no such wait. Not checked: how long the old sheet stays attached, and whether a real save
+lasts long enough to matter.
+
+So the title and the index row, which say "a window close or a quit", are right, and a fix has to cover both.
+
+On the options under "Estimate" above:
+
+- Option 1, telling an applet it is settling as it is made, covers both cases and ranks first. Refusing the edits of a
+  clean new pane matches lines 445-458 of `Applet.swift`, which already cover a tab opened meanwhile.
+- Option 2 as worded, refusing a program's opens while the quit asks, leaves the window close as it is. It has to key
+  on the settlement, and not on a sheet or on the quit.
+- Option 3 stays arguable and is not by design. ADR-14 P15 counts how often a program acts as a bound, and also bars
+  holding the user's attention without limit.
+
+The limit from room in the windows is doubtful. With a sheet on the window that was last key, a program's first pane
+opens a new window, from line 814 of `WindowScripting.swift`. "First" is counted for a connection, at line 84, so a
+program that connects again may avoid the limit. Whether a new connection needs approval again was not checked.
+
+The size stays medium. The tests need a quit with two windows, and a window close answered Save with a slow save.
