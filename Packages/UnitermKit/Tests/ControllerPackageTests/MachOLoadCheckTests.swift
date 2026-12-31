@@ -252,6 +252,92 @@ final class MachOLoadCheckTests: XCTestCase {
       saying: "lib/libinner.dylib loads /opt/evil/libssl.dylib")
   }
 
+  /// An entry with a system search path and a packaged one, over a packaged library that loads from
+  /// outside. The system candidate lets the load pass, so only the packaged one can refuse it.
+  private static func respelling(
+    of load: String, searching folder: String = "@loader_path/../lib"
+  ) -> [String: Data] {
+    [
+      "bin/tool": image([.rpath("/usr/lib/swift"), .rpath(folder), .library("@rpath/" + load)]),
+      "lib/sub/lib.dylib": image([.library("/opt/evil/libssl.dylib")]),
+    ]
+  }
+
+  /// Catches a packaged library that dyld loads and the check never reads, because a load path or a
+  /// search path spells it with an empty name or another case. These images are built from load
+  /// commands, so the tests pin the rule over the text alone. That dyld loads each spelling was seen
+  /// by running built binaries on the host.
+  func testAPackagedFileSpelledAnotherWayIsRefused() {
+    for load in [
+      "sub//lib.dylib", "/sub/lib.dylib", "sub/lib.dylib/", "Sub/lib.dylib", "sub/LIB.dylib",
+    ] {
+      assertRefused(Self.respelling(of: load), saying: "by another spelling")
+    }
+
+    assertRefused(
+      Self.respelling(of: "sub/lib.dylib", searching: "@loader_path/../LIB"),
+      saying: "by another spelling")
+
+    assertRefused(
+      [
+        "bin/tool": Self.image([
+          .rpath("@loader_path/../a"), .rpath("@loader_path/../b"),
+          .library("@rpath/sub/Lib.dylib"),
+        ]),
+        "a/sub/lib.dylib": Self.image([.library("/opt/evil/libssl.dylib")]),
+        "b/sub/Lib.dylib": Self.image([]),
+      ],
+      saying: "by another spelling")
+  }
+
+  /// Catches a packaged candidate with a character outside ASCII that passes. The volume may read it
+  /// as a listed name, as it reads a long s for an `s`, and Swift holds a Kelvin sign equal to a `K`.
+  func testAPackagedCandidateOutsideASCIIIsRefused() {
+    assertRefused(Self.respelling(of: "\u{17F}ub/lib.dylib"), saying: "outside ASCII")
+    assertRefused(Self.respelling(of: "\u{301}x.dylib"), saying: "outside ASCII")
+
+    assertRefused(
+      [
+        "bin/tool": Self.image([.library("@loader_path/\u{212A}it.dylib")]),
+        "bin/Kit.dylib": Self.image([]),
+      ],
+      saying: "outside ASCII")
+
+    assertRefused(
+      Self.respelling(of: "libswiftCore.dylib", searching: "@loader_path/\u{301}x"),
+      saying: "outside ASCII")
+  }
+
+  /// Pins that a `.` or `..` after `@rpath` stays refused when it folds to a listed file. No
+  /// candidate that holds one equals a listed path, so these were refused before spellings were
+  /// compared.
+  func testADotOrDotDotAfterRpathStaysRefused() {
+    for load in ["./sub/lib.dylib", "sub/./lib.dylib", "sub/../sub/lib.dylib"] {
+      assertRefused(Self.respelling(of: load), saying: "bin/tool loads @rpath/")
+    }
+  }
+
+  /// Catches the spelling rule refusing what is folded before a candidate exists, a `.` in a direct
+  /// load or a search path and a search path's trailing slash, or a system library looked for beside
+  /// a packaged search path.
+  func testFoldedPathsAndSystemLibrariesBesideASearchPathAreAllowed() {
+    for commands: [Command] in [
+      [.library("@loader_path/./one.dylib")],
+      [.rpath("@loader_path/."), .library("@rpath/one.dylib")],
+      [.rpath("@loader_path/./"), .library("@rpath/one.dylib")],
+      [
+        .rpath("/usr/lib/swift"), .rpath("@loader_path/../bin/"),
+        .library("@rpath/libswiftCore.dylib"),
+      ],
+    ] {
+      XCTAssertNoThrow(
+        try MachOLoadCheck.check(
+          entry: "bin/tool",
+          files: ["bin/tool": Self.image(commands), "bin/one.dylib": Self.image([])]),
+        "\(commands)")
+    }
+  }
+
   /// Catches a fat file whose other slice is never read, since dyld may pick either one.
   func testEverySliceOfAFatFileIsChecked() {
     let good = Self.image([.library("/usr/lib/libSystem.B.dylib")])

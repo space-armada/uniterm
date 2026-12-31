@@ -236,7 +236,7 @@ Closes the protected-places hole and the lookup across a mount.
 - `PackageFiles` and `SnapshotWriter` open a packaged path one name at a time, split by the helper
 - `MachOLoadCheck` reads every load path through the helper. It refuses a system load path with a `..` before a marked
   name, and one that climbs out of the package that way. A marked name inside the package or a system folder is read
-  as any other name. Amended 2026-12-30; see Decision Log.
+  as any other name. Amended 2026-12-30; see Decision Log. Changed by the user on 2026-12-31; see Decision Log.
 
 **As built:**
 
@@ -248,7 +248,8 @@ Closes the protected-places hole and the lookup across a mount.
   the load commands. No library was loaded through any of these paths.
 - Some load paths go from refused to accepted, each one inside the package or a system folder by the kernel's reading.
   They are a search path `@loader_path/<mark>x` or `@executable_path/<mark>x`, a library `@rpath/<mark>x`, and a path
-  under `/usr/lib/<mark>x` or `/System/Library/<mark>x`. A marked library still cannot be a packaged file.
+  under `/usr/lib/<mark>x` or `/System/Library/<mark>x`. A marked library still cannot be a packaged file. Changed
+  by the user on 2026-12-31; see Decision Log.
 - `PackageFiles` and `SnapshotWriter` refuse a path that holds no name. Each ended the process on one before. No caller
   passes such a path, and the tests of it were added after the run on the unfixed code, so they pin the fix.
 - A skip name with a slash beside a mark is now refused. It matched no folder before, since the walk compares one name
@@ -353,6 +354,10 @@ Closes the protected-places hole and the lookup across a mount.
   under ADR-13 C1: `docs/scripting.md` gives the start-folder rule only to a relative directory, and a string whose first
   byte is a slash was never relative. ADR-13 has no carve-out for a bug fix, so this rests on reading "old meaning" as
   the wire's documented meaning. Both wires are at version 0.
+- 2026-12-31: Changed by the user. `MachOLoadCheck` matches a load to the packaged files by exact spelling. A marked
+  name inside the package is no longer read as any other name: a packaged candidate of a load that holds a character
+  outside ASCII is refused. So a marked search path, or a marked `@rpath` library beside a packaged search path, is
+  refused when it yields such a candidate. A marked name under a system folder is read as before.
 
 ## References
 
