@@ -96,3 +96,64 @@ No retry is proposed. A second write would overwrite what the other program had 
 - `TerminalSurface/GhosttySurfaceView.swift`, and what carries its event to a message
 - Tests for each, with a seam that makes a write answer false. One shared writer would hold that seam. No module that
   `TerminalSurface` and `DataViewerApplet` both use today is an obvious home for it.
+
+## Critique 2026-12-31
+
+A second reading of the code and the probe's source upheld the report. It ran nothing. The size is large: the fix
+crosses the data viewer, the window, the script host, the C shim, and the terminal, and it changes the public
+`ScriptClipboard` protocol. It splits cleanly into the writer with the script's and the driver's writes, then the
+popover, then the inspector, then the terminal.
+
+One cause, two symptoms. The cause is an answer from `setString` that nobody reads.
+
+Places that claim success when the write failed:
+
+- The value popover. `DataViewerApplet/ValuePopover.swift`, lines 124-128, sets "Copied" whatever the write answered.
+- A script's write. `ScriptHost/ScriptConsent.swift`, lines 1408-1411, returns `.ok`, against the docstring's "A
+  failure raises a struct".
+- A driver's write. `WindowKit/MainWindowController+Exec.swift`, lines 1133-1135, replies success.
+
+Places that claim nothing and fail with no notice:
+
+- The inspector. `WindowKit/InspectorCopier.swift`, lines 54-56. Its `written` reaches no UI.
+- The terminal, for a copy the user made. `TerminalSurface/GhosttySurfaceView.swift`, lines 891-894.
+- The terminal, for a program's OSC 52 write, at the same lines. This is the weakest of the six. No source promises
+  anyone a report, and uniterm has no way to answer the program there.
+
+So the title is wrong in its count and in "say they copied". A truer one: "Clipboard writes drop a failed answer, and
+some say they copied".
+
+The three decisions above stand. Additions:
+
+- A failed write does not restore the clipboard. A restore would overwrite what the other program just copied, which
+  is the loss ruled out for screenshots on 2026-12-31, and it would have to read every type before each write. The
+  docstring's "leaves the clipboard as it was" stays true for the failures reported today, which stop before the
+  clear. It gains the one new case: when the write itself fails, uniterm's text is not there, and the clipboard holds
+  what another program put there, or nothing. The comment at `GhosttySurfaceView.swift`, line 854, which says a copy
+  the user made always lands, needs the same correction.
+- Naming the cause rests on the screenshot bug's pending override, which the user has not confirmed. The two are asked
+  together. No write was seen to fail with no rival, so "could not be copied" is a fallback with no observed reach.
+- `TerminalSurface/TerminalCommandCopier.swift`, lines 139-141, reports `.failed` whatever the cause. When the message
+  names the cause, this place follows, or two copies in one terminal explain the same event differently. It already
+  has a `.clipboardChanged` outcome and message.
+- A missed decision: whether a failed OSC 52 write tells the user anything. The user did not press Copy there, so a
+  warning would be about a program's act. It is asked apart from the user's own copy.
+- A missed decision, and an addition to the scope: whether the inspector also speaks when it drops a Copy because the
+  clipboard changed during the encode. It counts that in `dropped` and shows nothing. UTERM-048, lines 488-489,
+  settles that it writes nothing, not that it says nothing. "No addition" is one of the answers.
+
+For whoever builds it.
+
+- One shared writer, and no shared message. The fault repeats because the result of AppKit's `setString` can be
+  ignored with no warning from the compiler. A small writer that returns written, taken by another program, or
+  failed, and whose result may not be discarded, turns a dropped answer into a warning. It holds the count rule and
+  the test seam once. Each place keeps its own words. No existing module fits, so it is a small new target, which
+  needs an entry in `scripts/ui-test-map.txt`.
+- The popover never resets its title. After one good Copy, a second press that fails would still read "Copied" if the
+  fix only skips setting it. The test covers a success and then a failure.
+- A new "copy failed" event needs handling in `TerminalApplet/TerminalApplet.swift`, near line 1940, and in
+  `ReplApplet/ReplApplet.swift`, near line 626.
+- Not checked: uniterm never sets libghostty's `copy-on-select`. When the pinned version's default copies each
+  selection to the general clipboard, the terminal's write also runs on a plain mouse selection, and a warning could
+  show when the user pressed nothing. That is behavior inherited from the library, so it is raised with the user
+  before the terminal's message is settled.
