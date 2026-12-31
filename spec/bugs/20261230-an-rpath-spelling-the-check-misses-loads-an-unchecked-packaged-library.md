@@ -171,3 +171,11 @@ The fix is in `MachOLoadCheck` alone. `SnapshotWriter.finish` already passes eve
   `ControllerDescriptor.swift`.
 
 The tests are the two under "Fix", with a row for each spelling in the decision, in `MachOLoadCheckTests.swift`.
+
+## Correction 2026-12-31
+
+"Critique 2026-12-30" above says that one library reached through two chains of search paths showed no further gap.
+That is wrong. A scratch build on 2026-12-31, with every load path spelled exactly, passed the check while dyld loaded
+a library from outside the package. It is a separate fault in the same function, filed as
+`20261231-a-library-reached-through-two-chains-of-search-paths-is-checked-with-only-the-first.md`. The fix for the
+spelling does not close it.
