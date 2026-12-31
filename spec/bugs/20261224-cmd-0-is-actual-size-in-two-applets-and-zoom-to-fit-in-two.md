@@ -1,12 +1,9 @@
 # Cmd-0 is Actual Size in two applets and Zoom to Fit in two others
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** medium; open design decisions: whether the canvas gains Actual Size, what its 100% means, whether the
-map's Select Last Tab gives up Cmd-9, whether the map gains Default Zoom, and which zoom it returns to. A second
-reading on 2026-12-30 added three: whether two Decision Log entries about the map's keys are reversed, whether the
-canvas stays at 100% through a resize, and what Actual Size does past the zoom limit. See "Critique 2026-12-30"
-**Purpose:** a key means one action across applets, with Actual Size on Cmd-0 and Zoom to Fit on Cmd-9 and the map's
-Cmd-0 as Default Zoom, per `docs/interface-guidelines.md`, lines 15-31, and ADR-17 P1
+**Estimate:** medium; no open design decisions. "Decided 2026-12-31" settles the keys. See "Triage, 2026-12-31"
+**Purpose:** a key means one action across applets, with Actual Size on Cmd-0 and Zoom to Fit on Cmd-9, and an applet
+without an action leaving its key unused, per `docs/interface-guidelines.md`, lines 15-31, and ADR-17 P1
 **Reach:** any user who presses Cmd-0 or Cmd-9, or opens the View menu, with a canvas or map pane focused
 **Observed:** 2026-12-24
 
@@ -154,3 +151,23 @@ The user answered two questions on 2026-12-31.
   these two keys. No Default Zoom is added.
 
 No design call is left open here. UTERM-016 and UTERM-062 need amendments for the map's two keys.
+
+## Triage, 2026-12-31
+
+The bug still reproduces. `BuiltInCommandsTests` passed all 9 tests in the VM, and it asserts the map's Cmd-0 for Zoom
+to Fit Pins and Cmd-9 for Select Last Tab. No test there names the canvas. A source trace shows its Cmd-0 at
+`CanvasCommands.swift`, line 31. The app and its menus were not run.
+
+"Decided 2026-12-31" replaces the earlier choices wherever they differ: the canvas gains no Actual Size, and the map
+gains no Default Zoom. The fix is:
+
+- `CanvasApplet/CanvasCommands.swift`: Zoom to Fit takes Cmd-9. Its doc comment changes with it.
+- `MapViewerApplet/MapViewerCommands.swift`: Zoom to Fit Pins takes Cmd-9, and the tab commands take
+  `keysOff: [1, 2, 3, 9]`. Its doc comment changes with them.
+- `Tests/AppletCatalogTests/BuiltInCommandsTests.swift`: the map test's keys and palette listing change. The canvas
+  needs a test of its keys.
+- `docs/interface-guidelines.md`, line 24, says "In the map, Cmd-0 is Default Zoom". The map has no such command, so
+  the line must say that Cmd-0 is unused there. The key stays assigned to Default Zoom for a map that has one, since
+  the decision does not change that standard.
+- Decision Log entries in UTERM-016 and UTERM-062 record the map's two keys. UTERM-010, lines 999-1001, records the
+  canvas's Cmd-0 as a best guess, and takes an entry too.
