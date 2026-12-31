@@ -307,11 +307,13 @@ final class TextViewerBadgeClearanceTests: XCTestCase {
     return nil
   }
 
-  private func pane(controlled: Bool) throws -> (PaneFrameView, TextViewerApplet, NSWindow) {
+  private func pane(
+    controlled: Bool, width: CGFloat = 700
+  ) throws -> (PaneFrameView, TextViewerApplet, NSWindow) {
     let applet = TextViewerApplet(startDirectory: nil, directories: .testing(), sources: .testing())
     let frame = PaneFrameView(
       paneID: NodeID(rawValue: 1), applet: applet,
-      frame: NSRect(x: 0, y: 0, width: 700, height: 400))
+      frame: NSRect(x: 0, y: 0, width: width, height: 400))
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 700, height: 400), styleMask: [.titled],
       backing: .buffered, defer: false)
@@ -369,5 +371,45 @@ final class TextViewerBadgeClearanceTests: XCTestCase {
       plain.convert(plainDone.bounds, from: plainDone).maxX, plainFrame.maxX, accuracy: 1)
 
     withExtendedLifetime((window, plainWindow)) {}
+  }
+
+  /// Catches a narrow pane whose find field lies under the host's badge, or whose buttons are
+  /// squeezed out of the bar.
+  func testANarrowFindBarClearsTheHostsBadgeAndKeepsItsButtons() throws {
+    // The window keeps its width, so only the pane is narrow.
+    let (frame, viewer, window) = try pane(controlled: true)
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 400))
+
+    window.contentView = root
+    root.addSubview(frame)
+    frame.frame = NSRect(x: 0, y: 0, width: 250, height: 400)
+
+    for _ in 0..<2 {
+      frame.layoutSubtreeIfNeeded()
+      viewer.content.layoutSubtreeIfNeeded()
+    }
+
+    let bar = viewer.content.findBar
+    let field = frame.convert(bar.field.bounds, from: bar.field)
+    let barFrame = frame.convert(bar.bounds, from: bar)
+
+    XCTAssertFalse(frame.controlBadge.isHidden)
+    XCTAssertGreaterThan(field.width, 0)
+    XCTAssertFalse(
+      field.intersects(frame.controlBadge.frame),
+      "\(field) lies under the badge \(frame.controlBadge.frame)")
+
+    for name in ["previous", "next", "close"] {
+      let control = try XCTUnwrap(button("text-viewer-find-\(name)", in: bar))
+      let shown = frame.convert(control.bounds, from: control)
+
+      XCTAssertGreaterThanOrEqual(
+        control.alignmentRect(forFrame: control.frame).width,
+        control.intrinsicContentSize.width - 0.5, "\(name) is cut")
+      XCTAssertTrue(barFrame.contains(shown), "\(name) at \(shown) leaves the bar \(barFrame)")
+      XCTAssertFalse(shown.intersects(frame.controlBadge.frame), "\(name) lies under the badge")
+    }
+
+    withExtendedLifetime(window) {}
   }
 }

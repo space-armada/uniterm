@@ -1,15 +1,17 @@
 # The text viewer's find bar does not fit a narrow pane
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, while measuring the data viewer's find field in a narrow pane
-**Estimate:** small; no open design decisions. The narrow shape follows the user's
-answer for the data viewer and ADR-17 P1. See "Triage on 2026-12-31"
+**Estimate:** small; no open design decisions. The narrow shape "follows from the user's
+answer for the data viewer, the user's choice of one bar, and ADR-17 P1; the user was
+not asked about the text viewer." See "Triage on 2026-12-31"
 **Purpose:** the find bar takes a query and steps through its matches in the text viewer, per its commands in
 `Packages/UnitermKit/Sources/TextViewerApplet/TextViewerCommands.swift`, from line 33. A pane may be 200 points wide,
 per `spec/proposals/UTERM-001-foundation.md`, line 637
 **Reach:** anyone who presses Cmd-F in a text viewer whose bar is narrower than about 330 points with a small match
-count, or 420 with the longest. That is a narrow split pane, or a pane under about 660 points with the contents sidebar
-open. What the bar then looks like in the app is not known
+count, or about 396 with the longest. That is a narrow split pane, or a pane under about 640 points with the contents
+sidebar open. What the bar then looked like in the app was not seen
 
 ## Observed
 
@@ -56,7 +58,7 @@ window off screen. The app, the package tests, and the UI tests were not run, si
 | empty | 293 | whole | chevrons squeezed to nothing | chevrons and Done gone |
 | 1 of 1 | 328 | chevrons squeezed | chevrons gone, Done cut | chevrons and Done gone |
 | 999 of 1000 | 365 | chevrons gone, Done cut | chevrons and Done gone | chevrons, count, and Done gone |
-| 999,999 of 1,000,000+ | 422 | chevrons and Done gone, count cut | the same | the same |
+| 999,999 of 1,000,000+, which the viewer cannot reach | 422 | chevrons and Done gone, count cut | the same | the same |
 
 At 200 points a count that shows is 4 points wide, whatever it says. The field keeps about 158 of its 160 points. A reader loses
 the count and every button. Escape, Return, and Cmd-G were not tried.
@@ -75,9 +77,11 @@ in both, so a fix made in `FindBarView` first takes the same shape.
 
 The other points each have one answer:
 
-- A fixed width of the bar itself picks the shape, not the pane's width or the count's. About 422 points holds the field,
-  the longest count, and the buttons on one line. The badge's reserve adds to it.
-- The badge's reserve applies to whichever line is on top. The field's 160-point minimum yields in the narrow shape.
+- A fixed width of the bar itself picks the shape, not the pane's width or the count's. About 396 points holds the field,
+  the longest count, and the buttons on one line. The viewer stops at 10,000 matches, so the longest status is
+  "10,000 of 10,000+". The badge's reserve adds to the width.
+- The badge's reserve applies to the top line only, since the badge is above the second line. The field's 160-point
+  minimum yields in the narrow shape.
 - The switch changes constraints only, so the field keeps the keyboard during a resize.
 - What a short pane gives up, open for the data viewer, does not arise here. The text viewer has no filter row, and its
   document area shrinks under the bar. This is from the constraints and was not measured with two lines.
@@ -91,3 +95,24 @@ in `FindBarView`, without the shared bar's open call on Done's VoiceOver name. T
 A fix on its own touches `TextViewerApplet/FindBarView.swift`, a new test in `Tests/TextViewerAppletTests/`, and the
 find line of `docs/interface-guidelines.md`. The test opens find in a narrow pane and resizes with find open, with a
 long count, the sidebar, the badge, and keyboard focus.
+
+## Fix note, 2026-12-31
+
+`Packages/UnitermKit/Sources/TextViewerApplet/FindBarView.swift` has two shapes. A bar that cannot hold the field at
+160 points, the longest count, and the buttons on one line puts the count and the buttons on a second line under the
+field. The width it needs is added up from the controls' own sizes and the longest status in the user's number format,
+plus the badge's reserve. It was about 394 points in English with no badge. A count too long for the second line is cut
+at its tail, and VoiceOver and a tooltip keep the whole of it. The one-line bar is 28 points high as before, and the
+two-line bar is 60. Only constraints change between the shapes, so the field keeps the keyboard.
+
+Tests: `Packages/UnitermKit/Tests/TextViewerAppletTests/FindBarLayoutTests.swift`, and
+`testANarrowFindBarClearsTheHostsBadgeAndKeepsItsButtons` in
+`Packages/UnitermKit/Tests/WindowKitTests/TextViewerRemoteWindowTests.swift`. The find line of
+`docs/interface-guidelines.md` states the narrow shape. The bar was not looked at in the app.
+
+What the fix costs, and what it leaves:
+
+- A bar between about 330 and 394 points showed a short count on one line before, and now takes two.
+- With several tabs in a pane 100 points high, the document is nearly gone under a two-line bar, with 8 points left.
+- With the 240-point contents sidebar open, a pane under about 380 points still squeezes the count and then the
+  chevrons. Under about 244 points the bar has no width. That is no worse than before, and hiding the sidebar fixes it.
