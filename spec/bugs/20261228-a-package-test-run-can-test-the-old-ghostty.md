@@ -7,8 +7,9 @@ artifact is picked up without a manual cache clear" (`spec/proposals/UTERM-001-f
 **Reach:** Anyone who runs a `make test-package*` target in a warm build folder after the Ghostty artifact changes, such
 as after editing a patch or switching branches. The VM keeps one `.build` for every branch
 (`scripts/ui-test-vm-guest.sh:19-33`). It was also met in earlier work (`spec/reports/20261207-uterm-050-m1-m3-current-directory-off-main.md:243`).
-**Estimate:** small; no open design decisions. Delete the linked package test binary in each SwiftPM build folder before
-every package test run.
+**Estimate:** small to medium; two open design decisions: what a run deletes, since deleting the test binary alone
+can link the new library against code compiled for the old header; and the change to the As built note in UTERM-050
+that tells a session to touch a source. See "Critique 2026-12-30".
 
 ## Observed
 
@@ -64,3 +65,46 @@ on why SwiftPM missed the change.
 
 The app's Xcode build is still unchecked for a switch between two artifacts that were already built. UTERM-001's As built
 notes saw a relink after a rebuild (`spec/proposals/UTERM-001-foundation.md:502-503`).
+
+## Critique 2026-12-30
+
+A second reading upheld the bug, and found that the fix in the triage above is not complete. It can make a run worse.
+
+The critic built a toy package of two targets with a static xcframework reached through a link, on the host's Swift
+6.4.4 with `--build-system native`. It was not run on uniterm or on the pinned Xcode.
+
+- The miss reproduced. After the link moved, SwiftPM copied the library and reported a complete build with no link. The
+  old library stayed in the binary.
+- With the binary deleted and a struct changed in the header, SwiftPM linked again and did not compile the Swift code
+  that imports the header again. The program died with a bus error.
+- With that importer's object file deleted, it compiled, linked, and ran correctly.
+- With the importer's whole build folder deleted, the build failed for want of `output-file-map.json`.
+
+Eleven of the 15 patches change `ghostty.h`, struct fields and enum cases among them. So deleting the test binary alone
+can link the new Ghostty against `TerminalSurface` objects compiled for the old header. Today the old library and the
+old objects at least match.
+
+Open design decisions:
+
+- What a run deletes. The critic recommends the objects of every target that imports GhosttyKit, which are
+  `TerminalSurface` and `TerminalSurfaceTests`, the latter through `KeyTranslationTests.swift`, line 2. That forces the
+  link too. What the extra compile costs on uniterm is not measured.
+- The As built note at lines 510-511 of
+  `spec/proposals/UTERM-050-current-directory-never-blocks-the-main-thread.md` describes the missing link and says to
+  touch a source. A fix contradicts that text, and the workaround it gives has the same header mismatch, since a
+  changed test file forces a link only.
+
+Two parts of the triage hold. Deleting at every run, and not by a recorded key, is right for a build folder that
+branches share. The `ghostty` recipe reaches every package test and cost target. It also runs for `make build`, which
+could delete files under a package run in the same checkout, so a step in the package recipes is safer. That overlap was
+not tested.
+
+A regression test can exist, against what the triage says. Copy the Makefile and the scripts as `scripts/test-ci.sh`
+does at lines 2642-2747, with a tiny package that has the two target names and two artifacts whose headers differ in a
+struct's layout. Stub `build-ghostty.sh` to switch the link, and do not pass `-o ghostty`, which skips a fix in that
+recipe. Run the real `test-package-select` recipe twice, and have a test check the library's name and a value of the
+struct. Before a fix the second run fails on the old name, and a fix that deletes the binary alone fails on the layout.
+It needs macOS with XCTest. Confirm first that it fails on the pinned Xcode: the host's default build system did link
+again, and kept a stale header.
+
+That test needs no patch moved in the shared checkout. One run on the real package in the VM is still worth having.
