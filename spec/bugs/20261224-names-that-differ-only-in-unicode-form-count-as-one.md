@@ -116,3 +116,47 @@ paths needs a design call, since an approval on APFS may be written in either fo
    It never widens a scope on a share, and an approval on APFS keeps covering both spellings.
 2. Compare bytes everywhere. It never widens a scope, and an approval on APFS written in the other form asks again.
 3. Keep the behavior. An approval can then cover a folder the user did not see.
+
+## Critique 2026-12-31
+
+A second reading of the code, the docs, and the specs upheld the report. It ran nothing. It corrected and added to the
+triage above.
+
+Reach. The NFS check shows what the Mac's client does, against a hand-written server. It does not show how a real share
+comes to hold both forms. A likely producer is a Linux user and a Mac program that each create the same name on one
+export. That part is not checked. A real Linux export would settle it.
+
+Text and tests that say the two forms are one. A fix that compares bytes contradicts each of them, so the design must
+say so, and must not change them as a side effect.
+
+- `spec/proposals/UTERM-015-cross-applet-file-opening.md`, line 695: scope and path compare "as APFS does".
+- `Packages/UnitermKit/Tests/SourceAccessTests/ReadScopeTests.swift`, lines 90-95 and 144-146.
+- `Packages/UnitermKit/Tests/SourceAccessTests/PathRelativePartTests.swift`, lines 44-51.
+- `Packages/UnitermKit/Tests/ControllerTrustTests/LinkedFoldersTests.swift`, lines 183-190.
+- UTERM-092, "How names are compared after the split". Both options in "Fix" reverse it for some caller, not only
+  option 2, since option 1 also compares bytes where the volume is not known.
+
+Decisions the triage missed or misjudged.
+
+- Comparing map keys by bytes is not trivial. On APFS, `ReadScope.union` keeps one directory for the two spellings and
+  lets the newer links win. With byte keys the newer links sit under the other spelling, and the policy writer at
+  `ControllerTrust/ControllerPolicyFile.swift`, lines 869-871, saves the old ones. Keys, `directories`, `==`, and
+  hashing change together, and they depend on the first two decisions.
+- Whether one saved approval may hold both forms. `ReadScope.init(approved:)` and `ControllerPackage/StrictJSON.swift`,
+  lines 146-147, refuse it today. It is a saved-format question under `docs/saved-state.md`.
+- What `.exact` does where there is no volume to ask. Its callers include `ReadScope.isCovered`, `ReadAccess.mayShow`,
+  `HostLaunchScope.allows`, `LinkedFolders`, and the policy file's reader.
+- A further option: compare resolved real paths by bytes. The lookup helper returns the name as stored, at
+  `LookupServing/LookupOperations.swift`, lines 329-336. If both spellings on APFS resolve to one stored name, bytes
+  are right on every volume, and nothing asks a volume which forms it keeps apart. Not confirmed. Check first what
+  `F_GETPATH` returns on APFS and on NFS.
+- Checking whether both spellings open the same file looks at a name the user may not have approved, which UTERM-015's
+  As built text rules out for the scoped open.
+
+More files the fix would touch: `ControllerPackage/ControllerDescriptor.swift`, `ControllerPackage/StrictJSON.swift`,
+`SourceAccess/ReadTrail.swift`, and the image viewer's `FitCache.swift`, lines 43-60. That cache matches by name and
+modification time, so two such images with one time can show each other's cached picture. A second fact from the
+lookup helper would change its wire.
+
+Comparing launch grants and listed image names by bytes needs none of these decisions. Built alone, it would leave the
+approval leak and the wrong-file open in place.
