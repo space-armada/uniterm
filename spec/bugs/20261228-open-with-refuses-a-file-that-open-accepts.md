@@ -6,7 +6,8 @@
 **Reach:** a user who runs File > Open With (`Commands/StandardCommands.swift:64`) on a file that another installed app
 has typed outside every declared type. UTERM-015 records `README.md` typed as `com.unknown.md`
 (`spec/proposals/UTERM-015-cross-applet-file-opening.md:1214`).
-**Estimate:** small; one open design decision, whether a saved choice applies to a file matched through its extension
+**Estimate:** medium; one open design decision, whether a saved choice applies to a file matched through its
+extension. The first option reverses a check that UTERM-073 records as accepted. See "Critique 2026-12-30"
 
 ## Observed
 
@@ -64,3 +65,32 @@ Recorded decisions that bear on it:
 
 Either option also needs `UTERM-015:166`, "lists every applet that declares the file's type", amended to cover the
 extension's types. No ADR or other Decision Log entry on the saved choice for these files was found.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the code and the specs. No test was run and the refusal was not
+reproduced. A type query on this Mac answered `net.daringfireball.markdown` alone for `md`, so this Mac does not show
+the state now.
+
+It is not by design. UTERM-015, lines 1220-1223, records the user choosing the fallback over leaving the refusal, for
+an open from Finder. UTERM-073, lines 95-98, describes Open With's refusal under "Leaves undone".
+`testNoCandidatesMeansNoChooser`, at line 123 of `OpenWithTests.swift`, covers an empty list only. Line 56 of UTERM-073
+is about showing stored choices, and its log at lines 260-264 ties it to a list for undeclared types. It does not
+settle routing.
+
+What the triage above leaves out of each option:
+
+- Option 1 reverses an accepted check of an implemented proposal. UTERM-073, line 185, says "A saved choice for a type
+  that a file matches only through its extension never decides where the file opens", and lines 198-200 record it as
+  held by a test. So option 1 amends that line, and the question to the user names the reversal. The matching check at
+  line 519 of UTERM-015 needs an amendment under either option.
+- Option 2 takes more than hiding the save. `OpenWithModel.storedChoice`, at lines 153-160 of `OpenWith.swift`, answers
+  `.used` whenever the stored applet is a candidate. With the fallback's list, an entry already stored for that type
+  would show as used and come selected, though routing ignores it. Option 2 reports it as `.unused`, and the line's
+  "saving a new choice" wording must not show.
+
+The size is medium, not small. The fix spans FileRouting and WindowKit, changes routing or the chooser's model, and
+amends one or two proposals. `savedAppletTypeID(forType:)`, at line 147 of `FileRouter.swift`, has the same gap, and
+only a test was found calling it.
+
+The critic agrees with option 1. It keeps the exact type as the key, and makes "Always use" do what it says.
