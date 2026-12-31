@@ -298,3 +298,9 @@ The other choices stand, with these requirements.
   tries that ran and failed. Line 338 needs a guard against a total of zero.
 - The best check of the whole fix is the fourth window again, which should print 6, 49, 8, and 3 of 66, and 6 of 12.
   It needs GitHub.
+
+## Decided 2026-12-31, on naming a test
+
+The user answered on 2026-12-31: a test is named only for its own failure. That is a test in xcodebuild's
+`Failing tests:` list, one whose process died, or one that passed the limit for one test. When a whole step, shard,
+or job is cut off or cancelled, no test is named, and the nightly job keeps recording the job's name.
