@@ -127,3 +127,10 @@ opens a new window, from line 814 of `WindowScripting.swift`. "First" is counted
 program that connects again may avoid the limit. Whether a new connection needs approval again was not checked.
 
 The size stays medium. The tests need a quit with two windows, and a window close answered Save with a slow save.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a pane made while the question is up is told at once that a close is under way, so it
+refuses a program's edits. That covers a quit and a window close alike, and delays no open.
+
+No design call is left open here.

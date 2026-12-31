@@ -157,3 +157,11 @@ and 12 canvas helpers, all in a table.
 
 The thirteen rows are right under every option. `ScriptRuntimeTests` already depends on `RepoFiles`, so a test of the
 main module needs no change to the package.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: each module's helpers have rows in that module's own section, and a test checks all
+three modules. The 13 rows are added to the main table, and the browser's 10 missing helpers get rows in the browser's
+section. The test reaches the browser's and the canvas's names through a small new accessor in the C code.
+
+Still open, and small: the shape of a browser row for a helper that is no command, such as `wait-for`.

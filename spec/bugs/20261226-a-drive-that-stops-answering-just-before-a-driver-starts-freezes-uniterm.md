@@ -129,3 +129,11 @@ Related bugs:
   it for reads only. It also saw a stuck lookup helper not hold uniterm, which favors a launcher.
 
 Not checked: whether SIGKILL ends a stuck launcher, and whether a stuck `posix_spawn` holds a quit on SMB.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a proposal designs a launcher. A small bundled launcher changes folder and runs the
+program, so no thread of uniterm's can get stuck. The proposal settles what the pane shows meanwhile, rechecking
+approval after the wait, a late failure, and which open-file limit a driver gets.
+
+The proposal is not written yet. This bug's status changes to `proposed` when it is.
