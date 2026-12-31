@@ -2,6 +2,7 @@
 
 **Status:** open
 **Observed:** 2026-12-30
+**Estimate:** small; one open design decision, what gives way in a narrow pane
 **Purpose:** find takes a query and steps through its matches, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:415`. A field with no width cannot show the query.
 **Reach:** anyone who presses Cmd-F in a data viewer in a narrow split pane. A pane may be 200 points wide.
@@ -37,3 +38,42 @@ hiding the caption or the count. A second line hides nothing.
 
 [One shared find bar](20261224-the-text-and-data-viewers-each-build-a-find-bar.md) is already chosen for both viewers,
 so settle this with it.
+
+## Triage on 2026-12-31
+
+Still a bug. "Move the data viewer's filter to its own line in a narrow pane" fixed no cause cited here. It changed
+`FilterRow`, and `FindStrip` (`FilterFindChrome.swift` line 356) has no narrow shape. This file was filed after that
+commit. `testTheFilterFieldKeepsItsRoomInANarrowPane` (`DataViewerAppletTests/DataViewerViewTests.swift` line 583)
+never opens find, and no test or review screenshot shows the find bar in a narrow pane.
+
+Reproduced with a throwaway program outside the repo, compiled on the Mac from the current `FilterRow`, `FindStrip`,
+and `FindBarView` source, with the data viewer's header constraints copied by hand. Neither the app nor the VM was run.
+
+- With "1 of 1 match", the find field was 163.5, 113.5, 23.5, and 0 points at pane widths 400, 350, 260, and 200. These
+  match the table above.
+- With "1 of 2 matches in 2 of 3", it was 0 at 260.
+- At 200 the program did not run past the edge as the table shows. It squeezed the buttons instead, and with the longer
+  count Done had no width. The constraints cannot all hold, so which one gives way can differ.
+
+A pane may be 200 points wide, per `spec/proposals/UTERM-001-foundation.md` line 637.
+
+### The design call
+
+No Decision Log entry under `spec/proposals/`, no ADR, and no line of `docs/interface-guidelines.md` says what the find
+bar does in a narrow pane.
+
+Recommended: a second line for the count and buttons, as `FilterRow` does. A second line alone is not enough at 200
+points. The count and three buttons with their spacing need 191.5 points with "1 of 1 match", and the pane leaves 184.
+So the count also has to truncate, with its whole text still readable by VoiceOver, or take a line of its own. Hiding
+the caption frees 35 points and leaves the field about 0 to 30 at 200. Hiding the count loses what find reports.
+
+### Apart from the shared find bar
+
+Yes, it can be fixed apart from
+[the two find bars](20261224-the-text-and-data-viewers-each-build-a-find-bar.md). The fix is in `FindStrip`, and needs
+none of that bug's open calls. Moving to the shared bar does not fix this one: `FindBarView` asked for 300.5 points with
+no count and 328 with "1 of 1" in the same program. So the shared bar needs a narrow shape too, whichever lands first.
+Fixed first, this layout has to move into the shared bar with it.
+
+A fix touches `DataViewerApplet/FilterFindChrome.swift`, the count's compression priority in
+`DataViewerApplet/DataViewerView.swift` line 190, and a test in `DataViewerViewTests.swift`.
