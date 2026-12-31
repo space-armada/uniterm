@@ -7,9 +7,8 @@ artifact is picked up without a manual cache clear" (`spec/proposals/UTERM-001-f
 **Reach:** Anyone who runs a `make test-package*` target in a warm build folder after the Ghostty artifact changes, such
 as after editing a patch or switching branches. The VM keeps one `.build` for every branch
 (`scripts/ui-test-vm-guest.sh:19-33`). It was also met in earlier work (`spec/reports/20261207-uterm-050-m1-m3-current-directory-off-main.md:243`).
-**Estimate:** small to medium; two open design decisions: what a run deletes, since deleting the test binary alone
-can link the new library against code compiled for the old header; and the change to the As built note in UTERM-050
-that tells a session to touch a source. See "Critique 2026-12-30".
+**Estimate:** medium; no open design decisions. What a run deletes and the UTERM-050 note are settled under
+"Decided 2026-12-31". See "Triage, 2026-12-31".
 
 ## Observed
 
@@ -116,3 +115,22 @@ Ghostty, `TerminalSurface` and `TerminalSurfaceTests`. That forces a compile and
 library. The compile time it adds to a run is measured when it is built.
 
 No design call is left open here. The As built note in UTERM-050 that says to touch a source file is amended with it.
+
+## Triage, 2026-12-31
+
+Traced, not run. No package test recipe in the `Makefile` deletes anything or forces a link, so the bug is still open.
+The repro moves a patch and builds another Ghostty, which this run did not do.
+
+What the decision leaves to the build follows from it or from code already here.
+
+- The step sits in every recipe that runs `swift test`, each on its own scratch folder: the four `test-package*`
+  targets, `test-helper-sandbox`, `test-webkit-smoke`, `fuzz`, and the cost targets. It does not sit in the `ghostty`
+  recipe, which `make build` also runs, so a build could delete files under a package run.
+- It deletes the object files and keeps each target's build folder. Without the folder's `output-file-map.json` the
+  critic's toy build failed.
+- The test-name fixture in `scripts/test-ci.sh`, at `expect_filters`, runs the real `test-package-select` recipe in the
+  checkout. It needs a scratch folder of its own, or `make test-ci` would delete the checkout's objects.
+- The regression test is the two-artifact toy package under "Critique 2026-12-30", run through the real recipe. It
+  needs XCTest, so this Mac runs it only in the VM. It has not been run on the pinned Xcode 26.6.
+- If that run shows SwiftPM keeping a module compiled from the old header, `scripts/drop-ghosttykit-modules.sh` already
+  deletes such modules for the Xcode build, and fits the scratch folder too.
