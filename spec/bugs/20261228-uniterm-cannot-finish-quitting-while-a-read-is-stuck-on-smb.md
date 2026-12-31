@@ -1,10 +1,11 @@
 # uniterm cannot finish quitting while a read is stuck on an SMB share
 
-**Status:** open
+**Status:** proposed. [UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) carries it, with the open
+question on holding an open file.
 **Observed:** 2026-12-28
 **Estimate:** large; [UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) settles where reads go
 and has not built it yet. One design decision is open, found on 2026-12-30: whether uniterm still holds, checks, and
-closes the open file once a helper reads it. See "Critique 2026-12-30". It waits on two tests, per "Decided 2026-12-31"
+closes the open file once a helper reads it. See "Critique 2026-12-30". Its tests ran on 2026-12-31; see "Quit tests, 2026-12-31". Before that it waited on them, per "Decided 2026-12-31"
 **Purpose:** the viewers show the user's files, per `README.md` line 6, and a drive that stops answering must not keep
 uniterm from quitting and starting again, per `spec/adr/ADR-07-failure-isolation.md` P2, line 17, and the Summary of
 UTERM-091, line 31
@@ -151,7 +152,7 @@ The user answered on 2026-12-31: two tests run first. A quit with only a `close`
 check stuck, show whether either keeps uniterm from quitting. Whether uniterm still holds the open file waits on that
 result. Until then the user's decision of 2026-12-25 stands, that the helper passes the open file to uniterm.
 
-The tests have not been run yet.
+The tests ran later that day. See "Quit tests, 2026-12-31".
 
 ## Triage 2026-12-31
 
@@ -198,3 +199,82 @@ the two tests run.
 The user answered on 2026-12-31: the three quit tests run now, in the test VM, against an SMB server set up inside it
 and removed after. Their results are recorded here. The open question goes into UTERM-091, and this bug is marked as
 carried by that proposal.
+
+## Quit tests, 2026-12-31
+
+The three tests ran in the VM `uniterm-ui2`, on macOS 26.6.2, against two SMB servers inside it, both on loopback.
+The server, the share, and the test user were removed after. Each test ran once on each server.
+
+### How they ran
+
+They ran in a changed form. uniterm's own code did not make the calls. A probe library, loaded into the uniterm
+process with `DYLD_INSERT_LIBRARIES`, opened one 16 MB file of the share and read its first 16 bytes. On a command it
+then called `fstat` or `close` on that descriptor, on a thread of its own. So the process was uniterm, with its
+windows, its helpers, and its usual quit, and the open file and the stuck call were the probe's. uniterm opened no
+file of the share itself, so its `LookupFileChecks` and `LookupFileCloser` queues were not in the runs. `lsof` named
+uniterm as the file's only holder before each freeze.
+
+- The app was the debug build that the VM's last UI run left, built 2026-12-31 18:10 UTC, started from its binary with
+  the settings, layout, and browser folders that a UI test sets, each in a scratch folder.
+- The first server was Apple's `smbd`, with a share of a new local user's folder, mounted with `mount_smbfs`. The
+  mount negotiated SMB 3.0.2, with file leases. Limited to the SMB 2 family in `nsmb.conf`, it took SMB 2.1, still
+  with leases. No setting that turns leases off was found.
+- The second server was impacket 0.13.1, on port 1445, as in the runs of 2026-12-28. Its mount negotiated SMB 2.002,
+  which has no leases.
+- The file sat open for 45 seconds. Then a `pfctl` rule dropped every loopback packet of the server's port. The
+  `fstat` or `close` came 3 seconds later, and the quit 12 to 18 seconds after that.
+- The quit was `osascript -e 'tell application id "dev.uniterm.app" to quit'`, not a key press. With no file open and
+  the share frozen, it ended uniterm in 0.44 seconds.
+- `ps` was read every 0.2 seconds for 150 seconds after the quit. A process still there was then sampled, sent
+  `kill -9`, and watched until the server answered again, about 196 to 218 seconds after the quit.
+- A control ran on each server: the same steps with a `pread` of 4096 bytes stuck, which is this bug.
+
+### Results
+
+| Test | Apple's `smbd`, SMB 3.0.2 with leases | impacket, SMB 2.002 without leases |
+| ---- | ---- | ---- |
+| Only a `close` stuck | Could not be made. The `close` returned 0 at once on the frozen share. uniterm then quit in 0.34 s | The `close` blocked. uniterm did not end in 150 s. It ended 8.4 s after the server answered |
+| Only a file check stuck | The `fstat` blocked. uniterm did not end in 150 s. It ended 0.6 s after the server answered | The `fstat` blocked. uniterm did not end in 150 s. It ended 8.1 s after the server answered |
+| Nothing stuck, one open file held | uniterm quit in 0.45 s | uniterm did not end in 150 s. It ended 20.3 s after the server answered |
+| Control: a `pread` stuck | uniterm did not end in 150 s. It ended 0.8 s after the server answered | uniterm did not end in 150 s. It ended 8.5 s after the server answered |
+
+- In every run that did not end, `ps` showed the process as exiting, `?E`, within 0.5 seconds of the quit, and
+  `kill -9` changed nothing. These match "Observed" above.
+- A sample before the quit shows the stuck thread in each such run, such as `do_close` in `close` of
+  `libsystem_kernel.dylib`, and `do_fstat` in `fstat`. In the held runs it shows no probe thread in a file call.
+- No stack of the exiting process was had. `sample` said it "cannot examine process" with and without `sudo`, and
+  `spindump` reported no samples for it.
+- On impacket the stuck `fstat` run and the stuck `close` run also held the open file, which alone holds the quit
+  there. On Apple's server the held file alone did not hold the quit, so that `fstat` run shows the `fstat` by itself.
+- A `sample` of uniterm taken while a `pread` was stuck stayed as an exiting process itself until the server
+  answered. It had already written its file.
+- The first `pread` control on Apple's server read a part of the file that was in the cache. It returned at once, and
+  uniterm quit in 0.36 s with the file still open. The table's control read a part not read before.
+
+The scripts, logs, and samples are in the session's scratch folder and not in the repo.
+
+### What the results say about the open question
+
+This is evidence for the question in UTERM-091, "Whether uniterm keeps holding an open file of a frozen SMB share".
+It does not answer it.
+
+- A stuck `fstat` of a file on the share kept uniterm from quitting on both servers, as a stuck read does.
+- A stuck `close` kept uniterm from quitting on the server where a `close` could be made to block.
+- An open file with nothing stuck kept uniterm from quitting on impacket and not on Apple's server. So whether a held
+  file holds the quit depended on the server or the SMB version.
+- On Apple's server the `close` and the quit did not wait for the server. File leases are a likely reason, since that
+  mount had them and impacket's did not. That was not tested: no run had Apple's server without leases, or a lease
+  that another client's open had taken away.
+- The process that makes the call is what stays. That is the same as for a read, and the runs give no sign that
+  `fstat` and `close` differ from `pread` in it.
+
+### Not covered
+
+- uniterm's own `LookupFileChecks` and `LookupFileCloser` paths, and a file that waits behind a drive's four places.
+  The states were made by the probe.
+- A real file server or NAS, a mount made by Finder's Connect to Server, a server on another machine, and the host's
+  newer macOS.
+- A freeze that holds back only some calls, and a server whose process is stopped while its connection stays up.
+- A second run of each test. Each ran once on each server.
+- Starting uniterm again while the old process stayed, and the ways out. "Observed" and "Ways Out" above still rest
+  on 2026-12-28.

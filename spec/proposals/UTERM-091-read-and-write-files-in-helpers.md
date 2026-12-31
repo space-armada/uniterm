@@ -238,7 +238,8 @@ happen there.
 
 Added 2026-12-31; see Decision Log. The question comes from
 [uniterm cannot finish quitting while a read is stuck on an SMB share](../bugs/20261228-uniterm-cannot-finish-quitting-while-a-read-is-stuck-on-smb.md).
-It is not answered here. It waits on three quit tests in the test VM, which have not run.
+It is not answered here. The three quit tests it waited on ran on 2026-12-31, once on each of two SMB servers in the
+test VM. Their results are in the bug file, under "Quit tests, 2026-12-31".
 
 This proposal does not say whether uniterm still receives, checks, and closes the open file once a helper reads it.
 Two records pull apart:
@@ -378,7 +379,7 @@ open file held and nothing stuck. The answer says which milestone checks them.
 - 2026-12-31: "Whether uniterm keeps holding an open file of a frozen SMB share" is added as an open question.
   "Design Decisions (Open)" said "None." before. The user answered that three quit tests run first, in the test VM
   against an SMB server set up inside it, and that the decision of 2026-12-25 in UTERM-089 stands until their result
-  is in. The tests have not run.
+  is in. The tests ran later that day, and the bug file holds their results. The question is still open.
 
 ## References
 
