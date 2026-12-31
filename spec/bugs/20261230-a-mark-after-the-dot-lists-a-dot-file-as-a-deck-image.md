@@ -1,7 +1,6 @@
 # A folder deck lists a dot file whose name has a combining mark after the dot
 
 **Status:** open
-**Estimate:** small for the deck's own tests, medium with the sibling sites; one open design call, which sites change.
 **Purpose:** a folder deck skips names that start with a dot, such as AppleDouble files, per `docs/scripting.md` lines
 947 to 949 and the doc comment on `InputFile.isImageName`.
 **Reach:** a user who runs a declared script on a folder that holds a hidden image named `.`, then a combining mark or a
@@ -62,3 +61,34 @@ Candidates for the call, the recommended one first:
 3. `isImageName` only, which leaves the PDF read as text.
 
 `FolderScan.swift` line 124 already tests a listed name's first byte for the dot.
+
+## Critique 2026-12-30
+
+A second reading confirmed the fault and did not find anyone shown to meet it. The estimate is removed until the reach
+is shown. The bug stays open.
+
+The purpose holds. `docs/scripting.md`, lines 947-949, the doc comments in `ScriptInputFile.swift`, and line 422 of
+UTERM-029 all require that a dot file is skipped. No contract was found for the present behavior.
+
+The paths traced, with a probe that matches the triage's:
+
+- A dot, then a combining mark, a zero-width joiner, or U+FE0F, passes `isImageName`, at line 391. An AppleDouble name
+  that starts with `._` is still skipped, even with a mark after it. The deck gets one slide more. Nothing is gained by
+  sending such a name on purpose.
+- U+0600 or U+06DD before the extension leaves the image out with no word. A PDF named that way falls to the text path,
+  at line 233, and is refused as over 8 MiB or as not UTF-8. A rename cures both. Those signs normally stand before
+  digits. A name that ends in U+06DD is the likeliest real case, and nobody has shown one.
+- An ordinary accent or joiner before the dot, such as `x` and U+0301 before `.png`, works.
+
+One program can make the deck's first kind of name unasked:
+[a download named with a dot and a combining mark](20261230-a-download-named-with-a-dot-and-a-combining-mark-stays-hidden.md).
+A page can leave such a file in the Downloads folder. A deck run on that folder would then show it. Nobody has run
+that.
+
+When the user keeps this open as a bug, which sites change is still an open design call. UTERM-092 covers slashes only,
+and ADR-19 leaves out when two names count as the same. The critic recommends `isImageName` and `isPDFName` together,
+since both break the same doc and the change is small, with the download name and the Photos library in bugs of their
+own. One test for every site is a medium change or more. It spans three modules, `BrowserModel` does not depend on
+`PathNames`, per line 236 of `Package.swift`, and the list of sites above leaves out `ScreenshotNaming.swift`.
+
+Not run: the deck's listing and the PDF path. Both were read in the code.
