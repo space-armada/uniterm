@@ -115,16 +115,28 @@ final class ExecStrictDecodeTests: XCTestCase {
   }
 
   /// Catches a retired name that is read, or one refused without being named as retired. Each
-  /// entry of the shipped table is sent. The table is empty today, so the second half builds a
-  /// table of its own to prove the refusal itself, and it fails when the mechanism stops naming
-  /// what it retires.
+  /// entry of the shipped table is sent, a value inside a frame that is otherwise whole. The second
+  /// half builds a table of its own, so it fails when the mechanism stops naming what it retires,
+  /// whatever the shipped table holds.
   func testEveryRetiredNameIsRefusedByNameAndTheMechanismWorks() {
     for name in ExecRetired.names {
-      let line =
-        name.key.map { #"{"type":"\#(name.messageType)","\#($0)":1}"# }
-        ?? #"{"type":"\#(name.messageType)"}"#
+      var line = #"{"type":"\#(name.messageType)""#
 
-      XCTAssertTrue(refusal(line).contains("retired"), line)
+      if let value = name.value, let key = name.key {
+        line += #","id":1,"pane-id":"p:1","\#(key)":"\#(value)""#
+      } else if let key = name.key {
+        line += #","\#(key)":1"#
+      }
+
+      line += "}"
+
+      let text = refusal(line)
+
+      XCTAssertTrue(text.contains("retired"), line)
+
+      if let replacement = name.renamedTo {
+        XCTAssertTrue(text.contains("renamed to \"\(replacement)\""), text)
+      }
     }
 
     let synthetic = [
@@ -152,7 +164,7 @@ final class ExecStrictDecodeTests: XCTestCase {
   func testNoRetiredTypeIsLive() {
     let live: Set<String> = [
       "hello", "command", "find", "layout", "clipboard-read", "clipboard-write", "declare-commands",
-      "error",
+      "request-read", "capture", "read-capture", "discard-capture", "error",
     ]
 
     for name in ExecRetired.names where name.key == nil {

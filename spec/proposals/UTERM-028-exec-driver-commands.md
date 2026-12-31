@@ -235,6 +235,7 @@ revocation. (autonomous) Amended 2026-12-02; see Decision Log.
   it needs no frame.
 - An invocation is `{"type":"invocation","command":…,"pane":…,"input":…}`. The `pane` is the identity string from the
   hello's `pane-id`. The input is `{"kind":"palette"}` or `{"kind":"key","key":…}`.
+  Changed by the user on 2026-12-31; see Decision Log.
 
 Rationale: a reply that waits for the user's answer is how a driver's clipboard and layout requests already work. A
 Janet controller learns of a revocation when its pending read fails. A driver has no pending read, so without the
@@ -436,6 +437,7 @@ Amended 2026-12-02; see Decision Log.
 - 2026-12-04: Superseded in part by UTERM-066. "How a driver gets the power" said nothing is remembered across runs,
   since a driver has no verified identity. UTERM-066 M1 gives a driver started from a package a verified identity, and
   UTERM-066 M2 lets such a driver keep remembered approvals. A driver started from a bare executable still asks each run.
+- 2026-12-31: Changed by the user. An invocation names its pane `pane-id`, as the hello does, and carries no `pane`.
 
 ## References
 

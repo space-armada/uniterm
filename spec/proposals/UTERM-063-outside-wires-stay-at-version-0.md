@@ -158,7 +158,7 @@ names the field and the fix is the only signal left.
 ### A changed meaning is refused, never reinterpreted
 
 Decision: while an external version is at 0, a message an older program sends is either read with its old meaning or
-refused. It never acts under a new meaning. Three rules keep this:
+refused. It never acts under a new meaning. Three rules keep this: Changed by the user on 2026-12-31; see Decision Log.
 
 - A change of meaning never reuses a field name, message type, tag, or enumerated value. The changed thing takes a new
   name, and the old one is retired. The meaning of an omitted key or field is part of its message's meaning. Changing
@@ -522,6 +522,10 @@ These guards are changes at version 0, so C1 covers them. No other in-place chan
 - 2026-12-06: Superseded in part by UTERM-040. Its M2 removed the map's command-pin snapshot, so the internal
   versions in "What the freeze covers" and the check's milestone item name a version that no longer exists. The
   freeze and the check are unchanged. `spec/declared-stable-versions.md` no longer names the snapshot.
+- 2026-12-31: Changed by the user. "A changed meaning is refused, never reinterpreted" gains a line: an omission that
+  is refused may gain a meaning under the same message name, since no older program's message can be misread. The exec
+  wire's `capture` with no `of` now captures the tab. The exec table of retired names holds a retired value too, and
+  the value `content` is retired by name.
 
 ## References
 

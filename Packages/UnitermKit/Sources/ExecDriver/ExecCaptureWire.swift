@@ -2,8 +2,8 @@ import AppletKit
 
 /// What a capture frame shows of its pane, as the wire spells it.
 public enum ExecCaptureTarget: String, Sendable, Equatable {
-  /// The selected tab's content alone.
-  case content
+  /// The content of one tab alone.
+  case tab
 
   /// The whole applet view, with the applet's own chrome.
   case pane

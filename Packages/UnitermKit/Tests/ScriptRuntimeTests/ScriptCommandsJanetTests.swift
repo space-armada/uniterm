@@ -65,7 +65,7 @@ final class ScriptCommandsJanetTests: XCTestCase {
     }
 
   private static func event(_ name: String, input: String = "palette") -> ScriptValue {
-    .record(["name": .string(name), "pane": .string("p:1"), "input": .string(input)])
+    .record(["name": .string(name), "pane-id": .string("p:1"), "input": .string(input)])
   }
 
   private static func reply(
@@ -129,7 +129,8 @@ final class ScriptCommandsJanetTests: XCTestCase {
       (def event (uniterm/next-command reader 250))
       (assert (= (event :name) :next-slide))
       (assert (= (event :input) :right))
-      (assert (= (event :pane) "p:1"))
+      (assert (= (event :pane-id) "p:1"))
+      (assert (nil? (event :pane)))
       (assert (nil? (uniterm/next-command reader 0)))
       """, host: host)
 
@@ -283,8 +284,8 @@ final class ScriptCommandsJanetTests: XCTestCase {
       (assert (= (chosen :name) :open-build))
       (assert (= (chosen :input) :menu-bar))
       (assert (= (chosen :value) "41"))
-      (assert (nil? (chosen :pane)))
-      (assert (nil? (chosen :window)))
+      (assert (nil? (chosen :pane-id)))
+      (assert (nil? (chosen :window-id)))
       (assert (= (length (keys chosen)) 3))
       (def action (uniterm/next-command reader 100))
       (assert (nil? (action :value)))

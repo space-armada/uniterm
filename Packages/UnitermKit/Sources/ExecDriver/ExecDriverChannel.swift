@@ -128,10 +128,10 @@ public final class ExecDriverChannel: AppletEventSink {
 
     /// A read of one chunk of a kept capture. The reply is `{"data": ..., "offset": ...}`. The
     /// channel holds the read until its reply has room in the outbound queue.
-    case readResult(handle: String, offset: Int)
+    case readCapture(handle: String, offset: Int)
 
     /// Frees a kept capture. The reply is an empty object.
-    case discard(handle: String)
+    case discardCapture(handle: String)
   }
 
   /// Opens the paths a driver's command names, inside the driver's read grant, and says what the
@@ -522,8 +522,8 @@ public final class ExecDriverChannel: AppletEventSink {
 
     case (.greeting, .command), (.greeting, .find), (.greeting, .layout),
       (.greeting, .clipboardRead), (.greeting, .clipboardWrite), (.greeting, .declareCommands),
-      (.greeting, .requestRead), (.greeting, .capture), (.greeting, .readResult),
-      (.greeting, .discard):
+      (.greeting, .requestRead), (.greeting, .capture), (.greeting, .readCapture),
+      (.greeting, .discardCapture):
       end(.failed("it sent a command before its hello"))
 
     case (
@@ -591,9 +591,9 @@ public final class ExecDriverChannel: AppletEventSink {
     case (.connected, .capture(let id, let pane, let of, let tab)):
       ask(.capture(pane: pane, of: of, tab: tab), id: id)
 
-    case (.connected, .readResult(let id, let handle, let offset)):
+    case (.connected, .readCapture(let id, let handle, let offset)):
       // The reply's frame is tagged, so a revocation can replace it while it waits to be written.
-      holdIfRead(named: "read-result", id: id) { [self] in
+      holdIfRead(named: "read-capture", id: id) { [self] in
         guard let host else {
           return answer(
             id: id,
@@ -601,13 +601,13 @@ public final class ExecDriverChannel: AppletEventSink {
               AppletCommandError(.refused, "this pane's driver may act only on its pane")))
         }
 
-        host(.readResult(handle: handle, offset: offset)) { [weak self] in
+        host(.readCapture(handle: handle, offset: offset)) { [weak self] in
           self?.answer(id: id, with: $0, kind: .captureRead(id: id))
         }
       }
 
-    case (.connected, .discard(let id, let handle)):
-      ask(.discard(handle: handle), id: id)
+    case (.connected, .discardCapture(let id, let handle)):
+      ask(.discardCapture(handle: handle), id: id)
 
     case (_, .refusal(let text)):
       end(.refused("The driver refused uniterm: \(StatusText.bounded(text, maximumBytes: 256))"))
@@ -777,10 +777,10 @@ public final class ExecDriverChannel: AppletEventSink {
   /// How many reads wait for room.
   public var heldReadCount: Int { heldReads.count }
 
-  /// Runs a command at once, unless it is a read of a kept result. Such a read waits until the
-  /// outbound queue has room for its reply, and it resolves its handle when it runs, so a handle
-  /// freed while it waited answers as a freed handle does. A read past the held count is refused
-  /// with `busy`, and the driver stays connected.
+  /// Runs a request at once, unless it is a read of a kept capture or result. Such a read waits
+  /// until the outbound queue has room for its reply, and it resolves its handle when it runs, so a
+  /// handle freed while it waited answers as a freed handle does. A read past the held count is
+  /// refused with `busy`, and the driver stays connected.
   private func holdIfRead(named name: String, id: JSONValue, run: @escaping @MainActor () -> Void) {
     guard ExecProtocol.heldCommands.contains(name) else { return run() }
 

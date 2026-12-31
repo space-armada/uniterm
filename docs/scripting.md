@@ -52,8 +52,9 @@ A reply or an event from an applet with tabs names the tab it is about. A viewer
 `pin-selected` events carry the same three keys. An exec driver reads them as strings. A program learns a tab's
 identity from the call that made or found it, and sends it back with every later command.
 
-A reply uses the keys `:window-id`, `:pane-id`, and `:tab-id`. The keys `:window`, `:pane`, and `:tab` are retired, and
-no reply carries them.
+Every message names a place by the keys `:window-id`, `:pane-id`, and `:tab-id`, or their JSON spellings, whether the
+program sends it or reads it. The keys `:window`, `:pane`, and `:tab` are retired. No reply, event, or frame from
+uniterm carries them, and one that a program sends is refused.
 
 ## What a Call Takes
 
@@ -62,7 +63,7 @@ calls, `open-file` alone has an optional target.
 
 - A pane-level call takes a pane identity. These are `open-pane`, `open-tab`, `open-file`, and `request-layout`, and an
   applet command that acts on the pane as a whole, such as the browser's `open`.
-- `open-file` takes its pane identity as the optional `:pane`. Without it, the file opens by placement, in a new pane
+- `open-file` takes its pane identity as the optional `:pane-id`. Without it, the file opens by placement, in a new pane
   beside the program's own pane. That works only when the file's applet never takes a file in place. See
   [Opening a File](#opening-a-file) for where a program in no uniterm tab places it.
 - A call on an applet with tabs takes a tab identity. This holds for `send-command` and `send`. A pane identity is
@@ -260,9 +261,9 @@ own title. A name repeated within one kind is refused.
   `:selected` are strings of at most 256 bytes, never cut. The layout as JSON is at most 32 KiB, and an SF Symbol name at most 128 bytes.
 - Before the first call, the drop-down holds only uniterm's lines. The layout belongs to the run. `remove-menu-bar-icon`
   keeps it, and the next icon shows it. It goes when the run's authority ends.
-- Choosing a row records a command event, read through `command-events` and `each-command`. Its `:input` is
-  `:menu-bar`. It has no `:pane` and no `:window`. An entry's event also has a `:value`, the string the script set. An
-  action's event has none.
+- Choosing a row records a command event, read through `command-events` and `each-command`. Its `:input` is `:menu-bar`.
+  It has no `:pane-id` and no `:window-id`. An entry's event also has a `:value`, the string the script set. An action's
+  event has none.
 - Choosing a row brings nothing forward, and the drop-down works while another app is in front. Choosing an entry moves
   no checkmark. The checkmark moves when the next layout selects the entry.
 - A stopped script keeps its icon, dimmed. Its drop-down shows uniterm's header, a line that says it is stopped, and
@@ -303,7 +304,7 @@ file, and a choice you saved for its type holds. The call never walks to a pane,
 never hands the file to another app.
 
 ```janet
-(uniterm/open-file "/Users/me/notes/plan.md" :pane viewer)
+(uniterm/open-file "/Users/me/notes/plan.md" :pane-id viewer)
 (uniterm/open-file "/Users/me/project")
 ```
 
@@ -320,16 +321,17 @@ never hands the file to another app.
   moved since the script asked, the question waits in the banner behind an Open button, and the call waits with it.
   Dismissing it ends the call as `:refused`, with "The open was cancelled."
 - A script that exits, or loses its control, withdraws the opens and commands it is still waiting on.
-- With `:pane`, a pane identity the script may control, the file opens as a tab in that pane. The pane must be the
+- With `:pane-id`, a pane identity the script may control, the file opens as a tab in that pane. The pane must be the
   applet that opens the file, and that applet must take a file as a tab. Two opens naming one pane land in it as two
   tabs.
-- With no `:pane`, the file opens in a new pane only when its applet never takes a file in place, such as the terminal
-  for a folder. The new pane goes beside the script's own pane. For a program that runs in no uniterm tab, it goes where
-  `open-pane` with `:own-window` puts it. It joins the script's group, as a pane from `open-pane` does, and starts disconnected. It needs
-  `pane-control`. A pane that loads a page, such as the browser's, also needs `browser-navigation`, whatever the file
-  holds. With no room beside the script's pane, the call fails and no window opens.
-- A file whose applet takes files as tabs, with no `:pane` named, and a named pane that does not open the file, fail as
-  `:not-found`. So does a file that several applets open equally, and one no applet opens. Nothing is asked.
+- With no `:pane-id`, the file opens in a new pane only when its applet never takes a file in place, such as the
+  terminal for a folder. The new pane goes beside the script's own pane. For a program that runs in no uniterm tab, it
+  goes where `open-pane` with `:own-window` puts it. It joins the script's group, as a pane from `open-pane` does, and
+  starts disconnected. It needs `pane-control`. A pane that loads a page, such as the browser's, also needs
+  `browser-navigation`, whatever the file holds. With no room beside the script's pane, the call fails and no window
+  opens.
+- A file whose applet takes files as tabs, with no `:pane-id` named, and a named pane that does not open the file, fail
+  as `:not-found`. So does a file that several applets open equally, and one no applet opens. Nothing is asked.
 
 The reply is `{:outcome "opened" :window-id ... :pane-id ... :tab-id ...}`, with `:new-pane true` when the call made a
 pane. A failure raises a struct of `:kind` and `:message`. A missing `path-read` or `browser-navigation` power is
@@ -644,11 +646,11 @@ sent. A driver that never declares a command gets no command frame.
   driver's own pane does not end the commands. Disconnecting any other pane of a group ends them in that pane. Revoke
   All Controllers ends them everywhere, and the pane offers it whenever its driver holds the grant, even when the driver
   owns no group.
-- The app pushes `{"type":"invocation","command":"rerun","pane":"p:...","input":{"kind":"palette"}}` when the user
-  runs a command. The `pane` is the identity of the pane whose content had the keyboard, the same text a pane has as
-  `pane-id`. The `input` is `{"kind":"palette"}`, or `{"kind":"key","key":"cmd-shift-r"}`, with the key in its canonical
-  spelling. The app checks the driver's grant when it queues each invocation. A revocation drops the ones still
-  queued, as below.
+- The app pushes `{"type":"invocation","command":"rerun","pane-id":"p:...","input":{"kind":"palette"}}` when the user
+  runs a command. The `pane-id` is the identity of the pane whose content had the keyboard, the same text the hello
+  carries under that key. The `input` is `{"kind":"palette"}`, or `{"kind":"key","key":"cmd-shift-r"}`, with the key in
+  its canonical spelling. The app checks the driver's grant when it queues each invocation. A revocation drops the ones
+  still queued, as below.
 - On a revocation the app pushes `{"type":"commands","state":"ended","reason":"revoked"}` to a driver that held the
   grant. Its rows and keys leave first. The driver keeps its own channel, its commands, and its events. A declaration
   still waiting leaves the panel, and its error says the request ended. Invocations the app has queued and not yet
@@ -713,26 +715,29 @@ the run. The exec protocol version is still 0, and the app's hello is the same o
 no capture frame runs as before. A uniterm built before these frames refuses a `capture` by name, and takes no other
 action.
 
-- `{"type":"capture","id":3,"pane":"p:...","of":"content","tab":"t:..."}` captures. `pane` is the identity the hello
-  and a find return, and it is required. The driver's own pane is the one its hello named, and the other targets are
-  remote-controlled members of groups the run owns. `of` is `content`, `pane`, or `full-page`. A `content` or
-  `full-page` capture names a tab in `tab`, the string a find returns. A `pane` capture names the pane and no tab.
-  A frame with no `pane` is refused by name and ends the driver, as a `command` with no `pane-id` is. A `pane` capture
-  that names a tab, and a `content` or `full-page` capture that names none, are answered with `bad-argument`. A
-  capture never selects a tab.
+- `{"type":"capture","id":3,"pane-id":"p:...","of":"tab","tab-id":"t:..."}` captures. `pane-id` is the identity the
+  hello and a find return, and it is required. The driver's own pane is the one its hello named, and the other targets
+  are remote-controlled members of groups the run owns. `of` is `tab`, `pane`, or `full-page`, the words a script's
+  capture takes. A frame with no `of` captures the tab. A `tab` or `full-page` capture names a tab in `tab-id`, the
+  string a find returns. A `pane` capture names the pane and no tab. A frame with no `pane-id` is refused by name and
+  ends the driver, as a `command` with no `pane-id` is. A `pane` capture that names a tab, and a `tab` or `full-page`
+  capture that names none, are answered with `bad-argument`. A capture never selects a tab.
+- The frames' earlier names are retired. A driver that sends the key `pane` or `tab`, the value `content`, or the
+  message type `read-result` or `discard` is ended, and the error names what replaced it: `pane-id`, `tab-id`, `tab`,
+  `read-capture`, or `discard-capture`. A browser's or canvas's `read-result` is a `command`, and keeps its name.
 - The reply is held until the PNG is ready, and matches the request by `id`, like any reply. It is
   `{"handle":"h1","size":1234,"clamped":false,"scale":2}`. `handle` is a string. `size` is the PNG's bytes. `scale` is
   the image's pixels per point after any clamp, which is the density the PNG records. `clamped` says the image holds
   less than the target, so `clamped` with `scale` tells a cropped image from a scaled one. The time bound starts when
   the capture starts, not when the user is asked. A driver cannot cancel its own pending capture. The user's cancel
   and the time bound end it. A second capture of a pane that has one pending is refused with `busy`.
-- `{"type":"read-result","id":4,"handle":"h1","offset":0}` reads a chunk. `offset` counts raw bytes. The reply is
+- `{"type":"read-capture","id":4,"handle":"h1","offset":0}` reads a chunk. `offset` counts raw bytes. The reply is
   `{"data":"...","offset":0}`. `data` is the chunk's bytes as base64, and `offset` echoes the read, since replies
   arrive in any order. A chunk holds at most 512 KiB of raw bytes, which fits a 1 MiB frame after base64. It may hold
   fewer. A driver advances by the length of the bytes it decoded, and has read the image when the offset plus that
   length reaches `size`. A read does not free the handle, so a chunk may be read again.
-- `{"type":"discard","id":5,"handle":"h1"}` frees a handle, and answers `{}`. A driver discards a handle it no longer
-  needs. The run's end, a revoke, and the target pane's close free the rest.
+- `{"type":"discard-capture","id":5,"handle":"h1"}` frees a handle, and answers `{}`. A driver discards a handle it no
+  longer needs. The run's end, a revoke, and the target pane's close free the rest.
 - A handle belongs to the run's attachment. A read or a discard of another driver's handle, of one that is unknown,
   and of one already freed, answers the same `not-found`. A handle freed by the target pane's close answers that way
   too. A tab holds 16 handles, and a run keeps at most 32 MiB of results together with the browser's.
@@ -749,7 +754,7 @@ action.
 
 The error object of any reply may carry a `reason` beside `code` and `message`. A reason appears only for the reasons
 in the table below. A refusal for a bad argument, a missing place or pane, `busy`, an undeclared power, or a failed
-`read-result` carries a `code` and a `message` alone. Each reason rides one fixed `code`:
+`read-capture` carries a `code` and a `message` alone. Each reason rides one fixed `code`:
 
 | Reason | Code |
 | --- | --- |
@@ -782,12 +787,12 @@ in the table below. A refusal for a bad argument, a missing place or pane, `busy
 - A read of a held result runs when the app's outbound queue has room, so a driver that sends every read of an image
   before it reads its stdin gets every chunk and is not ended. The same hold covers a browser's `read-result` commands,
   and the two share one count. The app promises a floor on the reads it holds, never an exact count, and never
-  publishes the room it waits for. A read past the count is refused with `busy`. A `busy` on a `read-result` leaves the
-  handle readable, so the same read is safe to send again once the driver has read its replies.
+  publishes the room it waits for. A read past the count is refused with `busy`. A `busy` on a `read-capture` or a
+  `read-result` leaves the handle readable, so the same read is safe to send again once the driver has read its replies.
 - A revoke drops the chunk replies the app queued and has not yet written, and writes an `error` for each one's `id` in
-  its place, with the reason `ended`. A reply the writer already took is written whole, once. A `read-result` error after
-  a revoke therefore means the chunks the driver already has are partial. Other queued replies and events keep their
-  place.
+  its place, with the reason `ended`. A reply the writer already took is written whole, once. A `read-capture` error
+  after a revoke therefore means the chunks the driver already has are partial. Other queued replies and events keep
+  their place.
 
 ## Budgets
 
@@ -905,7 +910,7 @@ does.
 | `find-panes`         | An optional query                     | Pane results                                     |
 | `open-pane`          | A kind, and a pane identity or `:own-window` | The new pane and its first tab           |
 | `open-tab`           | A pane identity                       | The new tab                                      |
-| `open-file`          | An absolute path, and an optional `:pane` identity | The outcome, and the tab or new pane it opened |
+| `open-file`          | An absolute path, and an optional `:pane-id`          | The outcome, and the tab or new pane it opened |
 | `send`               | A tab identity, a name, content       | The pane and tab it filled                       |
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
@@ -1057,13 +1062,13 @@ swaps the PDF for Markdown, as it does after the user's own swap, since a key is
 `(uniterm/command-events)` returns a reader that starts from now, so make it before the user can invoke anything. It
 holds its own cursor, so two readers never take each other's events.
 
-- `(uniterm/next-command reader &opt timeout)` returns the next event as
-  `{:name :next-slide :pane id :window id :input :palette}`, or nil when the timeout passes. `:window` is the identity of
-  the window the user invoked the command in. A command from a key or the palette of a second window names that window,
-  so a program that opened one can tell which window the user was in. `:input` is `:palette`, or the canonical spelling
-  of the key that triggered it, such as `:right` or `:cmd-shift-g`, or `:menu-bar` for a choice in the menu bar
-  drop-down. A menu bar event has no `:pane` and no `:window`, and a choice of a group or list entry has a `:value`. The
-  timeout is in milliseconds. With none, it waits for an event.
+- `(uniterm/next-command reader &opt timeout)` returns the next event as `{:name :next-slide :pane-id id :window-id id
+  :input :palette}`, or nil when the timeout passes. `:window-id` is the identity of the window the user invoked the
+  command in. A command from a key or the palette of a second window names that window, so a program that opened one can
+  tell which window the user was in. `:input` is `:palette`, or the canonical spelling of the key that triggered it,
+  such as `:right` or `:cmd-shift-g`, or `:menu-bar` for a choice in the menu bar drop-down. A menu bar event has no
+  `:pane-id` and no `:window-id`, and a choice of a group or list entry has a `:value`. The timeout is in milliseconds.
+  With none, it waits for an event.
 - `(uniterm/each-command reader handlers &opt stop)` calls the handler for each event until it stops. The handlers are a
   struct from a command name to a function of the event. An event with no handler is skipped. A handler key that names
   no declared command raises `:bad-argument` before anything is read. The loop stops after a handler returns `:stop`,

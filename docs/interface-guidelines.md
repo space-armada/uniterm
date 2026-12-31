@@ -118,6 +118,8 @@ reference for authors. This section is for whoever adds to those interfaces.
 - A script and a driver use the same words for the same thing. A driver's message is not a second vocabulary.
 - A place is named `window-id`, `pane-id`, or `tab-id` in every message, in both directions. The short forms
   `window`, `pane`, and `tab` are retired as keys for a place.
+- A key, value, or message type that uniterm retired is refused by name when a caller sends it, and the refusal says
+  what replaced it. uniterm sends only the new one.
 - A handle is a string. A caller keeps it and passes it back, and never reads meaning into it.
 - An event is named in the past tense, for what happened: `clicked`, `shown`, `export-finished`.
 - A capture names what it captures as `tab`, `pane`, or `full-page`. One that names nothing captures the tab.

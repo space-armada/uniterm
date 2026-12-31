@@ -103,9 +103,9 @@ final class ExecDriverCaptureTests: XCTestCase {
   }
 
   private func request(_ of: String, tab: String? = nil, pane: String = "@own") -> String {
-    var fields = #""type":"capture","pane":"\#(pane)","of":"\#(of)""#
+    var fields = #""type":"capture","pane-id":"\#(pane)","of":"\#(of)""#
 
-    if let tab { fields += #","tab":"\#(tab)""# }
+    if let tab { fields += #","tab-id":"\#(tab)""# }
 
     return "request:{\(fields)}"
   }
@@ -261,15 +261,15 @@ final class ExecDriverCaptureTests: XCTestCase {
   }
 
   /// Catches a malformed capture that reaches the panel or the applet. Each is refused by name,
-  /// and none asks. A pane capture that names a tab, a content capture that names none, a
+  /// and none asks. A pane capture that names a tab, a tab capture that names none, a
   /// full-page capture of a pane that is no browser, and a tab the pane does not have.
   func testEachMalformedCaptureIsRefusedBeforeAnyPrompt() async throws {
     let anchor = try await startAnchor(
       "declare",
       [
-        request("pane", tab: "@first-tab"), request("content"),
+        request("pane", tab: "@first-tab"), request("tab"),
         request("full-page", tab: "@first-tab"),
-        request("content", tab: "t:nobody"),
+        request("tab", tab: "t:nobody"),
       ])
 
     await waitUntil("the driver heard four answers", detail: "\(anchor.log)") {
@@ -293,7 +293,7 @@ final class ExecDriverCaptureTests: XCTestCase {
     XCTAssertTrue(anchor.applet.requests.isEmpty, "a malformed capture reached the applet")
   }
 
-  /// Catches a capture frame with no `pane` that is read as one for the driver's own pane. It ends
+  /// Catches a capture frame with no `pane-id` that is read as one for the driver's own pane. It ends
   /// the driver by name, as a command with no pane does, and asks nothing.
   func testACaptureWithNoPaneEndsTheDriverByName() async throws {
     let anchor = try await startAnchor("script", [#"{"type":"capture","of":"pane"}"#])
@@ -317,7 +317,7 @@ final class ExecDriverCaptureTests: XCTestCase {
   /// `outside-tab-scope`, since the driver's group owner is the caller and owns none of them.
   func testACaptureFollowsTheTabScopeUnderTheDriversOwner() async throws {
     let anchor = try await startAnchor(
-      "declare", [request("content", tab: "@first-tab")],
+      "declare", [request("tab", tab: "@first-tab")],
       configure: { applet in
         applet.tabOwners = [applet.publishedTabs.first.id: AppletCaller(grant: "someone else")]
       })
@@ -440,7 +440,7 @@ final class ExecDriverCaptureTests: XCTestCase {
     let layout =
       #"{"split":"row","children":[{"pane-id":"@own"},"#
       + #"{"open":"fixture-capture","control":"remote-controlled"}]}"#
-    let capture = #"{"type":"capture","pane":"leaf1","of":"pane"}"#
+    let capture = #"{"type":"capture","pane-id":"leaf1","of":"pane"}"#
     let anchor = try await startAnchor("layout", [layout, capture])
 
     anchor.controller.enableRemoteControl(anchor.pane)
@@ -461,14 +461,14 @@ final class ExecDriverCaptureTests: XCTestCase {
   /// Catches a verified driver that is asked for a power its package never declared. The capture is
   /// refused with no row and never reaches the applet.
   func testAPackagedDriverThatDidNotDeclareCaptureIsRefusedWithNoPrompt() async throws {
-    try await expectUndeclaredCaptureRefusal(#"{"type":"capture","pane":"@own","of":"pane"}"#)
+    try await expectUndeclaredCaptureRefusal(#"{"type":"capture","pane-id":"@own","of":"pane"}"#)
   }
 
   /// Catches the declaration check running after the pane and tab checks. A driver that did not
   /// declare capture and names a pane that is not one gets the undeclared refusal, as a clipboard
   /// or read request does.
   func testAnUndeclaredCaptureOfABadPaneIsRefusedAsUndeclared() async throws {
-    try await expectUndeclaredCaptureRefusal(#"{"type":"capture","pane":"nowhere","of":"pane"}"#)
+    try await expectUndeclaredCaptureRefusal(#"{"type":"capture","pane-id":"nowhere","of":"pane"}"#)
   }
 
   private func expectUndeclaredCaptureRefusal(_ frame: String) async throws {
@@ -519,7 +519,7 @@ final class ExecDriverCaptureTests: XCTestCase {
   private func startHeldMemberCapture(after: String) async throws -> (
     Anchor, CaptureFixture, NodeID
   ) {
-    let capture = #"request:{"type":"capture","pane":"leaf1","of":"pane"}"#
+    let capture = #"request:{"type":"capture","pane-id":"leaf1","of":"pane"}"#
     let layout = "request:{\"type\":\"layout\",\"layout\":" + memberLayout + "}"
     let anchor = try await startAnchor("declare", [layout, capture, "wait:" + after, capture])
 
@@ -599,7 +599,7 @@ final class ExecDriverCaptureTests: XCTestCase {
     let layout =
       #"{"split":"row","children":[{"pane-id":"@own"},"#
       + #"{"open":"browser","control":"remote-controlled"}]}"#
-    let capture = #"{"type":"capture","pane":"leaf1","of":"pane"}"#
+    let capture = #"{"type":"capture","pane-id":"leaf1","of":"pane"}"#
     let anchor = try await startAnchor("layout", [layout, capture], realBrowser: true)
 
     anchor.controller.enableRemoteControl(anchor.pane)

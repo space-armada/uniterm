@@ -1,6 +1,7 @@
 # Some messages name a place `pane` and `window` where the rest say `pane-id` and `window-id`
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** large, since it renames keys in the script interface and the driver wire, which are published interfaces.
 No design call of this bug is open. "Decided 2026-12-31" settles the winning name, the losing name, what uniterm
 sends, and that the four places change together. The `capture` frame changes with the capture wording bug, which still
@@ -250,3 +251,17 @@ each carry the long key and lack the short one. The shipped examples read neithe
 
 The user answered on 2026-12-31: build the rename now. No design call is open. "Critique 2026-12-31" lists the
 corrections the build follows.
+
+## Fix, 2026-12-31
+
+Built as "Decided 2026-12-31" and "Critique 2026-12-31" say, together with the capture wording bug. The protocol
+versions stay 0.
+
+A script's command event carries `:pane-id` and `:window-id`. A driver's `invocation` carries `pane-id`, and its
+`capture` takes `pane-id` and `tab-id`. Janet's `open-file` takes `:pane-id`. A script that passes `:pane` is told to
+write `:pane-id`. A driver that sends `pane` or `tab` in a `capture` is ended, and the error names the new key. A script
+or driver that reads the old key from uniterm gets nothing until it is updated.
+
+Changed under `Packages/UnitermKit/Sources/`: `CJanet/uniterm_janet.c`, `ScriptHost/ScriptCommands.swift`,
+`ExecDriver/ExecProtocol.swift`, and `WindowKit/MainWindowController+DriverCapture.swift`. Also `docs/scripting.md`,
+`docs/interface-guidelines.md`, and Decision Log entries in UTERM-026, UTERM-028, and UTERM-055.

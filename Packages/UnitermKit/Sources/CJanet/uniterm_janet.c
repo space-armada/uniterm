@@ -1291,10 +1291,10 @@ static Janet cfun_open_tab(int32_t argc, Janet *argv) {
  *
  * The path is absolute, since a relative one would resolve against the helper's own directory.
  *
- * The only option is :pane, an identity string. An alias names no pane a file lands in, so it is
+ * The only option is :pane-id, an identity string. An alias names no pane a file lands in, so it is
  * refused here.
  *
- * Leaving :pane out asks for a new pane beside the script's own.
+ * Leaving :pane-id out asks for a new pane beside the script's own.
  */
 static Janet cfun_open_file(int32_t argc, Janet *argv) {
     janet_arity(argc, 1, 3);
@@ -1313,14 +1313,16 @@ static Janet cfun_open_file(int32_t argc, Janet *argv) {
     Janet pane = janet_wrap_nil();
 
     if (argc > 1) {
-        if (argc != 3) janet_panic("each option needs a value, as in :pane \"p:...\"");
+        if (argc != 3) janet_panic("each option needs a value, as in :pane-id \"p:...\"");
 
-        if (!janet_keyeq(argv[1], "pane")) janet_panic("the only option is :pane");
+        if (janet_keyeq(argv[1], "pane")) janet_panic("the :pane key is retired. Write :pane-id");
+
+        if (!janet_keyeq(argv[1], "pane-id")) janet_panic("the only option is :pane-id");
 
         pane = argv[2];
 
         if (janet_checktype(pane, JANET_KEYWORD)) {
-            janet_panic("the :pane must be a pane identity, and takes no alias. Leave it out to "
+            janet_panic("the :pane-id must be a pane identity, and takes no alias. Leave it out to "
                         "open a new pane beside the script's own");
         }
 
@@ -1337,7 +1339,7 @@ static Janet cfun_open_file(int32_t argc, Janet *argv) {
     } else {
         put_u8(request, 1);
         put_u8(request, 3);
-        put_text(request, identity_text(pane, "the :pane"));
+        put_text(request, identity_text(pane, "the :pane-id"));
     }
 
     return invoke_call(request, 1);
@@ -2559,11 +2561,11 @@ static const JanetReg uniterm_cfuns[] = {
      ":kind and :message, and nothing changes. The kind is :rate-limited when the script is out "
      "of opening turns."},
     {"open-file", cfun_open_file,
-     "(uniterm/open-file path &named pane)\n\nOpens a file the way your own open routes it, and "
+     "(uniterm/open-file path &named pane-id)\n\nOpens a file the way your own open routes it, and "
      "returns {:outcome opened :window-id id :pane-id id :tab-id id}, with :new-pane true when it "
      "made a pane. The path is absolute and must lie inside a directory the script's path-read "
-     "power holds. With :pane, a pane identity, the file opens as a tab in that pane, which must "
-     "be the applet that opens the file. With no :pane, it opens in a new pane beside the "
+     "power holds. With :pane-id, a pane identity, the file opens as a tab in that pane, which must "
+     "be the applet that opens the file. With no :pane-id, it opens in a new pane beside the "
      "script's own, only for an applet that never takes a file in place, such as the terminal for "
      "a folder. That needs pane-control, and a pane that loads a page also needs "
      "browser-navigation. A tab file that lists more than 15 tabs asks you in a sheet first. "
@@ -2692,7 +2694,7 @@ static const JanetReg uniterm_cfuns[] = {
      "script declared, and returns {:events [...] :cursor n :dropped n :commands [...]}. The cursor "
      "is nil, which answers at once with the newest position and no events, or the :cursor of an "
      "earlier reply. The timeout is the most milliseconds to wait for an event, from 0 to 30000. "
-     "Each event is {:name \"next-slide\" :pane id :input \"palette\"}, and :commands holds "
+     "Each event is {:name \"next-slide\" :pane-id id :window-id id :input \"palette\"}, and :commands holds "
      "the names the script declared. The read only looks, so a reply that is lost loses nothing. "
      ":dropped counts the events the buffer of 256 dropped before the ones returned. A cursor past "
      "the newest event, or from before this run, raises :bad-argument. A failure raises a struct "
@@ -2844,7 +2846,7 @@ static const char helper_source[] =
     "  (put reader :cursor (reply :cursor))\n"
     "  (each raw (reply :events)\n"
     "    (array/push (reader :queue)\n"
-    "                {:name (keyword (raw :name)) :pane (raw :pane) :window (raw :window) :value (raw :value) :input (keyword (raw :input))}))\n"
+    "                {:name (keyword (raw :name)) :pane-id (raw :pane-id) :window-id (raw :window-id) :value (raw :value) :input (keyword (raw :input))}))\n"
     "  (def dropped (reply :dropped))\n"
     "  (when (> dropped 0)\n"
     "    (command-failure :dropped\n"
@@ -2858,7 +2860,7 @@ static const char helper_source[] =
     "  @{:cursor (head :cursor) :queue @[] :commands (tuple ;(map keyword (head :commands)))})\n"
     "\n"
     "(defn next-command\n"
-    "  \"(uniterm/next-command reader &opt timeout)\\n\\nReturns the next event as {:name :next-slide :pane id :window window-id :input :palette}, or nil when the timeout passes. The timeout is in milliseconds, and with none it waits for an event. The input is :palette, :menu-bar for a choice in the menu bar drop-down, or the key that invoked the command, such as :right. A menu bar event has no :pane and no :window. It has a :value, a string, when the user chose a group or list entry, and none for an action. When the app dropped events before the next one was read, it raises a struct of :kind :dropped and :dropped, the count. The reader has already moved past the drop, so the next call returns the next event and does not raise again.\"\n"
+    "  \"(uniterm/next-command reader &opt timeout)\\n\\nReturns the next event as {:name :next-slide :pane-id id :window-id id :input :palette}, or nil when the timeout passes. The timeout is in milliseconds, and with none it waits for an event. The input is :palette, :menu-bar for a choice in the menu bar drop-down, or the key that invoked the command, such as :right. A menu bar event has no :pane-id and no :window-id. It has a :value, a string, when the user chose a group or list entry, and none for an action. When the app dropped events before the next one was read, it raises a struct of :kind :dropped and :dropped, the count. The reader has already moved past the drop, so the next call returns the next event and does not raise again.\"\n"
     "  [reader &opt timeout]\n"
     "  (def queue (reader :queue))\n"
     "  (def limit (when timeout (+ (os/clock) (/ timeout 1000))))\n"

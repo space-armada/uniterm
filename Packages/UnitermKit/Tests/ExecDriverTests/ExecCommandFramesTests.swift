@@ -196,7 +196,7 @@ final class ExecCommandFramesTests: XCTestCase {
     XCTAssertEqual(
       palette,
       [
-        "type": .string("invocation"), "command": .string("rerun"), "pane": .string("p:abc"),
+        "type": .string("invocation"), "command": .string("rerun"), "pane-id": .string("p:abc"),
         "input": .object(["kind": .string("palette")]),
       ])
 

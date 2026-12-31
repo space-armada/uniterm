@@ -87,7 +87,7 @@ final class PresenterExampleTests: XCTestCase {
       .record([
         "events": .array(
           names.map {
-            .record(["name": .string($0), "pane": .string("p:2"), "input": .string(input)])
+            .record(["name": .string($0), "pane-id": .string("p:2"), "input": .string(input)])
           }),
         "cursor": .integer(UInt64(names.count)), "dropped": .integer(0),
         "commands": .array(
@@ -101,7 +101,9 @@ final class PresenterExampleTests: XCTestCase {
       .record([
         "events": .array(
           presses.map {
-            .record(["name": .string($0.name), "pane": .string("p:2"), "input": .string($0.input)])
+            .record([
+              "name": .string($0.name), "pane-id": .string("p:2"), "input": .string($0.input),
+            ])
           }),
         "cursor": .integer(UInt64(presses.count)), "dropped": .integer(0),
         "commands": .array(Self.commandNames.map { .string($0) }),

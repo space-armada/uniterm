@@ -1434,6 +1434,9 @@ Lands before UTERM-019 M1 ships, and does not wait for M1 to M5 here.
   `TerminalConfig.make(palette:)` builds the terminal's config from the Light or Dark palette alone, and ADR-04 says
   uniterm does not load the user's Ghostty config. See
   `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
+- 2026-12-31: Changed by the user. The exec capture frames no longer keep names of their own. A driver uses the
+  script's words: `tab`, `read-capture`, and `discard-capture`. UTERM-055's Decision Log entry of this date has the
+  whole frame.
 
 ## References
 

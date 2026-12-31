@@ -144,13 +144,6 @@ sub resolve_leaves {
         if (defined $node->{"tab-id"} && $node->{"tab-id"} =~ /^leaf(\d+)$/) {
             $node->{"tab-id"} = $panes->[$1]{"tab-id"};
         }
-        # A capture frame names its pane and tab under these keys.
-        if (defined $node->{pane} && !ref $node->{pane} && $node->{pane} =~ /^leaf(\d+)$/) {
-            $node->{pane} = $panes->[$1]{"pane-id"};
-        }
-        if (defined $node->{tab} && !ref $node->{tab} && $node->{tab} =~ /^leaf(\d+)$/) {
-            $node->{tab} = $panes->[$1]{"tab-id"};
-        }
         resolve_leaves($_, $panes) for values %$node;
     } elsif (ref $node eq "ARRAY") {
         resolve_leaves($_, $panes) for @$node;
@@ -185,8 +178,9 @@ sub observe {
     print STDERR "event data: " . $json->encode($message->{data}) . "\n"
         if $message->{type} eq "event";
     if ($message->{type} eq "invocation") {
-        print STDERR "invocation pane: $message->{pane}\n";
-        print STDERR "invocation own pane: " . ($message->{pane} eq $own_pane ? "yes" : "no") . "\n";
+        print STDERR "invocation pane: $message->{'pane-id'}\n";
+        print STDERR "invocation own pane: "
+            . ($message->{"pane-id"} eq $own_pane ? "yes" : "no") . "\n";
         print STDERR "invocation input: " . $json->encode($message->{input}) . "\n";
     }
     if ($message->{type} eq "commands") {
@@ -363,7 +357,8 @@ if ($mode eq "script") {
             my $message = $json->decode($1);
             resolve_own($message);
             resolve_leaves($message, $layout_panes) if $layout_panes;
-            $message->{tab} = first_tab() if defined $message->{tab} && $message->{tab} eq "\@first-tab";
+            $message->{"tab-id"} = first_tab()
+                if defined $message->{"tab-id"} && $message->{"tab-id"} eq "\@first-tab";
             my $id = $next_id;
             request($message);
             while (my $line = <STDIN>) {
@@ -488,13 +483,14 @@ if ($mode eq "script") {
         my $answer = $ask->({type => "layout", layout => $body});
         my $panes = $answer && $answer->{type} eq "reply" ? $answer->{result}{panes} : undef;
         die "no layout\n" unless $panes;
-        $capture = {type => "capture", pane => $panes->[1]{"pane-id"}, of => "full-page",
-                    tab => $panes->[1]{"tab-id"}};
+        $capture = {type => "capture", "pane-id" => $panes->[1]{"pane-id"}, of => "full-page",
+                    "tab-id" => $panes->[1]{"tab-id"}};
     } else {
         my ($of, $tab) = @rest;
-        $capture = {type => "capture", pane => $own_pane, of => $of};
-        $capture->{tab} = $tab if defined $tab && $tab ne "-";
-        $capture->{tab} = first_tab() if defined $capture->{tab} && $capture->{tab} eq "\@first-tab";
+        $capture = {type => "capture", "pane-id" => $own_pane, of => $of};
+        $capture->{"tab-id"} = $tab if defined $tab && $tab ne "-";
+        $capture->{"tab-id"} = first_tab()
+            if defined $capture->{"tab-id"} && $capture->{"tab-id"} eq "\@first-tab";
     }
     my $answer = $ask->($capture);
 
@@ -512,7 +508,7 @@ if ($mode eq "script") {
         my ($handle, $size) = ($answer->{result}{handle}, $answer->{result}{size});
         my ($offset, $joined, @lengths) = (0, "");
         while ($offset < $size) {
-            my $chunk = $ask->({type => "read-result", handle => $handle, offset => $offset});
+            my $chunk = $ask->({type => "read-capture", handle => $handle, offset => $offset});
             last unless $chunk && $chunk->{type} eq "reply";
             my $bytes = decode_base64($chunk->{result}{data});
             last if $chunk->{result}{offset} != $offset || length($bytes) == 0;
@@ -535,8 +531,8 @@ if ($mode eq "script") {
         } else {
             print STDERR "png density: none\n";
         }
-        $ask->({type => "discard", handle => $handle});
-        $ask->({type => "read-result", handle => $handle, offset => 0});
+        $ask->({type => "discard-capture", handle => $handle});
+        $ask->({type => "read-capture", handle => $handle, offset => 0});
         print STDERR "after discard done\n";
     }
     serve();
@@ -896,7 +892,8 @@ if ($mode eq "script") {
     my ($c, $m) = (0, 0);
     for my $index (0 .. $total - 1) {
         if ((($index % 2 == 0) && $c < $captures) || $m >= $commands) {
-            request({type => "read-result", handle => "capture-handle", offset => ($c % $count) * $chunk});
+            request({type => "read-capture", handle => "capture-handle",
+                     offset => ($c % $count) * $chunk});
             $c++;
         } else {
             command("read-result", {handle => $handle, offset => ($m % $count) * $chunk});

@@ -1,6 +1,7 @@
 # Capture uses different words in Janet and on the driver wire
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** large, since it renames two message types and a value in the driver wire, a published interface. No design
 call is left open. "Decided 2026-12-31" settles the words and the default of `of`. It and UTERM-063 settle how the value
 `content` is retired. See "Triage 2026-12-31".
@@ -236,3 +237,17 @@ Traps for whoever builds it.
 The user answered on 2026-12-31: the old value `content` is retired by name. The retired-name table learns to hold a
 value, a driver that sends `content` is told it was renamed, and a test sends each retired name. This answers the
 "Still open" line above. It is built together with the rename of the place keys, since both change the capture frame.
+
+## Fix, 2026-12-31
+
+Built as the "Decided 2026-12-31" sections and "Critique 2026-12-31" say, together with the place key bug. The exec
+protocol version stays 0.
+
+A driver's capture says `tab`, `read-capture`, and `discard-capture`, and one with no `of` captures the tab. A driver
+that sends `content`, `read-result`, or `discard` is ended, and the error says what each was renamed to. The browser's
+and canvas's `read-result` command keeps its name.
+
+Changed under `Packages/UnitermKit/Sources/`: `ExecDriver/ExecProtocol.swift`, `ExecDriver/ExecCaptureWire.swift`,
+`ExecDriver/ExecDriverChannel.swift`, and in `WindowKit`, `MainWindowController+DriverCapture.swift` and
+`MainWindowController+Exec.swift`. Also `docs/scripting.md`, `docs/interface-guidelines.md`, and Decision Log entries
+in UTERM-054, UTERM-055, and UTERM-063.

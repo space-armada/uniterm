@@ -365,9 +365,9 @@ extension ScriptHost {
             "name": .string($0.name), "input": .string($0.input),
           ]
 
-          if let pane = $0.pane { fields["pane"] = .string(pane) }
+          if let pane = $0.pane { fields["pane-id"] = .string(pane) }
 
-          if let window = $0.window { fields["window"] = .string(window) }
+          if let window = $0.window { fields["window-id"] = .string(window) }
 
           if let value = $0.value { fields["value"] = .string(value) }
 
