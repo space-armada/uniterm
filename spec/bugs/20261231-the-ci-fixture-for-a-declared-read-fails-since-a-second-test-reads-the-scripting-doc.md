@@ -4,7 +4,10 @@
 **Observed:** 2026-12-31, in a bug sweep's baseline run of `make test-ci`
 **Purpose:** `make test-ci` verifies CI's change detection with fixtures, per its help line in the `Makefile`. CI runs
 it for a change to the selection's inputs, per "What CI runs" in `README.md`.
-**Reach:** anyone who runs `make test-ci` on this branch, and the CI job of a pull request whose plan names `test-ci`.
+**Reach:** anyone who runs `make test-ci` on this branch, and CI's `checks` job. That job runs `make lint check
+test-ci` on Linux for every change, per `.github/workflows/ci.yml`, and this case is in the Linux part.
+**Estimate:** small; no open design decisions. One line of `scripts/test-ci.sh`. A trial on 2026-12-31 in a scratch
+clone, with that line changed, ran `make test-ci` to exit status 0, so no later case fails.
 
 ## Observed
 
