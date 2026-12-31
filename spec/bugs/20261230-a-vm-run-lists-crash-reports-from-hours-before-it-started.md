@@ -120,3 +120,11 @@ the gap is filed as a bug of its own.
 
 `.github/workflows/ci.yml`, line 369, and the CI shard's call of `reports_since` also select by modification time.
 Whether CI machines keep old reports was not checked.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: before a run, the VM's old reports move out of the reports folder, so macOS's limit is
+not reached and a new crash gets a report. The run then picks its reports by creation time. How macOS counts its limit
+is checked first, in the VM.
+
+No design call is left open here.

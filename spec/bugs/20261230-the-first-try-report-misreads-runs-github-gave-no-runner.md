@@ -197,3 +197,11 @@ More places a fix touches:
   it includes the wait for a runner.
 
 The size stays medium.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: first tries are split into four rows, which are passed, no runner, ran and failed, and
+cancelled by a push. The rate of real failures prints beside them. A run that only lost a runner is never a failed
+first try or a proven flake.
+
+No design call is left open here.

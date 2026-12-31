@@ -109,3 +109,10 @@ today's sentence right.
 the same function, and a check for a hidden kind edits it too.
 
 Not checked: how the app fills the reader's `:kinds`.
+
+## Note, 2026-12-31
+
+The user chose on 2026-12-31 that a proposal designs the event readers' one shape, in
+[the two Janet event readers are shaped differently](20261224-the-two-janet-event-readers-are-shaped-differently.md).
+That proposal carries this bug's open call, whether a hidden `:stop-on` kind raises. The doc's `:timeout` sentence is
+corrected ahead of it.

@@ -44,3 +44,9 @@ requests and the list of slowest targets were lost.
 ## Fix
 
 Print the line only when a pull request matched. The fixtures in `scripts/test-ci.sh` can drive it.
+
+## Note, 2026-12-31
+
+The user chose on 2026-12-31 to retire the report's package section, in
+[the first-try report measures package tests from half a job](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md).
+The crash is in that section, so retiring it removes this fault too.

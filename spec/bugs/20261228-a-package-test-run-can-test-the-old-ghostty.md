@@ -108,3 +108,11 @@ It needs macOS with XCTest. Confirm first that it fails on the pinned Xcode: the
 again, and kept a stale header.
 
 That test needs no patch moved in the shared checkout. One run on the real package in the VM is still worth having.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: each package test run deletes the compiled objects of the two targets that import
+Ghostty, `TerminalSurface` and `TerminalSurfaceTests`. That forces a compile and a link against the current header and
+library. The compile time it adds to a run is measured when it is built.
+
+No design call is left open here. The As built note in UTERM-050 that says to touch a source file is amended with it.

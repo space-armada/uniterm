@@ -100,3 +100,11 @@ Smaller parts, each with one answer:
 - "from N logs", at line 459, counts the logs of one target only.
 
 The size is small to medium.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the report's package section is retired. The report points to `ci-select.py replay`,
+which measures the share a scoped run would skip over every merged pull request, from recorded times.
+
+No design call is left open here. Retiring the section also removes the code behind
+[the first-try report can crash when no run matches a pull request](20261228-the-first-try-report-can-crash-when-no-run-matches-a-pull-request.md).
