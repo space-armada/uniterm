@@ -21,8 +21,9 @@ the reference for the map.
 | Reload | Cmd-R |
 | Default Zoom, in the map | Cmd-0 |
 
-A map has no actual size. In the map, Cmd-0 is Default Zoom, as in Apple Maps. Zoom to Fit Pins is the map's Zoom to
-Fit, and takes Cmd-9.
+A map has no actual size. In the map, Cmd-0 belongs to Default Zoom, as in Apple Maps. Zoom to Fit Pins is the map's
+Zoom to Fit, and takes Cmd-9. The map has no Default Zoom command and the canvas has no Actual Size command, so Cmd-0
+is unused in both.
 
 - An action keeps its key in every applet that has it. A key means one action across applets. The one exception is
   where an applet's Apple reference gives the key another action, as Cmd-0 is in the map.

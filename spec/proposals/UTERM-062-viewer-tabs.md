@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-11-26
-**Updated:** 2026-12-11
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -241,6 +241,7 @@ for its styles, and the image viewer holds Cmd-9 for Zoom to Fit. Which keys do 
 Decision: every viewer declares all nine Select Tab commands. Only a colliding key is left off: the map's Select Tab 1
 to 3, and the image viewer's Select Last Tab, exist in the menu and the palette with no key. The text and data viewers
 take Cmd-1 to Cmd-9 in full. No collision warning posts. (autonomous)
+Changed by the user on 2026-12-31; see Decision Log.
 
 Rationale: every key then behaves as it does today, or as the other tabbed applets' keys do, and every tab command
 stays reachable. Preview also puts Zoom to Fit on Cmd-9, so moving the viewers' keys would break that convention and
@@ -809,6 +810,7 @@ and its MapKit view. A user open, the pane's Open, Cmd-T, and a drop add tabs th
 select the last. A pane that holds no file and no edit gives its placeholder to the first file. A program's `open` adds
 a tab beside the file, owned by the opener, and selects it. The tab commands take the shared keys. Cmd-1 to Cmd-3 stay
 the map styles, so Select Tab 1 to 3 have no key and the palette lists them.
+Changed by the user on 2026-12-31; see Decision Log.
 
 A tab builds its map view the first time it is on screen, and a restored tab nobody selected builds none and saves its
 record back unchanged. The off-screen flag is derived from the selection and the pane's view. At most 4 tabs read a
@@ -1345,6 +1347,10 @@ open, switch, close, reopen, and a look at the tab bar in light and dark.
   > pane that shows one, and M3 to M5 restore add-beside. A viewer holds one tab until its own milestone, so a literal add
   > has no tab to sit beside and would replace the document, which `open` does not mean. Recommended by the run that built
   > M1 (run best guess).
+- 2026-12-31: Changed by the user: the map's Select Last Tab has no key, and stays in the menu and the palette. Zoom to
+  Fit Pins takes Cmd-9, as Zoom to Fit does in every applet. Select Tab 1 to 3 stay without keys, and the other viewers'
+  tab keys do not change. The answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261224-cmd-0-is-actual-size-in-two-applets-and-zoom-to-fit-in-two.md`.
 
 ## References
 

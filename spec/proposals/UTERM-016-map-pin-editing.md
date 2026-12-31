@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-11-05
-**Updated:** 2026-11-21
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -291,6 +291,10 @@ Replaced by: UTERM-040
   is superseded in part: UTERM-040 settles the gate, addresses, and schema. UTERM-040 also changes M1's and M2's
   behavior: no edit waits on a read, a read failure reverts nothing, and an edit past the measured byte bound is
   refused. With M4 dropped, every other milestone is done, so the proposal is implemented.
+- 2026-12-31: Changed by the user: on the map, Zoom to Fit Pins moves from Cmd-0 to Cmd-9, and Select Last Tab has no
+  key. Cmd-0 is unused on a map, and no Default Zoom is added. This replaces the approval of 2026-11-05 for these two
+  keys. The answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261224-cmd-0-is-actual-size-in-two-applets-and-zoom-to-fit-in-two.md`.
 
 ## References
 

@@ -193,7 +193,8 @@ final class BuiltInCommandsTests: XCTestCase {
   /// The commands are the registry's contract with the menu and the palette. Open and Clear File
   /// Pins sit in File with no key, so Cmd-O stays with the window's File > Open. The three styles
   /// sit in View on Cmd-1 to Cmd-3, which the terminal's tab keys leave free while a map is focused.
-  /// The camera commands sit in View too, and none loses its key to a reservation.
+  /// The camera commands sit in View too, and none loses its key to a reservation. Zoom to Fit Pins
+  /// holds Cmd-9, so Select Last Tab has no key and the palette lists it. Nothing holds Cmd-0.
   func testTheMapCommandsSitInTheirMenusWithTheirKeys() throws {
     var warnings: [String] = []
     let registry = CommandRegistry(app: AppCommandHooks(warn: { warnings.append($0) }))
@@ -209,7 +210,7 @@ final class BuiltInCommandsTests: XCTestCase {
     var keys: [String: KeyChord] = [
       "style-standard": KeyChord("1"), "style-satellite": KeyChord("2"),
       "style-hybrid": KeyChord("3"), "zoom-in": KeyChord("+"), "zoom-out": KeyChord("-"),
-      "zoom-to-pins": KeyChord("0"), "face-north": KeyChord("n", [.command, .shift]),
+      "zoom-to-pins": KeyChord("9"), "face-north": KeyChord("n", [.command, .shift]),
       "go-to-place": KeyChord("l"), "save": KeyChord("s"),
       "save-as": KeyChord("s", [.command, .shift]), "remove-pin": KeyChord("\u{8}"),
       "pin-list": KeyChord("l", [.command, .shift]), "reload": KeyChord("r"),
@@ -219,8 +220,6 @@ final class BuiltInCommandsTests: XCTestCase {
     keys["new-tab"] = KeyChord("t")
     keys["next-tab"] = KeyChord("\t", .control)
     keys["previous-tab"] = KeyChord("\t", [.control, .shift])
-    keys["last-tab"] = KeyChord("9")
-
     for number in 4...8 { keys["tab-\(number)"] = KeyChord(String(number)) }
 
     let homes: [String: AppletMenuHome] = [
@@ -260,6 +259,40 @@ final class BuiltInCommandsTests: XCTestCase {
 
       let id = CommandRegistry.commandID(typeID: "map-viewer", name: command.name)
       XCTAssertEqual(registry.appletKeys[id], keys[command.name], command.title)
+      XCTAssertNotEqual(command.key, KeyChord("0"), command.title)
+    }
+
+    let lastTab = try XCTUnwrap(map.commands.first { $0.name == "last-tab" })
+
+    XCTAssertTrue(lastTab.listedInPalette)
+    XCTAssertTrue(warnings.isEmpty, "\(warnings)")
+  }
+
+  /// Catches a canvas Zoom to Fit that leaves Cmd-9, the key of Zoom to Fit in every applet, and a
+  /// canvas command that takes Cmd-0. Cmd-0 is Actual Size, which the canvas does not have.
+  func testTheCanvasZoomToFitHoldsCommandNineAndNothingHoldsCommandZero() throws {
+    var warnings: [String] = []
+    let registry = CommandRegistry(app: AppCommandHooks(warn: { warnings.append($0) }))
+
+    for set in BuiltInApplets.commandSets {
+      registry.register(set)
+    }
+
+    let menu = CommandMenu(registry: registry, activeController: { nil })
+    menu.refreshKeys()
+
+    let canvas = try XCTUnwrap(BuiltInApplets.commandSets.first { $0.typeID == "canvas" })
+    let fit = try XCTUnwrap(canvas.commands.first { $0.name == "zoom-to-fit" })
+
+    XCTAssertEqual(fit.key, KeyChord("9"))
+    XCTAssertEqual(fit.home, .view)
+    XCTAssertEqual(registry.appletKeys["canvas.zoom-to-fit"], KeyChord("9"))
+
+    for command in canvas.commands {
+      let id = CommandRegistry.commandID(typeID: "canvas", name: command.name)
+
+      XCTAssertNotEqual(command.key, KeyChord("0"), command.title)
+      XCTAssertNotEqual(registry.appletKeys[id], KeyChord("0"), command.title)
     }
 
     XCTAssertTrue(warnings.isEmpty, "\(warnings)")

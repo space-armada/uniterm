@@ -1,6 +1,7 @@
 # Cmd-0 is Actual Size in two applets and Zoom to Fit in two others
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** medium; no open design decisions. "Decided 2026-12-31" settles the keys. See "Triage, 2026-12-31"
 **Purpose:** a key means one action across applets, with Actual Size on Cmd-0 and Zoom to Fit on Cmd-9, and an applet
 without an action leaving its key unused, per `docs/interface-guidelines.md`, lines 15-31, and ADR-17 P1
@@ -171,3 +172,23 @@ gains no Default Zoom. The fix is:
   the decision does not change that standard.
 - Decision Log entries in UTERM-016 and UTERM-062 record the map's two keys. UTERM-010, lines 999-1001, records the
   canvas's Cmd-0 as a best guess, and takes an entry too.
+
+## Fix note, 2026-12-31
+
+On a canvas, Zoom to Fit is Cmd-9 and Cmd-0 does nothing. On a map, Zoom to Fit Pins is Cmd-9 and Cmd-0 does nothing.
+The map's Select Last Tab stays in the Window menu with no key, and the palette lists it. The command names are the same.
+
+Changed files:
+
+- `Packages/UnitermKit/Sources/CanvasApplet/CanvasCommands.swift`
+- `Packages/UnitermKit/Sources/MapViewerApplet/MapViewerCommands.swift`
+- `Packages/UnitermKit/Tests/AppletCatalogTests/BuiltInCommandsTests.swift`
+- `Packages/UnitermKit/Tests/AppletCatalogTests/TabCommandsTests.swift`
+- `docs/interface-guidelines.md`
+- `spec/proposals/UTERM-010-canvas-applet.md`, `UTERM-016-map-pin-editing.md`, and `UTERM-062-viewer-tabs.md`
+
+The sections above speak of amendments and entries for the proposals. All three are implemented, so their decision and As
+built text is unchanged. Each takes a "Changed by the user" Decision Log entry. UTERM-010 and UTERM-062 also take the
+matching marker beside the text the change replaces.
+
+`BuiltInCommandsTests` and `TabCommandsTests` failed on the old keys and pass with the new ones, in the VM.

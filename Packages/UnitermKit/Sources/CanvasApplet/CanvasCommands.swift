@@ -8,9 +8,11 @@ extension CanvasApplet {
     controlSupport: ControlCombination.all)
 
   /// The canvas's own commands. Clear Canvas and Export as SVG sit in the Canvas menu and the
-  /// palette. The view commands take the keys the map and the terminal use for zoom, since each
-  /// applet's keys apply only while its pane has focus. They give the keyboard the pan and zoom a
-  /// drag and the wheel give the pointer. The arrow keys pan.
+  /// palette. The view commands give the keyboard the pan and zoom a drag and the wheel give the
+  /// pointer. The arrow keys pan.
+  ///
+  /// Zoom In, Zoom Out, and Zoom to Fit take the keys those actions have in every applet. The canvas
+  /// has no Actual Size, so it leaves Cmd-0 unused.
   public static let commandSet = AppletCommandSet(
     typeID: CanvasSchema.typeID, menuTitle: "Canvas",
     commands: [
@@ -28,7 +30,7 @@ extension CanvasApplet {
         }),
       .view(name: "zoom-in", title: "Zoom In", key: KeyChord("+")) { $0.zoomIn() },
       .view(name: "zoom-out", title: "Zoom Out", key: KeyChord("-")) { $0.zoomOut() },
-      .view(name: "zoom-to-fit", title: "Zoom to Fit", key: KeyChord("0")) { $0.fitToPane() },
+      .view(name: "zoom-to-fit", title: "Zoom to Fit", key: KeyChord("9")) { $0.fitToPane() },
     ])
 }
 

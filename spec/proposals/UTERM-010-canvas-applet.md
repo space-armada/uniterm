@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-10-31
-**Updated:** 2026-12-13
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -505,7 +505,7 @@ None.
   the Decision Log.
 - Beyond the checks, the View menu has Zoom In, Zoom Out, and Zoom to Fit on Command-plus, Command-minus, and
   Command-0, and the arrow keys pan, so the keyboard reaches what the drag and the wheel do. An empty canvas says how
-  it gets a drawing. See the Decision Log.
+  it gets a drawing. See the Decision Log. Changed by the user on 2026-12-31; see Decision Log.
 - The launcher lists Canvas last, after the REPL, so no other entry's Command-digit moves. Canvas takes Command-9.
 - A badge over the view widened a narrow pane to fit its text. A capture test caught it before it shipped, and the
   badges now wrap instead.
@@ -1292,6 +1292,9 @@ Amended 2026-12-13; see Decision Log.
   written and not run in this milestone." Each now names the run that passed it. M2 also said "The revoke's failure
   names the revoke and counts as the run's one notice of it." That holds only for an exec driver. A revoked script's
   grant ends, so its waiting read fails as `notFound`, "the program's run ended".
+- 2026-12-31: Changed by the user: the canvas's Zoom to Fit is on Command-9, not Command-0. Command-0 is unused on a
+  canvas, and no Actual Size is added. The answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261224-cmd-0-is-actual-size-in-two-applets-and-zoom-to-fit-in-two.md`.
 
 ## References
 
