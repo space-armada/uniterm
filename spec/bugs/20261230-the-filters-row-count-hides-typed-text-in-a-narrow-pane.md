@@ -2,8 +2,7 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
-**Estimate:** small; one open design decision, where the count goes when it does not fit. See "Critique 2026-12-31",
-which reorders the options
+**Estimate:** small; no open design decisions. See "Triage after the decision, 2026-12-31"
 **Purpose:** the filter field hides rows that do not match, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:296`. The user needs to see what they typed.
 **Reach:** anyone who filters a data file in a pane near 200 points wide, the smallest allowed. A count with more digits
@@ -135,3 +134,42 @@ The user answered on 2026-12-31: in a narrow pane the filter's count goes on a l
 and the count both stay readable. A very long count is cut short.
 
 No design call is left open here.
+
+## Triage after the decision, 2026-12-31
+
+Still a bug. `FilterFieldCell.searchTextRect` still takes the count's width from the text (`FilterFindChrome.swift` line
+193), and the count still has only its place inside the field. Traced in the code. The reproduction above stands.
+Nothing was built or run this time, since both test VMs were busy.
+
+How the recorded decision is built. Each point has one answer:
+
+- The count goes under the field when the field cannot hold the widest count and a short word. The widest count is "N of
+  N rows", or "N of the first N rows" after a stopped load. It does not change while the user types. A fixed pane width
+  would not do: a stopped load's count leaves no text room at 400 points, and a short count fits in less.
+- While a load runs, the widest count only grows. So the count can move under the field once, and does not move back.
+- The line takes room only while there is a count, as the find strip and the notice bar do when they are empty.
+- The line ends at the field's trailing edge and may start at the row's leading edge. The row is 180 points wide in a
+  200-point pane, and the longest count measured is 170.
+- A longer count is cut at its tail. VoiceOver reads the whole count as before, and a tooltip shows it to everyone else.
+- The label moves to `FilterRow`, and only constraints change, so the field keeps the keyboard. `countElement` stays
+  among the cell's children, with its frame where the label is drawn. Check that VoiceOver reaches a frame outside the
+  field.
+
+The critic's addition, moving the filter to its own line sooner, is not part of the decision and is not needed.
+
+### Beside the find field's fix
+
+[The find field's fix](20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md) does not conflict with this
+one. Both change constraints only, cut a count last, keep its whole text for VoiceOver with a tooltip, and add the
+narrow shape to `docs/interface-guidelines.md`. They choose the shape differently, and should. The filter's widest count
+is known from the row count. The find count's text is not, so it takes a fixed bar width. The two share no code, but
+both edit `FilterFindChrome.swift`, `DataViewerView.swift`, and `DataViewerViewTests.swift`, so build one after the
+other.
+
+Their heights add up. In a pane 200 points wide and 100 high, with a filter on and find open, the count line pushes the
+find strip's first line past the bottom edge by about 6 points. The find fix's second line is below the edge already.
+This is arithmetic from the constraints, not measured. The table has next to no room there today.
+
+Files: `DataViewerApplet/FilterFindChrome.swift`, `DataViewerApplet/DataViewerView.swift`,
+`Tests/DataViewerAppletTests/DataViewerViewTests.swift`, and `docs/interface-guidelines.md`. The regression test sets a
+filter in a narrow pane and reads the text room left in the field.
