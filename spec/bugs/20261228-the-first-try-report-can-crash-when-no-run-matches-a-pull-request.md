@@ -50,3 +50,15 @@ Print the line only when a pull request matched. The fixtures in `scripts/test-c
 The user chose on 2026-12-31 to retire the report's package section, in
 [the first-try report measures package tests from half a job](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md).
 The crash is in that section, so retiring it removes this fault too.
+
+## Triage on 2026-12-31
+
+Not reachable. The fault is still in the code. A fake `gh`, with one run of a deleted fork, a 1,000 second package log,
+and no pull requests, ended the report in `StatisticsError` at line 462 of `scripts/ci-first-try-report.py`.
+
+The list is empty only when every run in the window matches no pull request. The saved pull request lists show 318 of
+342 from one fork, and every one outside it is #320 or older. Nothing shows that the fork is being deleted, so the reach
+stays none.
+
+The note above holds. The crash line is inside the last block of `main`, which "Estimate on 2026-12-31" in the package
+section's bug removes. That fix is not built.
