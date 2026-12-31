@@ -3375,6 +3375,18 @@ Fixed by: "Measure stalled emits against the same emits to a reading driver"
   same race and has the same fix.
 - Status: fixed. Stays under Potential until CI runs are clean.
 
+### `MenuBarUITests.testAStalledControllerNeverDelaysTheDropDown`, XCTest's own wait counted as the menu's
+
+- Seen: 2026-12-30, once, locally in the test VM, in a run of UI shard 1 of 3. It adds nothing to N.
+- Evidence: `XCTAssertLessThan failed: ("5.53...") is not less than ("5.0")`. The click on the status item took 5.4 s to
+  return. The kept log has event 29136, its mouse up, "confirmed implicitly by confirmation delay timeout of 5.00s".
+  The script's rows could take a click at the first look after it.
+- Cause: the test timed the click's return. XCTest waits up to 5 s for the app to confirm a mouse up, which is the
+  test's whole limit. Why the app did not confirm this one is not known.
+- Fix: "Time the stalled controller's menu by the window server". A thread of the test's own notes when the menu comes
+  on screen, and the limit of 5 s applies to that.
+- Status: fixed. Stays under Potential until CI runs are clean.
+
 ### `MenuBarUITests.testChoosingARowWorksFromAnotherAppAndBringsNothingForward`
 
 - Seen: 2026-12-06, once, in a full local `make test-app` run of 331 tests, mid-class. The change under test added
