@@ -4,7 +4,7 @@
 **Observed:** 2026-12-28
 **Estimate:** large; [UTERM-091](../proposals/UTERM-091-read-and-write-files-in-helpers.md) settles where reads go
 and has not built it yet. One design decision is open, found on 2026-12-30: whether uniterm still holds, checks, and
-closes the open file once a helper reads it. See "Critique 2026-12-30"
+closes the open file once a helper reads it. See "Critique 2026-12-30". It waits on two tests, per "Decided 2026-12-31"
 **Purpose:** the viewers show the user's files, per `README.md` line 6, and a drive that stops answering must not keep
 uniterm from quitting and starting again, per `spec/adr/ADR-07-failure-isolation.md` P2, line 17, and the Summary of
 UTERM-091, line 31
@@ -152,3 +152,12 @@ check stuck, show whether either keeps uniterm from quitting. Whether uniterm st
 result. Until then the user's decision of 2026-12-25 stands, that the helper passes the open file to uniterm.
 
 The tests have not been run yet.
+
+## Triage 2026-12-31
+
+The cause is still there. `DriveReads` runs each read on an in-process queue, `uniterm.drive-read`, and no reading helper
+exists. UTERM-091 is accepted, every milestone reads NOT STARTED, and none is in `spec/proposals/queue.md`. The 28
+`DriveReadsTests` passed in the VM, one of which asserts that queue.
+
+The stuck quit was not run again, so it still rests on the run of 2026-12-28. The two tests of "Decided 2026-12-31" were
+not run.
