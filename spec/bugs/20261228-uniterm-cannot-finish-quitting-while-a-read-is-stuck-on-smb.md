@@ -192,3 +192,9 @@ the two tests run.
   queue, and changes with the fix or stays for reads on the startup disk.
 - "Critique 2026-12-30" cites UTERM-091, lines 113-114, for sending bytes to memory. That text is at lines 104-105.
 - UTERM-095's draft cites this bug for whether a stuck launcher holds a quit. One VM session could cover both.
+
+## Decided 2026-12-31, on the tests
+
+The user answered on 2026-12-31: the three quit tests run now, in the test VM, against an SMB server set up inside it
+and removed after. Their results are recorded here. The open question goes into UTERM-091, and this bug is marked as
+carried by that proposal.

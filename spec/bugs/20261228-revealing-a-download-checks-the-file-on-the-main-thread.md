@@ -199,3 +199,11 @@ seen. The four open decisions in "Triage 2026-12-31" stand. It added these.
 - Size. The recommended route adds a required method to the public `AppletHost` protocol and crosses AppletKit,
   WindowKit, and BrowserApplet, so it may be large by the skill's rule. With several open decisions the outcome is the
   same.
+
+## Decided 2026-12-31, on the route and a late answer
+
+The user answered on 2026-12-31:
+
+- The applet asks its host to reveal a file, through one required method. The window does the check, the wait, the
+  moved-on test, and the reveal, with the notice a waiting open uses.
+- When the answer comes after the user has moved on, the notice stays with a Show in Finder button and Dismiss.
