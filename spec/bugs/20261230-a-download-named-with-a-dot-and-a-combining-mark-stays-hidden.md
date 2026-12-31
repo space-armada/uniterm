@@ -3,15 +3,17 @@
 **Status:** open
 **Observed:** 2026-12-30, by reading the code beside the deck's dot file test, and by a probe of the trimming loop on
 the host
-**Validation:** the loop was copied into a scratch Swift program and run on the host. The whole of `sanitize`, and a
-real download, were not run
 **Purpose:** a download never takes a name with a leading dot that hides the file, per the doc comments in
 `Packages/UnitermKit/Sources/BrowserModel/DownloadName.swift`: lines 5-6 name "a leading dot that hides the file" among
 what a page may send, and the comment on `sanitize` says "Leading dots and spaces, and trailing dots and spaces, are
-trimmed"
-**Reach:** a person who downloads a file from a page that suggests a name starting with a dot and then a combining
-mark, such as `.` and U+0301 before `profile`. The page or its server chooses the suggested name, so this crosses a
-trust boundary. What the page gains is a file in the Downloads folder that Finder does not show
+trimmed". Line 938 of `spec/proposals/UTERM-005-browser-applet.md` promises that a suggested name's leading dot is
+cleaned
+**Reach:** proven on 2026-12-31. A person who downloads from a page whose suggested name puts a space, a tab, or a
+zero-width space before a dot and a combining mark or U+FE0F, such as ` .<U+0301>profile`. The page or its server
+chooses the name, so this crosses a trust boundary. A link's `download` attribute, a `Content-Disposition` header, and
+the URL's path all deliver it. What the page gains is a file of its own content in the Downloads folder that Finder
+does not show. See "Triage, 2026-12-31"
+**Estimate:** small; no open design decisions
 
 ## Observed
 
@@ -33,13 +35,15 @@ which joins the dot with the mark after it.
 
 ## Repro
 
-1. Have a page offer a download whose suggested name is a dot, then U+0301, then `profile`.
+1. Have a page offer a download whose suggested name is a space, a dot, U+0301, then `profile`.
 2. Download it in a browser pane.
 3. List the Downloads folder with `ls -la`.
 
 Expected: a name with no leading dot, shown in Finder.
 
-Actual, by the probe of the loop: the name keeps its leading dot.
+Actual: the file is named `.`, U+0301, `profile`, and is hidden.
+
+A name that starts with the dot itself does not reproduce. WebKit removes leading dots before uniterm sees the name.
 
 ## Fix
 
@@ -66,3 +70,43 @@ dot, and so does a dot and U+FE0F. The caller is line 282 of `BrowserApplet/Brow
 Not checked: whether WebKit cleans the suggested name before uniterm sees it. A real download settles that.
 
 `ScreenshotNaming.swift`, line 56, has the same trim, against lines 432 and 652 of UTERM-054. It was not run.
+
+## Triage, 2026-12-31
+
+Still a bug, with a narrower trigger than first filed.
+
+A probe on the host, macOS 27.0, ran a real `WKWebView` and `WKDownload` against a server on the loopback address. It
+compiled `sanitize` and `DownloadFiles.finish` from the source, and downloaded into a scratch folder. It did not run the
+app. The download policy in the probe was its own, not the one in `BrowserTab`. It used these routes: a `download`
+attribute on a `blob:`, `data:`, and HTTP link, `filename*` and `filename` in `Content-Disposition`, and the URL's path
+with and without an empty `download` attribute. All seven routes agreed.
+
+| Suggested by the page | Given to uniterm | On disk | Hidden |
+|---|---|---|---|
+| `.profile` | `profile` | `profile` | no |
+| `.<U+0301>profile` | `<U+0301>profile` | `<U+0301>profile` | no |
+| `.<U+FE0F>x.png` | `<U+FE0F>x.png` | `<U+FE0F>x.png` | no |
+| ` .<U+0301>profile` | unchanged | `.<U+0301>profile` | yes |
+| ` .<U+FE0F>x.png` | unchanged | `.<U+FE0F>x.png` | yes |
+| `. .<U+0301>profile` | ` .<U+0301>profile` | `.<U+0301>profile` | yes |
+| tab, U+00A0, U+200B, or U+3000, then `.<U+0301>profile` | unchanged | `.<U+0301>profile` | yes |
+
+So WebKit does clean the name first, but it stops at the first character that is not a dot. `sanitize` then drops or
+trims what stood before the dot, and its character-wise loop keeps the dot.
+
+What the page gains is small. The file is hidden in Finder, though the status message and the download list still name
+it. It is quarantined, and the exclusive rename keeps it from replacing a file. A mark or a variation selector must
+follow the dot, so it cannot take a name such as `.zshrc` or `.DS_Store`.
+
+The fix is to trim dots and spaces by `name.unicodeScalars`. It removes dots and spaces only, as the doc comment says,
+and leaves a mark that then starts the name. WebKit already hands over `.<U+0301>profile` that way, so such a name
+looks the same by either path. Dropping marks would be a new rule that also touches names that never had a dot.
+
+The test needs rows in `testSanitizeTable`, such as ` .<U+0301>profile` and U+200B before the dot. The check
+`name.hasPrefix(".")` in `testEveryResultIsASafeName` compares by character too, so it cannot see this fault. It needs
+to test the first scalar. The files are `DownloadName.swift` and `DownloadNameTests.swift`. A shared byte-wise test
+across sites stays with the call in the deck image bug, and this fix does not depend on it.
+
+The `split` neighbor above names U+0600, which `sanitize` drops as a format character, so that example cannot happen. A
+probe with U+0D4E before `.pdf` did fail: the numbered copy was `x<U+0D4E>.pdf 2`. It was run on the functions alone,
+and the trim fix does not change it.
