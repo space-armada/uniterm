@@ -72,11 +72,22 @@ uniterm is UI-heavy, so the user's hands-on reviews produce a steady stream of t
 
 ## Test Scope
 
-The full UI suite takes about 60 minutes, and outside a VM it needs the screen left alone. That is about 8 seconds per
-test, measured over 485 tests on 2026-12-17. Run it only when the change calls for it.
+The full UI suite takes about 91 minutes of test time, and outside a VM it needs the screen left alone. That is the sum
+of the 52 class times that CI run 52141381105 recorded on 2026-12-27. Run it only when the change calls for it.
 
-- For a small or local fix, run the regression test and the UI test classes the change reaches, with
-  `make test-app-select UI_TESTS='...'`. Run the package tests with `make test-package-select` or `make test-package`.
+- For a small or local fix, run the regression test and the tests the change reaches. For a change to tests alone,
+  `make test-changed` chooses and runs them as CI does. `DRY_RUN=1` shows the plan first, and `BASE=<ref>` widens it to
+  a range. `make test-app-select` and `make test-package-select` run named tests.
+- For a source change, `make test-changed` runs the package tests the change reaches, and the UI classes that
+  `scripts/ui-test-map.txt` lists for what changed. For a changed module it adds the classes of each helper built from
+  it, and those of each applet it serves. A module that every applet uses, or all but one, adds the smoke set instead of
+  the applets' classes.
+- The map is a guess. Add each class whose tests check the changed behavior, and run it with
+  `make test-app-select UI_TESTS='...'`.
+- A new app source target, helper, file under `App/`, or UI test class needs an entry in the map, and `make check` fails
+  without one. A miss that the nightly full run finds is fixed together with its map entry.
+- A plan that holds the full UI suite stops and runs nothing. Then pick the UI classes by what the diff touches, and run
+  `make test-package-changed` for the package tests.
 - Do not rerun the full `make test-app` suite after every fix.
 - Before pushing a branch, run the UI classes its change reaches on the final tree. An owed class holds the push, not
   the commit.
@@ -92,8 +103,11 @@ test, measured over 485 tests on 2026-12-17. Run it only when the change calls f
   a reason for a full run either.
 - A `/work-queue` plan names the UI classes for each milestone and review. It names the full suite only under the
   bullet above.
-- CI runs the full UI suite on every pull request that needs a build, so landing still covers what a scoped check
-  skips.
+- `ci.yml` selects a pull request's tests with `scripts/ci-select.py`. See "What CI runs" in `README.md`. The
+  `nightly` workflow, once on `main`, runs everything and is the backstop for what a scoped check or a subset skips.
+- When a pull request's CI warns about the nightly full run, read the issue it names before going on. A failure there
+  is a defect. When your change fixes it, or adds its entry to `spec/flaky-tests.md`, close the issue once that change
+  is on `main`.
 - When `TerminalSessionIntegrationTests` fail with `surfaceCreateFailed`, check whether the display was off during the
   run, with `pmset -g log`. On 2026-11-06 every failing run fell in a window when the display was off, and the tests
   passed outside it. That is a correlation. The cause is not confirmed.
@@ -226,9 +240,9 @@ pays for itself, so this project goes further than logging it.
 - No run repeats a test or reruns a CI job to make a row's trigger fire.
 - The command lists the jobs whose logs GitHub would not serve. It cannot judge those, so read them by hand.
 - When a waiting row finishes, remove its check from `scripts/ci-waiting-evidence.sh`.
-- The command also counts pull request runs toward the next first-try measurement. That check has no queue row and
-  holds nothing. When it says FIRED, run the command it names, and compare the result with the report the command
-  names. Then move the check's start, or remove the check.
+- The command also counts pull request runs toward the next first-try measurement, full runs only. That check has no
+  queue row and holds nothing. When it says FIRED, run the command it names, and compare the result with the report
+  the command names. Then move the check's start, or remove the check.
 - The command also reports each flaky-test entry that carries a Count line in `spec/flaky-tests.md`: its streak of
   clean CI runs since its fix, against a target of 3N. These checks have no queue row and hold nothing. When one says
   FIRED, read the failures it lists, then move the entry to Fixed by the rule in `spec/flaky-tests.md`. An entry that
@@ -243,8 +257,8 @@ pays for itself, so this project goes further than logging it.
 ## Landing Branches
 
 - Land batches as serial PRs, each opened against `main` after the one before it merges. Do not stack PRs.
-- A fix to a lower PR in a stack forces a rebase of every PR above it. Each rebase reruns full CI, which takes six
-  macOS jobs against GitHub's cap of five at once.
+- A fix to a lower PR in a stack forces a rebase of every PR above it. Each rebase reruns CI, and full CI can take up
+  to six macOS jobs at once against GitHub's cap of five.
 - Stacking pays off only when batches pass on the first try. Here, failures and reruns took 37% of CI's macOS minutes
   in one measured landing run, and most batches needed a fix. See `spec/reports/20261205-ci-package-job-speed.md`.
 - Revisit this once first tries pass reliably.

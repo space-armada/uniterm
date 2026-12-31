@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-12-23
-**Updated:** 2026-12-26
+**Updated:** 2026-12-30
 
 ## Impacts
 
@@ -65,8 +65,9 @@ Read from GitHub on 2026-12-23, over every attempt of the last 60 runs of `ci`: 
 Read again on 2026-12-26, over the last 60 runs: 30 of 106 package jobs and 54 of 159 UI shards on pull requests got no
 runner. So the chance per job has risen since. That day the mainline also gained a `rerun-unstarted` workflow. It
 reruns the jobs of a finished run when every failure is a job no runner took. On `main` it does so only while that
-commit is still the newest. An open pull request, "Use GetMac on attempt 5 when GitHub has no free Mac", would add a
-paid fallback for pull requests only.
+commit is still the newest. The change "Use GetMac on attempt 5 when GitHub has no free Mac" has since landed. It adds
+a paid fallback for pull requests only, and the label triggers. On 2026-12-30 the package held 153 targets, 56 of them
+test targets, and the UI tests 52 classes. Amended 2026-12-30; see Decision Log.
 
 So the wait is not a queue. It is the chance that a job gets no runner, paid once per macOS job, at 15 minutes and a
 rerun each time. Each job a run does not start removes one such chance. `swiftpm` gates the package and UI jobs, so a
@@ -167,7 +168,8 @@ Facts that bear on building it:
   on the Linux `changes` runner, with or without a Swift toolchain there.
 - `scripts/ci-first-try-report.py` parses the manifest in Python with no toolchain, in `package_targets` and
   `reach_of`. A selection could reuse it.
-- The `LogStoreTests` run in a process of their own, in package job 1 only. A selection must keep that.
+- The `LogStoreTests` run in a process of their own, and a selection must keep that. A full run still runs them in its
+  second half.
 - The two package jobs split by a fixed list of targets. A small selection may leave one job with nothing to run.
 
 **Rationale:** It is the only narrowing option that covers both dependents and reads by path. Recorded coverage per test
@@ -175,7 +177,7 @@ class is narrower, but misses changed resources, changed declarations, and code 
 Swift compiler also crashes on a coverage build of the app, at each `isolated deinit`. Running only the changed
 target's own tests skips the dependents that a shared module breaks. Running all of them does not meet the goal.
 
-**Decided by:** user, 2026-12-26
+**Decided by:** user, 2026-12-30
 
 ### Where the checks that are not tests run
 
@@ -220,6 +222,10 @@ run after each merge is often cancelled: 45 of the last 99 gaps between pushes w
 would compete with pull requests for the 5 runners all day.
 
 **Decided by:** user, 2026-12-26
+
+**Correctness fix:** a full pass also needs a trusted, successful nightly run of the commit. A pull request from a fork
+can write a check run named `full-pass` on its head commit, which would count if that commit became `main`'s head.
+Traced in `full_pass` in `scripts/ci-nightly.py`, and not run on GitHub. Applied by work-queue run, 2026-12-30.
 
 ### What always runs everything
 
@@ -274,14 +280,14 @@ still waits for a runner.
 - The `changes` job plans how many package and UI jobs to start, from none up to today's 2 and 3, by recorded times.
 - `scripts/ci-result.sh` checks each job against that plan.
 - The SwiftPM cache lookup moves to a Linux job. A macOS job starts only on a miss.
-- `ghostty-offline` starts only when a file its proof key names has changed, or when `main`'s Ghostty cache is gone. The
-  nightly run covers a new runner image.
+- `ghostty-offline` starts only when a file its proof key names has changed, or, on a push to `main`, when `main`'s
+  Ghostty cache is gone. The nightly run covers a new runner image.
 - An early check times whether a small package and UI selection fits one macOS job. When it does, they share one.
 
 **Rationale:** Each job that does not start removes one chance of getting no runner. A Linux job read the macOS SwiftPM
 cache by its key on 2026-12-26. A Linux job cannot name the macOS runner image, which the offline proof key holds.
 
-**Decided by:** user, 2026-12-26
+**Decided by:** user, 2026-12-30
 
 ### How a local run uses the selection
 
@@ -420,9 +426,9 @@ None.
   build". That sentence becomes false. Mitigation: the Test Scope section changes with this proposal, and names the
   nightly run as the backstop.
 
-- **An open pull request edits the same CI files** — likelihood: high, impact: low.
-  "Use GetMac on attempt 5 when GitHub has no free Mac" makes `scripts/test-ci.sh` require three identical `runs-on`
-  lines, and this proposal changes which jobs exist. Mitigation: whichever lands second updates that check.
+- **The GetMac jobs choose their machine apart** — likelihood: low, impact: medium.
+  `scripts/test-ci.sh` requires three identical `runs-on` lines, and this proposal changes which jobs run. Mitigation:
+  the three jobs that could use GetMac stay three, and that check stays. Amended 2026-12-30; see Decision Log.
 
 No decision here is a one-way door. Reverting the change detection restores full runs on every pull request.
 
@@ -430,7 +436,7 @@ No decision here is a one-way door. Reverting the change detection restores full
 
 ### M1: Test-only changes run only what they touch
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 One selection script serves CI and local runs. The nightly run ships with it, so no subset ships without a backstop.
 
@@ -472,9 +478,50 @@ One selection script serves CI and local runs. The nightly run ships with it, so
 - The recorded class times and the first-try measurement read only full runs
 - The Test Scope section of `CLAUDE.md` and the README describe what CI and local runs select
 
+**As built:**
+
+- One script chooses the tests, the macOS checks, and the jobs, for CI and for `make test-changed` alike. `make
+  test-ci` runs each selection case both ways, on a copy of the tree, and fails when the two answers differ.
+- It replaced the two earlier checks of what a change needs. The tested-tree check is gone with its fixtures.
+- Of the package's own code, only a change under its test folders narrows package tests. A source change runs every
+  package test until the next milestone. Declared reads and `Makefile` or `.github` changes narrow too.
+- A test support target whose code runs as the test bundle loads reaches every test target, so a change to it runs
+  every package test. A change to the smoke tests alone runs the inspector's tests, which build them.
+- The README no longer tells a reader to run the full `make test-app` and `make test-package` before calling the work
+  done. That contradicted the Test Scope section of `CLAUDE.md`, which runs what a change reaches, and the targets that
+  choose it now exist.
+- There are two read helpers, one for the package tests and one for the UI tests, since the UI test bundle links no
+  package product.
+- The `full-pass` job's condition names a status function, so a job skipped inside the called workflow cannot skip it.
+  Nothing here can run it.
+- A name in a changed UI test file counts only when another file could use it. A test class's own members and private
+  names do not.
+- A subset is one package job, or two when it holds more than half of the test targets. No package test times are
+  recorded yet, so package jobs are not planned by time.
+- Test jobs of a run that is not full carry "subset" in their names. The class times, the first-try measurement, and
+  the waiting-evidence count read that.
+- One-job time, a stand-in: 291 seconds in the local test VM for one applet's package tests and UI classes
+  together, the data viewer's, from empty build folders and a warm Ghostty cache. That includes the VM's start. The UI
+  tests took 84 of them. The same selection with warm build folders took 176 seconds. A CI runner is slower, and the
+  sharing rule reads a recorded time that its figure replaces.
+- `lint` no longer runs the format check, so the script parse check can run on Linux. The private WebKit and path name
+  scans run on macOS as checks when they change, since their fixtures use macOS's bash.
+- Left to the user, since GitHub runs `schedule` and `workflow_run` only from the default branch and the run does not
+  write to GitHub:
+  - The nightly schedule fires, and a push does not cancel the run.
+  - The token permissions hold for writing the issue and for the `full-pass` check.
+  - The `ci/full` label exists, and adding it restarts CI.
+  - A job no runner took is rerun beside a failed job, one at a time, and its message is found on the attempt that
+    first listed it.
+  - No macOS job starts without work, and the Linux lookups hit the caches the macOS jobs save.
+  - A push to `main` rebuilds an evicted Ghostty cache.
+  - The one-job time on a real runner.
+  - `make lint check test-ci` passes on an Ubuntu runner. It was never run on one, since only macOS was available
+    here.
+
 ### M2: Package tests follow what a change can reach
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - The share of package test seconds the median pull request would skip is recorded in the As built block before anything
   else is built
@@ -487,9 +534,52 @@ One selection script serves CI and local runs. The nightly run ships with it, so
 - A selection that includes `BrowserInspectorTests` still skips `BrowserInspectorSmokeTests`, as CI does today
 - A `make test-ci` case on macOS fails when the selection's view of the graph differs from `Package.swift`
 
+**As built:**
+
+- Measured on 2026-12-30, before the selection changed, over the last 70 pull requests merged into `main`, #268 to #342,
+  merged 2026-12-18 to 2026-12-30. The target graph and the declared reads are those at the commit "Select the tests a
+  change can reach, in CI and in make test-changed". Test times come from the CI run 52650165592 of #342, which recorded
+  44.5 minutes of package tests. The replay's total of 45.3 minutes adds an estimate for one target that run did not
+  have. A file the tree no longer knows counts as unrecognized.
+- 59 of the 70 needed a build. A list of files cannot say which jobs a `Makefile` or workflow edit reaches, so there are
+  two bounds:
+
+  | A `Makefile` or workflow change | Median share of package test seconds skipped, over the 59 | Over all 70 | Run every package test | Run none |
+  |---|---|---|---|---|
+  | forces every package test | 0% | 0% | 38 | 6 |
+  | forces none | 0% | 15% | 34 | 8 |
+
+- Source outside the package, such as `App/`, forces every package test in 16 of the 59, and is the only cause in 3 of
+  them under the first bound and 4 under the second.
+- The figure does not compare with the first-try reports' 0%, which counts every script, the `Makefile`, and `.github/`
+  as build-wide and reads no declared file. The 2026-12-26 replay above found 78% and 27% of package test time run.
+- A source change now runs its module's test targets and those of every target that depends on it. It still runs every
+  UI class. A source file in no target runs only the package tests that declare it, and every package test when none
+  does. So does a module that no test target depends on.
+- A change that reaches every test target counts as a full package run, on the two jobs a full run has.
+- Target times come from the same CI run, and a command refreshes them. A target with none counts as the mean. A subset
+  takes a second package job past 1200 seconds of recorded time. A shared package and UI job now counts its targets'
+  recorded time against the step limit.
+- Each selected run takes the log store classes of its own targets in a process of their own, and runs no second
+  process when it reaches none. A subset of two package jobs splits by recorded time alone, so either job may hold such
+  a target.
+- CI lists a pull request's changes as what its merge commit adds to its first parent, which is the tree the jobs test.
+  It also reads the old `Makefile` and workflows from that parent. A list taken from the branch point missed a file that
+  `main` had since moved, and counted `main`'s own `Makefile` edits. A local run reads both its changes and its tree
+  from the branch, so it needs no such care, though it does not test a merge with `main`.
+- A change to the manifest makes `make test-ci` due, so the comparison with SwiftPM's view of the graph runs on the
+  pull request that could break it. The comparison found one difference: the selection read the binary target's folder
+  wrongly. That is fixed.
+- The selection sees a program that a test launches only through the test target's declared dependencies. `make check`
+  fails when a target names such a program, or uses a support target's launcher for one, without depending on it. It
+  does not see a name built at run time.
+- A pull request with a source change now carries "subset" in its job names, though every UI shard runs. So the class
+  times, the first-try report, and the waiting-evidence count no longer read such runs. The next first-try measurement
+  should expect that.
+
 ### M3: A source change runs a subset of UI tests
 
-**Status:** NOT STARTED
+**Status:** DONE
 
 - `make check` fails when an app source target, a helper, or a UI class has no entry in the map
 - A change to `TableData` runs `DataViewerUITests`
@@ -498,6 +588,50 @@ One selection script serves CI and local runs. The nightly run ships with it, so
 - A change to a repo file that a UI test reads by path runs that class, such as `webkit-compatibility.json` or
   `examples/presenter/presenter.janet`
 - A full run that fails after a subset passed names the merges it covers
+
+**As built:**
+
+- The map has an entry for each source target the app links, each file or folder under `App/`, and each helper.
+  `make check` fails when one of these, or a UI class, has no entry, or when an entry names what is not there. It cannot
+  tell that an entry is wrong.
+- Measured on 2026-12-30 with `ci-select.py replay --count 70`, over the last 70 pull requests merged into `main`, #268
+  to #342, merged 2026-12-18 to 2026-12-30. The target graph, declared reads, and UI test sources are those at the
+  commit "Run the package tests a source change can reach, and split jobs by time", read with this milestone's map and
+  rule. The class times are those of CI run 52141381105 on 2026-12-27: 52 classes, 91.2 minutes. 59 of the 70 needed a
+  build. A list of files cannot say which jobs a `Makefile` or workflow edit reaches, so there are two bounds.
+
+  | Over the 59 that needed a build | A `Makefile` or workflow change forces every UI class | Forces none |
+  |---|---|---|
+  | Median UI minutes, without the map and with it | 91.2 and 91.2 | 91.2 and 91.2 |
+  | Mean UI minutes, without the map and with it | 74.8 and 69.3 | 71.7 and 65.8 |
+  | Run the full UI suite, without the map and with it | 48 and 38 | 46 and 34 |
+  | Run no UI test, either way | 7 | 9 |
+  | Of 33 that change app source, still run the full suite | 23 | 21 |
+  | UI minutes of the others: median, and range | 60.4, 18.4 to 91.1 | 61.9, 18.4 to 91.1 |
+
+- The median source change still runs the full UI suite. The estimate under "How UI tests are chosen for a change to app
+  source" was 34 of 78 minutes. Where no `Makefile` or workflow edit forces anything, 21 source pull requests run the
+  full suite. 18 of them change a file that "What always runs everything" names, such as the manifest, a Ghostty patch,
+  the Xcode project, or a test runner script. #273 changes a file the selection does not recognize, #292 changes
+  `AppletFixtures`, and in #302 the selected classes add up to every class. Where such an edit does force, it adds #298
+  and #324.
+- The smoke set's six classes took 8.1 minutes in the same run, where that decision said about 7.
+- The smoke set stands in for applet classes only when a module is used by every applet, or all but one, of the ten the
+  target graph shows today. That is how "A module that nearly every applet uses" is read. A module that fewer use adds
+  each of their entries. A changed module also adds the classes of every helper built from it, with no cutoff, however
+  many modules or applets use it. So `KeptFile`, with 4 applets, selects 34 classes and 67 minutes, `HelperHost`, with 5, 30
+  classes and 68 minutes, and `AtomicFile`, with 6, 35 classes and 71 minutes.
+- By the same class times, a change to `TableData` alone selects 7 classes and 18 minutes. A change to `WindowKit`
+  selects 49 of the 52 classes, 91 minutes, which is in effect the whole suite. `App/AppDelegate.swift` selects 45
+  classes and 88 minutes.
+- The entries were audited once against what each class's code reads: environment keys, accessibility identifiers,
+  applet names, scripts, and test hooks. A class that depends on a part only through its behavior, a menu title several
+  parts share, or a common word can still be missing from that part's entry.
+- A source file the map cannot place runs the full UI suite, and so does an unreadable map, a class the sources lack,
+  or a helper import the plan cannot read.
+- The nightly issue already listed every commit since the last full pass. It now lists the merged pull requests, says
+  when GitHub did not hand over the whole range, and with no full pass yet lists the newest merges of `main`.
+- Left to the user: a real failed full run on GitHub names its merges.
 
 ### M4: The trade is measured
 
@@ -561,13 +695,86 @@ The window is the first 14 finished nightly runs and the first 30 merged pull re
 - 2026-12-26: No ADR candidate. Every decision here is about CI and how tests run, not the app's architecture.
 - 2026-12-26: The user accepted the proposal.
 - 2026-12-26: Scheduled as UTERM-088 M1-M3 and UTERM-088 M4 in queue.md.
+- 2026-12-30 (run best guess): Stale facts outside the user's decisions were corrected. The Motivation said: "An open
+  pull request, "Use GetMac on attempt 5 when GitHub has no free Mac", would add a paid fallback for pull requests
+  only." That change had landed with its label triggers, so this work added none. The risk "An open pull request edits
+  the same CI files" (likelihood high, impact low) said the GetMac change "makes `scripts/test-ci.sh` require three
+  identical `runs-on` lines, and this proposal changes which jobs exist. Mitigation: whichever lands second updates
+  that check." The counts in "How package tests are chosen", 148 targets and 55 test targets, are the user's
+  decision's text and were left as written.
+- 2026-12-30 (run best guess): M1 narrows package tests only for changes under the package's test folders. Every
+  source change runs every package test until M2 records what selection saves.
+- 2026-12-30 (run best guess): The nightly run is a workflow of its own that calls the `ci` workflow, so one definition
+  holds the jobs. Its jobs no runner took are rerun all at once, or one at a time with `gh run rerun --job` beside a
+  failed job, up to 30 attempts. Its `full-pass` job is the record of a full pass. A full pass older than 36 hours is
+  overdue. The nightly run's one issue closes by itself only when it holds nothing but jobs that never ran.
+- 2026-12-30 (run best guess, override pending): `ghostty-offline` starts on any event when `main`'s Ghostty cache is
+  gone, as "How a selection maps onto CI jobs" says. The run recommends starting it for that cause only on a push, and
+  records that as a pending override for the user.
+- 2026-12-30 (run best guess): `fmt-check` stays on macOS with the Swift files as its inputs, since no matching Linux
+  formatter is shown. A due macOS check joins a package job, a UI job, the offline Ghostty job, or the SwiftPM
+  preparation job, in that order. It gets a package job of its own only when none of them starts.
+- 2026-12-30 (run best guess): The files known to reach no test are `docs/` except `scripting.md`, Markdown under
+  `spec/` and at the root, `Support/Branding`, `tart.pin`, `.rumdl.toml`, `.gitignore`, and `.swift-format`. The
+  scripts that run no test are listed by name. A declared read wins over both.
+- 2026-12-30 (run best guess): A UI selection starts one job for each 1800 seconds of recorded class time, up to three.
+- 2026-12-30 (run best guess): After the milestone's review, the plan errs further toward running more. A C or
+  Objective-C test support target with a constructor or a `+load` runs every package test. A change to the smoke tests
+  runs the inspector's tests. A UI test file that cannot be read, or a changed one that declares what no name stands
+  for, runs every UI class. A recipe line that gains or loses a prefix, or a special target that changes whether a
+  failure fails, counts as a difference. The nightly run is trusted only when this repository's schedule or a hand
+  start ran it from the nightly workflow file.
+- 2026-12-30 (run best guess): "Before anything else is built" means only the measuring tools come first. "In package
+  job 1 only", a fact under "How package tests are chosen", was first read as the process of their own, so each package
+  job ran the log store classes of its own targets. The row's review replaced that build, as the entry on the log store
+  classes below records. The measurement places each pull request's file list by the selection's own rule, not the
+  first-try report's.
+- 2026-12-30 (run best guess): A module that no test target depends on runs every package test, and so does a module
+  whose C or Objective-C code runs as the test bundle loads. A UI test's declared read of a file in no target does not
+  keep the package tests from running.
+- 2026-12-30 (run best guess): A subset takes two package jobs past 1200 seconds of recorded target time, about what
+  one half of a full run holds.
+- 2026-12-30 (run best guess): The UI test map is keyed by module, in a text file beside the recorded times, and a
+  change to it runs everything. An entry lists each class whose tests open the module and read from it. A module that
+  every applet uses, or all but one, adds the smoke set in place of their entries. A module that fewer use adds the
+  entry of each. Each adds the entries of the helpers built from it. An applet that another applet builds on adds that
+  one's entry. `App/` takes one entry per file or folder directly under it.
+- 2026-12-30 (run best guess): A source target the app does not link runs the full UI suite, unless a helper built from
+  it has an entry. So do `AppletFixtures`, `Support/ghostty-bin`, `Licenses/`, `UITestFixtures/`, and any source file
+  the map cannot place. "A target" in "a check in `make check` fails when a target or a UI class has no entry" was read
+  as an app source target, as M3's check says.
+- 2026-12-30 (run best guess): "The merges since the last full pass" is the list of merged pull requests, not which
+  subset each one ran. It holds two-parent commits and squashed pull request subjects, from up to 2000 commits. With no
+  full pass yet it holds the newest 30 merges among the newest 300 commits.
+- 2026-12-30 (run best guess, override pending): A two-job package subset puts every reached target that holds a log
+  store class in job 1, so those classes run in job 1 only, as "How package tests are chosen" says. A one-job subset has
+  no job 1, and a second macOS job for them alone would go against "How a selection maps onto CI jobs", so its one job
+  runs them in a process of their own. The run recommends reading the decision as the process of their own, and records
+  that as a pending override for the user.
+- 2026-12-30 (run best guess): CI lists a pull request's changed files from the merge commit's first parent, not from
+  the merge base. A checkout that is neither that merge nor the branch runs everything.
+- 2026-12-30 (run best guess): The References listed two scripts that M1 removed. The line was: "`scripts/ci-changes.sh`,
+  `scripts/ci-tested-tree.sh`, `scripts/ci-result.sh`, `scripts/ci-first-try-report.py`". `scripts/ci-select.py` took
+  the place of the first two.
+- 2026-12-30 (correctness fix): on "Where the full suite still runs", a full pass also needs a trusted, successful
+  nightly run of the commit. A pull request from a fork can write a check run named `full-pass` on its head commit. It
+  would count if that commit became `main`'s head by a fast-forward, which GitHub's merge buttons do not do, and the
+  nightly run would then skip the commit. This was traced in `full_pass`, and not run on GitHub. The nightly `decide`
+  job now reads the workflow's runs, so it holds `actions: read`.
+- 2026-12-30: On "How a selection maps onto CI jobs", `ghostty-offline` starts for a lost Ghostty cache only on a push
+  to `main`, since a pull request cannot save the cache that others read. This replaces the user's 2026-12-26 choice,
+  which started the job whenever `main`'s Ghostty cache was gone.
+- 2026-12-30: On "How package tests are chosen", the `LogStoreTests` run in a process of their own in whichever job holds
+  their targets, since a subset with one package job has no job 1. This replaces the user's 2026-12-26 choice, "in a
+  process of their own, in package job 1 only".
 
 ## References
 
 - UTERM-044: Shard CI's UI Tests Across macOS Runners
 - ADR-07: Failure isolation
 - ADR-10: Sandboxing
-- `scripts/ci-changes.sh`, `scripts/ci-tested-tree.sh`, `scripts/ci-result.sh`, `scripts/ci-first-try-report.py`
+- `scripts/ci-select.py`, `scripts/ci-result.sh`, `scripts/ci-first-try-report.py`. Amended 2026-12-30; see Decision
+  Log.
 - `spec/reports/20261220-ci-first-try-third-measurement.md`
 - `spec/reports/20261205-ci-package-job-speed.md`
 - [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)

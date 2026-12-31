@@ -7,6 +7,9 @@ the answers about pull requests are named by the window's end, and only a report
 reads them again. GitHub stops serving old job logs, so a window measured late names fewer failing
 tests than one measured at the time.
 
+Only full runs count. CI marks each test job of a run that chose a subset of the tests, and those runs
+are counted apart and left out of the figures.
+
 The unit is a run, which is one push to a pull request. Its first try is attempt 1. A rerun of the
 same commit is a later attempt of the same run. A failure fixed by a new push is a new run.
 """
@@ -245,7 +248,10 @@ def package_targets():
             names = re.findall(r'"([^"]+)"', re.sub(r"\.product\([^)]*\)", "", inner))
 
         kind = match.group(1)
-        path = re.search(r'path:\s*"([^"]+)"', body)
+        path = re.search(r'path:\s*(?:"([^"]+)"|(\w+))', body)
+        if path and path.group(2):
+            # A path the manifest holds in a constant, such as a binary target's.
+            path = re.search(rf'\blet {path.group(2)}\s*=\s*"([^"]+)"', source)
         folder = path.group(1) if path else ("Tests/" if kind == "testTarget" else "Sources/") + name
         targets[name] = (kind, names, folder)
     return targets
@@ -283,8 +289,10 @@ def main():
 
     # A run that only changed documents skips the test jobs, so it says nothing about a first try.
     runs = [run for run in runs if any(job["name"].startswith("app") for job in attempts_of[run["id"]][0])]
+    subsets = [run for run in runs if any("subset" in job["name"] for job in attempts_of[run["id"]][0])]
+    runs = [run for run in runs if run not in subsets]
     if not runs:
-        sys.exit("No pull request run in the window ran the test jobs.")
+        sys.exit("No pull request run in the window ran the full test jobs.")
 
     def first_failed(run):
         return any(job["conclusion"] in FAILED for job in attempts_of[run["id"]][0])
@@ -296,6 +304,8 @@ def main():
 
     print(f"Window: {args.since} to {args.until}")
     print(f"Pull request runs that ran the test jobs: {len(runs)}")
+    if subsets:
+        print(f"  left out, since they ran a subset of the tests: {len(subsets)}")
     print(f"  ended: {dict(collections.Counter(plain(run['conclusion']) for run in runs))}")
     print(f"  first try failed: {len(failed_first)} of {len(runs)} ({len(failed_first) / len(runs):.0%})")
     print(f"  failed, then passed on a rerun of the same commit: {len(rerun_green)} ({len(rerun_green) / len(runs):.0%})")

@@ -92,7 +92,8 @@ final class CanvasUITests: UnitermUITestCase {
     let app = launchApp(settings: ["appearance": "light"])
     let window = mainWindow(in: app)
 
-    XCTAssertTrue(waitForForeground(app, activating: true))
+    // The split goes to the key window, and a new app is in front before it has one.
+    _ = waitForTerminal(in: app)
 
     app.typeKey("d", modifierFlags: [.command, .shift])
 
@@ -694,8 +695,7 @@ final class CanvasUITests: UnitermUITestCase {
 /// save panel an export asks through.
 extension UnitermUITestCase {
   private static var canvasDriverScript: String {
-    URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("Packages/UnitermKit/Tests/ExecTestSupport/Fixtures/driver.pl").path
+    RepoFile.file("Packages/UnitermKit/Tests/ExecTestSupport/Fixtures/driver.pl").path
   }
 
   /// Plants one window whose first pane is an empty canvas with a driver that sends `messages`,
