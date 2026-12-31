@@ -1,6 +1,7 @@
 # A pane a program opens during a window close or a quit brings the unsaved question back
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31. See "Fix, 2026-12-31".
 **Estimate:** medium; no open design decisions. See "Decided 2026-12-31" and "Triage after the decision, 2026-12-31".
 **Purpose:** no program may hold the user at an unsaved question without limit, per ADR-15 C3
 (`spec/adr/ADR-15-program-actions.md:28`), ADR-14 P15 (`spec/adr/ADR-14-controller-authority.md:67`), and the doc comment
@@ -67,9 +68,9 @@ through `openFirstPane` or `open-window`. `UnsavedSettlement.run` tells the new 
 question (`beginSettling`, line 188), so a pin added before then brings one more question.
 
 **The bound.** Each further question needs another new pane, because a pane already told refuses edits in every tab.
-The opening budget limits the rate to six turns and then one every ten seconds (`StatusKit/ProgramBudget.swift:19`). No
-script call closes a pane (`ScriptWire/ScriptCallTable.swift`), so room in the other windows limits how many panes can
-be split off. That limit was not measured. "No limit on their number" under "Cause" was not shown.
+The bound the code shows is the opening budget, six turns and then one every ten seconds
+(`StatusKit/ProgramBudget.swift:20`). One program and a prompt user get about six or seven repeats, not repeats without
+limit. "No limit on their number" under "Cause" was not shown.
 
 **The repro above.** A package test with a stub confirmer attaches no sheet, so a window-close version would pass the
 open that the app refuses. A regression test needs a quit with two windows.
@@ -152,3 +153,22 @@ takes back.
 **Files.** `AppletKit/UnsavedSettlement.swift`, with its doc comment on a party that appears during the run.
 `WindowKit/MainWindowController.swift` and `WindowKit/WindowSet.swift`. Tests in `UnsavedSettlementTests` and
 `UnsavedWorkTests`: a quit with two windows, and a window close answered Save with a slow save.
+
+## Fix, 2026-12-31
+
+A pane made while a close of its window or a quit asks about unsaved work now refuses a program's edits at once, and the
+saves the user chose are covered too. The program's edit is refused with the words that say to try again, and no further
+question comes from it. No open is delayed. A user's own edits are still accepted and asked about.
+
+`UnsavedSettlement` tells new parties through `settleNewParties`, which does nothing outside the span from the first
+question to the end of the run, and releases each one once. `MainWindowController` calls it as it binds a pane, for the
+window's own close. `WindowSet` calls it for a quit, at each bind and as it takes a new window.
+
+Files, all under `Packages/UnitermKit/`:
+
+- `Sources/AppletKit/UnsavedSettlement.swift`
+- `Sources/WindowKit/MainWindowController.swift`
+- `Sources/WindowKit/WindowSet.swift`
+- `Tests/AppletKitTests/UnsavedSettlementTests.swift`
+- `Tests/WindowKitTests/UnsavedWorkTests.swift`
+- `Tests/WindowKitTests/FakeApplet.swift`

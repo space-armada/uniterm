@@ -89,6 +89,13 @@ class FakeApplet: Applet {
     unsavedWork = label.map { [AppletUnsavedWork(label: $0, tab: .make())] } ?? []
   }
 
+  /// Each settling call, oldest first.
+  var settlingTold: [Bool] = []
+
+  func setSettlingUnsavedWork(_ settling: Bool) {
+    settlingTold.append(settling)
+  }
+
   var saveSucceeds = true
   var saves = 0
 

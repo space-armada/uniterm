@@ -273,6 +273,14 @@ public final class WindowSet {
     controllers.flatMap { $0.runningTabLabels }
   }
 
+  /// The settlement of a quit while it runs, which a pane made in any window joins.
+  private var quitSettlement: UnsavedSettlement?
+
+  /// Holds the panes that have appeared since a quit's question was asked, if one is being settled.
+  func settleNewQuitParties() {
+    quitSettlement?.settleNewParties()
+  }
+
   /// Asks before a quit that would lose unsaved work or end something running. It waits for every
   /// save under way first. Unsaved work comes next, and Save saves each pane in window order.
   /// Returns true when the app may quit.
@@ -309,6 +317,9 @@ public final class WindowSet {
         case .cancel: return .cancel
         }
       })
+
+    quitSettlement = settlement
+    defer { quitSettlement = nil }
 
     guard await settlement.run() else { return false }
 
@@ -921,6 +932,9 @@ public final class WindowSet {
     controller.refreshMinimumSize()
     controllers.append(controller)
     layoutOrder.append(ObjectIdentifier(controller))
+
+    // The panes a window is made with are bound before the set holds it.
+    settleNewQuitParties()
   }
 
   private func show(_ controller: MainWindowController, makeKey: Bool = true) {
