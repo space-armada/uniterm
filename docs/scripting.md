@@ -825,7 +825,7 @@ nothing is never refused.
 | `keyboard`  | The browser's `click`, `scroll`, `press-key`, and `type-text`, when they move the keyboard to the tab. The browser's `navigate`, when the load moves the keyboard to a page that did not hold it |
 | `selection` | The browser's `select`, when it shows another tab. `zoom-pane` and `unzoom-pane`, when they change which panes the window shows |
 | `opening`   | A tab the page opens in answer to the browser's `click`, `scroll`, `press-key`, or `type-text`, or in answer to a call that gives the page user activation: `run-gesture-script`, `evaluate-on-frame` with `:gesture`, `send-raw` with `emulateUserGesture`, and `run-script` where it also needs `browser-input`. A page that such an input or call puts into fullscreen, for each entry. The browser's `open`, `open-pane`, `open-tab`, `open-file`, `request-layout`, `open-window`, and `place-window`, when it moves the window. An exec driver's layout. `uniterm open`, under a terminal session's allowance to open files. A Launch Services open from an app the user allowed for its session |
-| `questions` | `open-form`, the `ask-*` functions, `uniterm ask`, and the browser's `save-tabs`, once its panel shows             |
+| `questions` | `open-form`, `ask`, the `ask-*` functions, `uniterm ask`, and the browser's `save-tabs`, once its panel shows        |
 
 - Input or `navigate` to a tab that already holds the keyboard spends nothing. So does `select` of the tab already
   shown, a `zoom-pane` of a pane already zoomed, and a `place-window` that finds the window where it belongs.
@@ -896,6 +896,8 @@ does.
 
 | Function             | Takes                                 | Answers                                          |
 | -------------------- | ------------------------------------- | ------------------------------------------------ |
+| `api-version`        | Nothing                               | The version of the host API, which is 0          |
+| `post-status`        | `:info`, `:warning`, or `:error`, and a text | Nothing                                          |
 | `list-windows`       | Nothing                               | The program's own window, with its pane identity, then the window it opened |
 | `list-panes`         | A window identity                     | The panes it may address                         |
 | `zoom-pane`          | A pane identity                       | The outcome, and the zoom                        |
@@ -914,7 +916,18 @@ does.
 | `send`               | A tab identity, a name, content       | The pane and tab it filled                       |
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
-| `open-form`          | A form                                | The form's handle, a string, and its pane and tab |
+| `open-form`          | A form's JSON text                    | The form's handle, a string, and its pane and tab |
+| `wait-form`          | A form's handle                       | The result, with `:action` and `:outcome` as strings |
+| `discard-form`       | A form's handle                       | Nothing                                          |
+| `ask`                | A form, as a struct                   | The result, with `:action` and `:outcome` as keywords |
+| `ask-confirm`        | A prompt                              | `true`, `false`, or `nil` for a closed form      |
+| `ask-text`           | A prompt, and `:default` and `:pattern` | The text, or `nil`                               |
+| `ask-choose`         | A prompt, a list of strings, and `:multiple` and `:other` | A string, or an array with `:multiple`, or `nil` |
+| `ask-number`         | A prompt, and `:integer`, `:min`, and `:max` | The number, or `nil`                             |
+| `ask-color`          | A prompt                              | The color as `#rrggbbaa`, or `nil`               |
+| `ask-file`           | A prompt, and `:mode` and `:types`    | The path, or `nil`                               |
+| `read-clipboard`     | Nothing                               | The clipboard's plain text, or `nil`             |
+| `write-clipboard`    | A text of at most 32 KiB              | Nothing                                          |
 | `capture`            | A tab or pane identity, and `:of`     | A handle, the PNG's size, and whether it was cut |
 | `read-capture`       | A handle, and a byte offset           | A chunk of the PNG, and its offset               |
 | `discard-capture`    | A handle                              | Nothing                                          |
@@ -1532,11 +1545,39 @@ nothing more, and save every tab of the pane, whoever opened it.
 - `browser/save-tabs` is the capability for the three commands. An older uniterm refuses each by name as an unknown
   command.
 
+### Capability and Waiting Helpers
+
+These helpers are not commands of their own, apart from `capabilities`. The reader is the one `(browser/events)` makes,
+and a deadline is in milliseconds.
+
+| Helper                                                | Needs                                   | Takes | Answers |
+|-------------------------------------------------------|-----------------------------------------|-------|---------|
+| `(browser/capabilities pane)`                         | Nothing more                            | A browser pane identity | A struct of the features this build has |
+| `(browser/wait-for reader kind deadline)`             | The permission that shows the kind      | A reader, an event kind, milliseconds, and `:on-dialog` and `:on-drop` | The next event of that kind |
+| `(browser/each-event reader handler)`                 | Any permission that shows an event kind | A reader, a function of the event, and `:deadline`, `:stop-on`, `:on-dialog`, and `:on-drop` | `:stopped` or `:deadline` |
+| `(browser/await-result reader handle deadline)`       | `browser-script`                        | A reader, a handle from `run-script` or `run-gesture-script`, milliseconds, and `:on-dialog` and `:on-drop` | The value the script returned |
+| `(browser/await-bytes reader handle deadline)`        | `pane-capture`                          | A reader, a handle from `pdf`, milliseconds, and `:on-dialog` and `:on-drop` | The PDF's bytes, as a string |
+| `(browser/await-find reader handle deadline)`         | `pane-capture`                          | A reader, a handle from `find-text`, milliseconds, and `:on-dialog` and `:on-drop` | `{"match-found" true}` or `{"match-found" false}` |
+| `(browser/await-cookies reader handle deadline)`      | `browser-cookies`                       | A reader, a handle from `get-cookies` or `set-cookie`, milliseconds, and `:on-dialog` and `:on-drop` | The list of cookies, or the cookie as written |
+| `(browser/await-body reader handle deadline)`         | `browser-network-read`                  | A reader, a handle from `get-response-body`, milliseconds, and `:on-dialog` and `:on-drop` | The body's bytes, as a string |
+| `(browser/await-debug-result reader handle deadline)` | `browser-debug`                         | A reader, a handle from `evaluate-on-frame`, `get-matched-styles`, or `start-profile`, milliseconds, and `:on-dialog` and `:on-drop` | The result's JSON text, as a string |
+| `(browser/await-raw-result tab handle deadline)`      | `browser-inspector-raw`                 | A tab identity, a handle from `send-raw`, and milliseconds | The reply's JSON text, as a string |
+
+- `each-event` returns `:deadline` after 30000 milliseconds when no `:deadline` is given. A handler that returns
+  `:stop`, or a handled event of the `:stop-on` kind, returns `:stopped`.
+- Each `await-` helper raises `:timeout` when its deadline passes, and discards its handle on every way out.
+- Each `await-` helper that takes a reader raises `:hidden-kind` at once when the program cannot see the event that
+  finishes the call. It raises `:dialog` when a dialog opens with no `:on-dialog` handler. Lost events are no error
+  unless `:on-drop` raises one.
+- A call that failed raises `:script` from `await-result`, `:capture` from `await-bytes` and `await-find`, `:cookies`
+  from `await-cookies`, `:body` from `await-body`, `:debug` from `await-debug-result`, and `:raw` from
+  `await-raw-result`.
+
 ## Browser Direct Methods
 
 These are `send-command` commands to a browser tab that the program opened, and the `uniterm/browser` helpers for them.
-Each one names its own capability. `(browser/capabilities)` lists the capability when this build can run it. A command
-whose capability is missing is refused with `unsupported`, and the message names the capability.
+Each one names its own capability. `(browser/capabilities pane)` lists the capability when this build can run it. A
+command whose capability is missing is refused with `unsupported`, and the message names the capability.
 
 | Command                | Helper                                               | Capability               | Needs                                |
 | ---------------------- | ---------------------------------------------------- | ------------------------ | ------------------------------------ |

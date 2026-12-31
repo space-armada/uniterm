@@ -2978,6 +2978,12 @@ static const char *const browser_helper_names[] = {"capabilities", "events", "wa
                                                     "next-raw-events", "await-raw-result",
                                                     "save-tabs", "wait-save", "discard-save"};
 
+const char *uniterm_janet_browser_function(size_t index) {
+    size_t count = sizeof(browser_helper_names) / sizeof(browser_helper_names[0]);
+
+    return index < count ? browser_helper_names[index] : NULL;
+}
+
 static const char browser_helper_source[] =
     "(defn capabilities\n"
     "  \"(browser/capabilities pane)\n"
@@ -3664,6 +3670,12 @@ static const char browser_helper_source[] =
 static const char *const canvas_helper_names[] = {
     "diagram",     "node",       "connect", "update-node", "move-node", "remove-node",
     "disconnect", "batch",      "graph",   "box",         "revision",  "layout"};
+
+const char *uniterm_janet_canvas_function(size_t index) {
+    size_t count = sizeof(canvas_helper_names) / sizeof(canvas_helper_names[0]);
+
+    return index < count ? canvas_helper_names[index] : NULL;
+}
 
 static const char canvas_helper_source[] =
     "(def- state @{:next 0 :current @{}})\n"

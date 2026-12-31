@@ -320,6 +320,10 @@ void uniterm_janet_free_declaration(uniterm_declaration *declaration);
  */
 const char *uniterm_janet_module_function(size_t index);
 
+/* The same for the functions of `uniterm/browser` and of `uniterm/canvas`, without a prefix. */
+const char *uniterm_janet_browser_function(size_t index);
+const char *uniterm_janet_canvas_function(size_t index);
+
 typedef enum uniterm_form_kind {
     UNITERM_FORM_SYMBOL = 0,
     UNITERM_FORM_KEYWORD = 1,
