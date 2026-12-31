@@ -1,6 +1,7 @@
 # `make test-ci` fails on the fixture for a declared read, since a second test reads the scripting doc
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, in a bug sweep's baseline run of `make test-ci`
 **Purpose:** `make test-ci` verifies CI's change detection with fixtures, per its help line in the `Makefile`. CI runs
 it for a change to the selection's inputs, per "What CI runs" in `README.md`.
@@ -19,7 +20,8 @@ FAIL: a declared read wins over the files known to reach no test: the selection 
 ["ExecDriverTests", "ScriptRuntimeTests", "WindowKitTests"], "ui_all": false, "ui": [], "checks": []}
 ```
 
-The 77 cases before it pass. The cases after it did not run, so their state is not known.
+The 77 cases before it pass. The run stopped there, so it did not reach the later cases. With the expected list
+corrected, a full run on 2026-12-31 passed every case, the later ones included.
 
 ## Cause
 
@@ -41,5 +43,6 @@ Expected: every case passes. Actual: the failure above, and exit status 2.
 
 ## Fix
 
-Add `ScriptRuntimeTests` to the expected list at `scripts/test-ci.sh`, line 418. Then run `make test-ci` to its end,
-since the cases after this one have not run since the commit above.
+`scripts/test-ci.sh` now expects `ScriptRuntimeTests` in the list for a change to `docs/scripting.md`. The match stays
+exact, so the case still fails when the selection takes in a target it should not. The selection itself is unchanged.
+`make test-ci` then ran to its end with exit status 0, so no later case fails.

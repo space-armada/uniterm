@@ -418,7 +418,7 @@ select_case "the exec driver runs the UI classes and the package tests that run 
 select_case "a UI test file that a package test reads runs that test" \
   'swift_change UITests/TextViewerUITests.swift' '.ui == ["TextViewerUITests"] and .package == ["WindowKitTests"]'
 select_case "a declared read wins over the files known to reach no test" \
-  'other_change docs/scripting.md' '.package == ["ExecDriverTests","WindowKitTests"] and .ui == []'
+  'other_change docs/scripting.md' '.package == ["ExecDriverTests","ScriptRuntimeTests","WindowKitTests"] and .ui == []'
 select_case "a folder a test declares runs it for a new file in it" \
   'echo x >examples/presenter/new.txt' '.package == ["ScriptRuntimeTests"] and .ui == []'
 select_case "a generated read is declared by its inputs" \
