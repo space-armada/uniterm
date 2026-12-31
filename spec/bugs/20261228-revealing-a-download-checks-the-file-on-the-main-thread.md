@@ -207,3 +207,13 @@ The user answered on 2026-12-31:
 - The applet asks its host to reveal a file, through one required method. The window does the check, the wait, the
   moved-on test, and the reveal, with the notice a waiting open uses.
 - When the answer comes after the user has moved on, the notice stays with a Show in Finder button and Dismiss.
+
+## Decided 2026-12-31, on a switch to another app
+
+The user answered on 2026-12-31: for a reveal, a switch to another app counts as having moved on. A late reveal comes
+forward only while uniterm is still the active app. Otherwise the notice offers Show in Finder. Waiting file opens
+keep their rule.
+
+Still open, from "Critique 2026-12-31": the notice's words for a reveal and whether it shares a row with waiting
+opens, what a refused lookup shows, whether a row outlives its pane, and what happens if the Finder call itself waits
+on a dead drive, which a trace in the VM settles first.

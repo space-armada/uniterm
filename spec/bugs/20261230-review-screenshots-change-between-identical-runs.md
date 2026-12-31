@@ -137,3 +137,9 @@ Other points.
   tests or in `UITestReviewSupport.swift` avoid that.
 - The `notes-<UUID>` name and the waiting tab's folder could land ahead of the design. The bug stays open for the
   rest.
+
+## Decided 2026-12-31, to open a proposal and fix two names
+
+The user answered on 2026-12-31: a proposal carries the open points, starting with sorting the 55 differences from a
+new pair of runs. Two names that vary for no reason are fixed now: the notes folder in `MessageHistoryUITests`, and
+the waiting tab's folder in `DirectoryWaitUITests`. The bug stays open for the rest.

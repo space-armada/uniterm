@@ -160,3 +160,8 @@ lookup helper would change its wire.
 
 Comparing launch grants and listed image names by bytes needs none of these decisions. Built alone, it would leave the
 approval leak and the wrong-file open in place.
+
+## Decided 2026-12-31, to open a proposal
+
+The user answered on 2026-12-31: a proposal carries this bug. It holds the open points as questions, starting with the
+check of what the system returns for each spelling.

@@ -304,3 +304,8 @@ The other choices stand, with these requirements.
 The user answered on 2026-12-31: a test is named only for its own failure. That is a test in xcodebuild's
 `Failing tests:` list, one whose process died, or one that passed the limit for one test. When a whole step, shard,
 or job is cut off or cancelled, no test is named, and the nightly job keeps recording the job's name.
+
+## Decided 2026-12-31, on the annotation text
+
+The user answered on 2026-12-31: the text GitHub attaches to a job that hit its time limit is read from GitHub with
+one read-only call, and the fixture is written around it. No design call is left open.
