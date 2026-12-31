@@ -81,3 +81,31 @@ Waits on the call whether a hidden `:stop-on` kind raises:
 Waits on the call whether a loop's passed time returns or raises:
 
 - Nothing in the code here. If that call picks a raise, the corrected `:timeout` sentence changes with it.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, by reading the doc and the code. Nothing was run. It found no user answer, ADR, or
+Decision Log entry on the open call. Line 661 of UTERM-019 lists `:hidden-kind` as a kind of failure and ties it to no
+helper.
+
+It corrects two points of the triage above.
+
+The edit that gives `:hidden-kind` to `wait-for` alone should not land ahead of the call. The doc sentence is the only
+text that promises the check for `each-event`. Taking the claim out before the call is made withdraws that promise. So
+the `:hidden-kind` claim stays as it is, and this bug stays open for it.
+
+"No test can fail on a doc-only edit" is wrong. `ProgramBudgetDocsTests.swift`, lines 12-19, and
+`CommandLineToolDocsTests.swift`, lines 14-22, read sections of `docs/scripting.md` and assert on their text. A test
+of the "Page Events" sentence in that style fails before the edit and passes after. It holds the wording only. The
+comment in `ProgramBudgetDocsTests` says such a test cannot prove a sentence true. The assertion at line 561 of
+`ScriptBrowserJanetTests.swift` passes already, so it cannot be the failing test.
+
+The part with no open call is the `:timeout` sentence: `wait-for` raises `:timeout`, and `each-event` returns
+`:stopped` or `:deadline`, with a deadline of 30000 when none is given. The docstring at line 3080, UTERM-019 at lines
+662-663, and the test all agree. A later answer in the event readers bug may change it again, and that does not make
+today's sentence right.
+
+[each-event never stops on a dialog-opened event](20261230-each-event-never-stops-on-a-dialog-opened-event.md) is in
+the same function, and a check for a hidden kind edits it too.
+
+Not checked: how the app fills the reader's `:kinds`.
