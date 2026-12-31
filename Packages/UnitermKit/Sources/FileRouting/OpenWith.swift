@@ -90,14 +90,15 @@ public final class SavedChoiceStore: @unchecked Sendable {
   }
 }
 
-/// What the "Open With" chooser holds for one file: the applets that declare its type, the one
-/// picked, and whether to remember the pick for the file's exact type.
+/// What the "Open With" chooser holds for one file: the applets that can open it, the one picked,
+/// and whether to remember the pick for the file's exact type.
 @MainActor
 public final class OpenWithModel {
   public let file: URL
   public let type: String
 
-  /// Every applet that declares the file's type. The likeliest comes first.
+  /// Every applet that declares the file's type, or its extension's types when none declares its
+  /// own. The likeliest comes first.
   public let candidates: [AppletTypeDeclaration]
 
   /// The applet type ID the user picked.
@@ -140,8 +141,8 @@ public final class OpenWithModel {
     /// A choice that names one of the candidates. Routing follows it.
     case used
 
-    /// A value this build cannot read, or a choice for an applet this build lacks or that no
-    /// longer declares the type. Routing ignores it, and the store keeps it as it is.
+    /// A value this build cannot read, or a choice for an applet this build lacks or that is no
+    /// longer a candidate. Routing ignores it, and the store keeps it as it is.
     case unused
 
     /// The whole value under the key is not a dictionary, so no entry for any type can be read.

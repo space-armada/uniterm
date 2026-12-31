@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-11-27
-**Updated:** 2026-12-11
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -96,6 +96,7 @@ Leaves undone: a choice saved for a type that no applet in this build declares i
 a file before any chooser appears, so there is no place for the line. Such a file may still open through its
 extension. Routing reads a saved choice only when the file's own type matches an applet's declared type, so the choice
 is never acted on.
+Changed by the user on 2026-12-31; see Decision Log.
 
 Turned down:
 
@@ -183,6 +184,7 @@ None.
   entry as stored
 - Saving or clearing one choice leaves every other entry as stored
 - A saved choice for a type that a file matches only through its extension never decides where the file opens
+  Changed by the user on 2026-12-31; see Decision Log.
 - Package tests prove the line's presence and absence through the chooser's alert: a value that is not a string, an
   empty string, a missing applet, an applet that no longer declares the type, a choice in use, and none stored
 
@@ -289,6 +291,13 @@ None.
   opens, and the notice is not counted as a failure to open. (run best guess)
 - 2026-12-11: Implemented. M1 and M2 are built and reviewed. The file open UI class did not run, and stays a check
   left to the user.
+- 2026-12-31: Changed by the user. Open With lists the applets for a file matched only through its extension, and a
+  choice saved for such a file's exact type decides where it opens, when that applet can open the extension. The answer
+  is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261228-open-with-refuses-a-file-that-open-accepts.md`.
+  The milestone's check held two contracts in one test. The exact-type half is reversed. A choice saved for the
+  extension's type still decides nothing, and has a test of its own. The risk about a choice for an undeclared type
+  and M1's As built line on extension-only matches no longer describe current behavior.
 
 ## References
 

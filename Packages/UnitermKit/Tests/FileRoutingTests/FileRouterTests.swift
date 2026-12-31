@@ -126,20 +126,46 @@ final class FileRouterTests: XCTestCase {
     XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "other")
   }
 
-  /// Catches a saved choice that decides a file matched only through its extension. Neither the
-  /// file's own type nor the extension's type may consult a saved choice, so the rank decides.
-  /// Both are saved for the rank's loser, so either lookup would move the file.
-  func testASavedChoiceNeverDecidesAFileMatchedOnlyThroughItsExtension() throws {
-    let viewer = applet("viewer", [("net.daringfireball.markdown", .owner)])
-    let other = applet("other", [("net.daringfireball.markdown", .alternate)])
-    let types = FixtureTypes(
-      parents: Self.markdownParents, byExtension: ["md": "com.unknown.md"],
-      registered: ["md": ["net.daringfireball.markdown"]])
-    let router = FileRouter(
-      declarations: [viewer, other], types: types,
-      savedChoices: ["com.unknown.md": "other", "net.daringfireball.markdown": "other"])
+  /// Catches a router that drops the saved choice for a file matched only through its extension,
+  /// so that "Always use" saves an entry nothing reads. The choice is keyed on the file's exact
+  /// type, and the applet can open the extension.
+  func testASavedChoiceForTheExactTypeDecidesAFileMatchedOnlyThroughItsExtension() throws {
+    let router = Self.routerForAnUnrelatedType(savedChoices: ["com.unknown.md": "other"])
+
+    XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "other")
+    XCTAssertEqual(
+      router.savedAppletTypeID(forType: "com.unknown.md", targetExtension: "md"), "other")
+  }
+
+  /// Catches a fallback that reads the choice saved for the extension's type. The file is not of
+  /// that type, so the rank decides.
+  func testASavedChoiceForTheExtensionsTypeNeverDecidesTheFile() throws {
+    let router = Self.routerForAnUnrelatedType(
+      savedChoices: ["net.daringfireball.markdown": "other"])
 
     XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "viewer")
+  }
+
+  /// Catches a router that follows a saved choice to an applet that cannot open the extension.
+  func testASavedChoiceForAnAppletThatCannotOpenTheExtensionFallsBackToRank() throws {
+    let router = Self.routerForAnUnrelatedType(savedChoices: ["com.unknown.md": "map"])
+
+    XCTAssertEqual(openedApplet(router.decide(try file("a.md"))), "viewer")
+    XCTAssertNil(router.savedAppletTypeID(forType: "com.unknown.md", targetExtension: "md"))
+  }
+
+  /// A router for an `.md` file whose own type is unrelated to every claim. The extension also
+  /// names the Markdown type, which the viewer owns and the other applet claims as an alternate.
+  private static func routerForAnUnrelatedType(savedChoices: [String: String]) -> FileRouter {
+    let viewer = applet("viewer", [("net.daringfireball.markdown", .owner)])
+    let other = applet("other", [("net.daringfireball.markdown", .alternate)])
+    let map = applet("map", [("com.example.geojson", .alternate)])
+    let types = FixtureTypes(
+      parents: markdownParents, byExtension: ["md": "com.unknown.md"],
+      registered: ["md": ["com.unknown.md", "net.daringfireball.markdown"]])
+
+    return FileRouter(
+      declarations: [viewer, other, map], types: types, savedChoices: savedChoices)
   }
 
   /// Catches a router that sends unsupported-looking files through the viewer's own import. The
@@ -242,7 +268,8 @@ final class FileRouterTests: XCTestCase {
       declarations: [data, table, map, other], types: FixtureTypes.standard(),
       savedChoices: ["com.example.geojson": "other"])
     XCTAssertEqual(openedApplet(nonDeclaring.decide(url)), "map")
-    XCTAssertNil(nonDeclaring.savedAppletTypeID(forType: "com.example.geojson"))
+    XCTAssertNil(
+      nonDeclaring.savedAppletTypeID(forType: "com.example.geojson", targetExtension: "geojson"))
   }
 
   // MARK: Refusing special files
@@ -343,14 +370,39 @@ final class FileRouterTests: XCTestCase {
   func testCandidatesListEveryDeclaringAppletWithTheLikeliestFirst() {
     let router = FileRouter(declarations: [data, table, map], types: FixtureTypes.standard())
 
-    XCTAssertEqual(
-      router.candidates(forType: "com.example.geojson").map(\.typeID), ["map", "table", "data"])
-    XCTAssertEqual(router.candidates(forType: "com.example.notes").map(\.typeID), ["data"])
+    let geo = router.candidates(forType: "com.example.geojson", targetExtension: "geojson")
+    XCTAssertEqual(geo.map(\.typeID), ["map", "table", "data"])
+
+    let notes = router.candidates(forType: "com.example.notes", targetExtension: "notes")
+    XCTAssertEqual(notes.map(\.typeID), ["data"])
 
     let owner = applet("owner", [("com.example.json", .owner)])
     let ranked = FileRouter(declarations: [table, owner, map], types: FixtureTypes.standard())
 
-    XCTAssertEqual(
-      ranked.candidates(forType: "com.example.geojson").map(\.typeID), ["map", "owner", "table"])
+    let listed = ranked.candidates(forType: "com.example.geojson", targetExtension: "geojson")
+    XCTAssertEqual(listed.map(\.typeID), ["map", "owner", "table"])
+  }
+
+  /// Catches an Open With list that is empty for a file that Open accepts.
+  func testCandidatesForAFileMatchedOnlyThroughItsExtensionListItsTypesApplets() {
+    let router = Self.routerForAnUnrelatedType(savedChoices: [:])
+
+    let listed = router.candidates(forType: "com.unknown.md", targetExtension: "md")
+
+    XCTAssertEqual(listed.map(\.typeID), ["viewer", "other"])
+  }
+
+  /// Catches a list that adds the extension's applets when the file's own type already matches.
+  func testCandidatesIgnoreTheExtensionWhenTheFilesOwnTypeMatches() {
+    let viewer = applet("viewer", [("net.daringfireball.markdown", .owner)])
+    let text = applet("text", [("public.text", .alternate)])
+    let types = FixtureTypes(
+      parents: Self.markdownParents, byExtension: ["md": "com.unknown.md"],
+      registered: ["md": ["com.unknown.md", "net.daringfireball.markdown"]])
+    let router = FileRouter(declarations: [viewer, text], types: types)
+
+    let listed = router.candidates(forType: "com.unknown.md", targetExtension: "md")
+
+    XCTAssertEqual(listed.map(\.typeID), ["text"])
   }
 }

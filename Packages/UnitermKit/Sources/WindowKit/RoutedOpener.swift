@@ -574,9 +574,10 @@ public final class RoutedOpener {
       return failed(RouteRefusal.unsupported(type: nil).message(for: file))
     }
 
-    guard
-      let model = OpenWithModel(
-        file: file, type: type, candidates: fileRouter().candidates(forType: type), store: store)
+    let candidates = fileRouter().candidates(
+      forType: type, targetExtension: facts.targetExtension)
+
+    guard let model = OpenWithModel(file: file, type: type, candidates: candidates, store: store)
     else {
       return failed(RouteRefusal.unsupported(type: type).message(for: file))
     }

@@ -15,7 +15,8 @@ public enum RouteDecision: Sendable, Equatable {
 /// Picks one applet type for each file by the file's content type.
 ///
 /// When the file's own type matches no applet, the types the system registers for its extension
-/// are tried instead, by the same rules. The file's own type always wins when it matches.
+/// are tried instead, by the same rules. The file's own type always wins when it matches. A saved
+/// choice stays keyed on the file's own type either way.
 ///
 /// A more specific match wins, meaning one whose declared type conforms to the other's. Rank decides
 /// only between matches that are equally specific or unrelated. A saved choice for the file's exact
@@ -69,12 +70,7 @@ public struct FileRouter: Sendable {
   private func decision(
     file: URL, type: String, startDirectory: String, targetExtension: () -> String
   ) -> RouteDecision {
-    var claims = self.claims(forType: type)
-    let preferredMatches = !claims.isEmpty
-
-    if !preferredMatches {
-      claims = extensionClaims(forExtension: targetExtension())
-    }
+    let claims = routedClaims(forType: type, targetExtension: targetExtension)
 
     guard !claims.isEmpty else {
       return .refused(file: file, .unsupported(type: type))
@@ -82,7 +78,7 @@ public struct FileRouter: Sendable {
 
     let claimants = Self.applets(of: claims, in: declarations)
 
-    if preferredMatches, let saved = savedChoices[type],
+    if let saved = savedChoices[type],
       claimants.contains(where: { $0.typeID == saved })
     {
       return .open(file: file, appletTypeID: saved, startDirectory: startDirectory, type: type)
@@ -97,6 +93,14 @@ public struct FileRouter: Sendable {
 
     return .open(
       file: file, appletTypeID: winner.typeID, startDirectory: startDirectory, type: type)
+  }
+
+  /// The claims that opening and "Open With" both work from: those of the file's own type, or of
+  /// its extension's types when the own type has none.
+  private func routedClaims(forType type: String, targetExtension: () -> String) -> [Claim] {
+    let own = claims(forType: type)
+
+    return own.isEmpty ? extensionClaims(forExtension: targetExtension()) : own
   }
 
   /// The claims of every type the system registers for the file's extension. The router falls back
@@ -122,10 +126,13 @@ public struct FileRouter: Sendable {
     return claims
   }
 
-  /// Every applet that declares a type the file's type conforms to, the likeliest first. An "Open
-  /// With" chooser lists these. The order is the winners, then the rest by specificity and rank.
-  public func candidates(forType type: String) -> [AppletTypeDeclaration] {
-    var remaining = claims(forType: type)
+  /// Every applet that declares a type the file's type conforms to, the likeliest first. When none
+  /// does, the applets for its extension's types, as opening the file uses. An "Open With" chooser
+  /// lists these. The order is the winners, then the rest by specificity and rank.
+  public func candidates(forType type: String, targetExtension: String)
+    -> [AppletTypeDeclaration]
+  {
+    var remaining = routedClaims(forType: type, targetExtension: { targetExtension })
     var listed: [AppletTypeDeclaration] = []
 
     while true {
@@ -141,13 +148,14 @@ public struct FileRouter: Sendable {
     return listed + Self.applets(of: remaining, in: declarations)
   }
 
-  /// The applet type a saved choice for this exact type names, when it still declares the type.
-  /// A choice for a missing applet, or one that stopped declaring the type, is kept on disk and
-  /// ignored here.
-  public func savedAppletTypeID(forType type: String) -> String? {
+  /// The applet type a saved choice for this exact type names, when it can still open the file.
+  /// A choice for a missing applet, or one that declares neither the type nor, in its place, one of
+  /// the extension's types, is kept on disk and ignored here.
+  public func savedAppletTypeID(forType type: String, targetExtension: String) -> String? {
     guard let saved = savedChoices[type] else { return nil }
 
-    let declares = candidates(forType: type).contains { $0.typeID == saved }
+    let listed = candidates(forType: type, targetExtension: targetExtension)
+    let declares = listed.contains { $0.typeID == saved }
     return declares ? saved : nil
   }
 
