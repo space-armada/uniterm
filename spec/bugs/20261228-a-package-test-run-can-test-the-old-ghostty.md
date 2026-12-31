@@ -1,6 +1,7 @@
 # A package test run can test the old Ghostty after a patch changes
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** A test run links the Ghostty library that the tree names. UTERM-001's criterion reads "A rebuilt GhosttyKit
 artifact is picked up without a manual cache clear" (`spec/proposals/UTERM-001-foundation.md:484`), and
 `link_artifact` points the package at the artifact keyed by the patches (`scripts/build-ghostty.sh:141-167,202-206`).
@@ -134,3 +135,40 @@ What the decision leaves to the build follows from it or from code already here.
   needs XCTest, so this Mac runs it only in the VM. It has not been run on the pinned Xcode 26.6.
 - If that run shows SwiftPM keeping a module compiled from the old header, `scripts/drop-ghosttykit-modules.sh` already
   deletes such modules for the Xcode build, and fits the scratch folder too.
+
+## Fixed 2026-12-31
+
+Each `make` recipe that runs `swift test` now deletes the object files of `TerminalSurface` and `TerminalSurfaceTests`
+once, before its first `swift test`, in its own scratch folder. The run compiles both targets against the header the
+link names, and links again. A user sees those two targets compile on every package test run. A bare `swift test` is
+unchanged.
+
+The step is `scripts/drop-ghostty-objects.sh`. It passes when the scratch folder is missing or holds no `*.build` folder
+outside the dependency checkouts, as in CI. It stops the run with "the build layout changed" when the folder holds a
+build and neither `TerminalSurface.build` nor `TerminalSurfaceTests.build`. It also stops when a folder for either
+target carries a suffix, such as `TerminalSurface-t.build`, even beside the old names, since a scratch folder can keep
+both. The pinned Xcode 26.6 writes `arm64-apple-macosx/debug/<target>.build/*.swift.o`, read from the VM's scratch
+folder. A folder of either name with no objects passes, as after a run cut short.
+
+Also changed: `Makefile`, `scripts/ci-select.py`, `scripts/test-ci.sh`, `README.md`, and the As built note in UTERM-050.
+
+Tests, in `scripts/test-ci.sh`. Both failed before the fix.
+
+- A fixture with a stand-in `swift` checks every recipe, the layout error, and the empty scratch folder. It runs on any
+  Mac.
+- A package of the two target names and two library stand-ins, whose structs differ in layout, runs twice through the
+  real `test-package-select` recipe. It needs XCTest, so it ran in the VM, and it prints a skip where XCTest is absent.
+  Before the fix the second run linked nothing on Xcode 26.6 and answered with the first library.
+
+Measured in one VM, `make test-package-select PACKAGE_TESTS='TerminalSurfaceInfoTests'` with warm objects. Before the
+fix the run took 40 s, with a 1.9 s build. After it, two runs took 49 s and 53 s, with builds of 14.5 s and 15.6 s. The
+cost targets were not measured.
+
+Not run: the check on the real package with a second Ghostty artifact. The sweep's limits ruled out building Ghostty or
+touching its cache. The real `TerminalSurface` against a changed `ghostty.h` is therefore not shown.
+
+Known limit: two package runs at once in one checkout, directly on a Mac, can overlap. The second deletes objects before
+SwiftPM's lock makes it wait, and the first can then fail while linking. It fails loudly and does not test the wrong
+library. VM runs hold the VM's lock.
+
+The app's Xcode build for a switch between two already built artifacts is still unchecked.

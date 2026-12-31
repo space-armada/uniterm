@@ -2749,6 +2749,233 @@ expect_modules "make test-app-shard-here" \
   test-app-shard-here SHARD=0 SHARDS=1
 echo "PASS: every Xcode build starts without the compiled GhosttyKit modules"
 
+# SwiftPM can keep its build when the link to the Ghostty artifact moves, and test the library the
+# link named before. So every recipe that runs `swift test` first deletes the objects of the two
+# targets that import Ghostty, in the scratch folder it builds in.
+#
+# This fixture runs the recipes from a copy of the Makefile and scripts, and proves the objects are
+# gone when the first `swift test` of each recipe starts. It does not reproduce SwiftPM's miss. The
+# next one does, where XCTest is installed.
+objects="$scratch/objects"
+object_products="$objects/app/DerivedData/Build/Products"
+object_app="$object_products/Debug/uniterm.app/Contents/Helpers"
+mkdir -p "$objects/bin" "$objects/app/scripts" "$objects/app/Packages/UnitermKit/Tests/ATests" "$object_app"
+cp "$root/Makefile" "$objects/app/"
+cp -R "$root/scripts/." "$objects/app/scripts/"
+: >"$objects/app/Packages/UnitermKit/Tests/ATests/ALogStoreTests.swift"
+printf '#!/bin/sh\n' >"$objects/app/scripts/check-pane-command-folder.sh"
+printf '#!/bin/sh\n' >"$objects/app/scripts/check-sandbox-off.sh"
+for helper in ImageDecoder DocumentDecoder ListConverter uniterm ChildGuard LookupHelper; do
+  printf '#!/bin/sh\n' >"$object_app/$helper"
+  chmod +x "$object_app/$helper"
+done
+
+# Records what it finds in the scratch folder it was given, then leaves objects as a build does, so a
+# second delete in one recipe would show.
+cat >"$objects/bin/swift" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+while (($#)) && [[ "$1" != --scratch-path ]]; do shift; done
+debug="$2/arm64-apple-macosx/debug"
+state() {
+  if [[ -e "$debug/$1" ]]; then echo present; else echo gone; fi
+}
+echo "surface=$(state TerminalSurface.build/a.swift.o) tests=$(state TerminalSurfaceTests.build/b.swift.o)" \
+  "map=$(state TerminalSurface.build/output-file-map.json) other=$(state Theme.build/c.swift.o)" >>"$OBJECT_LOG"
+for file in TerminalSurface.build/a.swift.o TerminalSurfaceTests.build/b.swift.o; do
+  if [[ -d "$debug/${file%/*}" ]]; then : >"$debug/$file"; fi
+done
+EOF
+chmod +x "$objects/bin/swift"
+
+# Arguments: the folder names of the targets to plant under each scratch folder the Makefile names.
+plant_objects() {
+  local folder target
+  rm -rf "$objects/app/.build"
+  for folder in swiftpm swiftpm-fuzz swiftpm-release swiftpm-release-c; do
+    for target in "$@"; do
+      mkdir -p "$objects/app/.build/$folder/arm64-apple-macosx/debug/$target"
+      : >"$objects/app/.build/$folder/arm64-apple-macosx/debug/$target/output-file-map.json"
+    done
+  done
+}
+
+plant_object_files() {
+  local folder
+  plant_objects TerminalSurface.build TerminalSurfaceTests.build Theme.build
+  for folder in "$objects"/app/.build/*/arm64-apple-macosx/debug; do
+    : >"$folder/TerminalSurface.build/a.swift.o"
+    : >"$folder/TerminalSurfaceTests.build/b.swift.o"
+    : >"$folder/Theme.build/c.swift.o"
+  done
+}
+
+run_object_recipe() {
+  : >"$objects/log"
+  PATH="$objects/bin:$PATH" OBJECT_LOG="$objects/log" \
+    make -C "$objects/app" -o ghostty -o build DERIVED_DATA="$objects/app/DerivedData" "$@" >"$scratch/log" 2>&1
+}
+
+objects_fail() {
+  echo "FAIL: stale Ghostty objects: $1" >&2
+  cat "$objects/log" "$scratch/log" >&2
+  exit 1
+}
+
+fresh="surface=gone tests=gone map=present other=present"
+kept="surface=present tests=present map=present other=present"
+
+# Arguments: how many times the recipe runs swift test, and the make target with its arguments.
+expect_fresh_objects() {
+  local runs="$1" expected="$fresh"
+  shift
+  [[ "$runs" == 1 ]] || expected+=$'\n'"$kept"
+  plant_object_files
+  run_object_recipe "$@" || objects_fail "make $* failed"
+  [[ "$(cat "$objects/log")" == "$expected" ]] ||
+    objects_fail "make $*: expected:"$'\n'"$expected"$'\n'"and got:"
+}
+
+expect_fresh_objects 2 test-package
+expect_fresh_objects 1 test-package-shard SHARD=0
+expect_fresh_objects 2 test-package-shard SHARD=1
+expect_fresh_objects 1 test-package-select PACKAGE_TESTS=ATests
+expect_fresh_objects 2 test-package-planned PACKAGE_TARGETS=ATests
+expect_fresh_objects 1 test-helper-sandbox
+expect_fresh_objects 1 test-webkit-smoke
+for target in fuzz map-cost page-draw-cost palette-cost folder-listing-cost canvas-layout-cost data-footprint; do
+  expect_fresh_objects 1 "$target"
+done
+echo "PASS: every package test run starts without the objects of the targets that import Ghostty"
+
+rm -rf "$objects/app/.build"
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run with no scratch folder failed"
+mkdir -p "$objects/app/.build/swiftpm"
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run with an empty scratch folder failed"
+plant_objects TerminalSurface.build TerminalSurfaceTests.build
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run after one cut short failed"
+plant_objects TerminalSurface.build
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run after a build of no tests failed"
+echo "PASS: a package test run passes where there are no objects to delete"
+
+# A layout the step does not know would leave the objects in place without a word.
+for layout in "Theme-t.build TerminalSurface-t.build" \
+  "TerminalSurface.build TerminalSurfaceTests.build TerminalSurface-t.build"; do
+  # shellcheck disable=SC2086 # the string holds several folder names
+  plant_objects $layout
+  if run_object_recipe test-package-select PACKAGE_TESTS=ATests; then
+    objects_fail "a build laid out as $layout was accepted"
+  fi
+  [[ ! -s "$objects/log" ]] || objects_fail "swift ran over a build laid out as $layout"
+  grep -q "build layout changed" "$scratch/log" || objects_fail "the error for $layout does not say why"
+done
+echo "PASS: a package test run stops at a build layout it cannot clear"
+
+# SwiftPM's miss itself, in a package of the two target names and two Ghostty stand-ins whose structs
+# differ in layout. The real recipe runs once against each, in one scratch folder.
+stale="$scratch/stale-link"
+if ! xcrun --find xctest >/dev/null 2>&1; then
+  echo "SKIP: the stale Ghostty link test needs XCTest"
+else
+  toy="$stale/app/Packages/UnitermKit"
+  mkdir -p "$stale/app/scripts" "$toy/Frameworks" "$toy/Sources/TerminalSurface" "$toy/Tests/TerminalSurfaceTests"
+  cp "$root/Makefile" "$stale/app/"
+  cp -R "$root/scripts/." "$stale/app/scripts/"
+  cat >"$stale/app/scripts/build-ghostty.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+ln -sfn "$TOY_ARTIFACT" Packages/UnitermKit/Frameworks/GhosttyKit.xcframework
+EOF
+  chmod +x "$stale/app/scripts/build-ghostty.sh"
+
+  # Arguments: an artifact name, the struct's members, and the tag its library stores.
+  toy_artifact() {
+    local framework="$stale/$1/GhosttyKit.xcframework" arch
+    arch="$(uname -m)"
+    mkdir -p "$framework/macos-$arch/Headers"
+    cat >"$framework/macos-$arch/Headers/gk.h" <<EOF
+typedef struct { $2 } gk_s;
+gk_s gk_make(void);
+const char *gk_name(void);
+EOF
+    echo 'module GhosttyKit { header "gk.h" export * }' >"$framework/macos-$arch/Headers/module.modulemap"
+    cat >"$stale/$1/gk.c" <<EOF
+#include "gk.h"
+gk_s gk_make(void) { gk_s s = {0}; s.tag = $3; return s; }
+const char *gk_name(void) { return "$1"; }
+EOF
+    xcrun clang -c -I "$framework/macos-$arch/Headers" "$stale/$1/gk.c" -o "$stale/$1/gk.o"
+    xcrun ar -crs "$framework/macos-$arch/libgk.a" "$stale/$1/gk.o"
+    cat >"$framework/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>AvailableLibraries</key><array><dict>
+<key>HeadersPath</key><string>Headers</string>
+<key>LibraryIdentifier</key><string>macos-$arch</string>
+<key>LibraryPath</key><string>libgk.a</string>
+<key>SupportedArchitectures</key><array><string>$arch</string></array>
+<key>SupportedPlatform</key><string>macos</string>
+</dict></array>
+<key>CFBundlePackageType</key><string>XFWK</string>
+<key>XCFrameworkFormatVersion</key><string>1.0</string>
+</dict></plist>
+EOF
+  }
+  toy_artifact first 'int tag;' 11
+  toy_artifact second 'int pad; int more; int tag;' 22
+
+  cat >"$toy/Package.swift" <<'EOF'
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+  name: "UnitermKit",
+  platforms: [.macOS("26.0")],
+  targets: [
+    .binaryTarget(name: "GhosttyKit", path: "Frameworks/GhosttyKit.xcframework"),
+    .target(name: "TerminalSurface", dependencies: ["GhosttyKit"]),
+    .testTarget(name: "TerminalSurfaceTests", dependencies: ["TerminalSurface", "GhosttyKit"]),
+  ])
+EOF
+  cat >"$toy/Sources/TerminalSurface/Library.swift" <<'EOF'
+internal import GhosttyKit
+
+public func library() -> String {
+  "\(String(cString: gk_name())) \(gk_make().tag)"
+}
+EOF
+  cat >"$toy/Tests/TerminalSurfaceTests/LibraryTests.swift" <<'EOF'
+import Foundation
+import GhosttyKit
+import TerminalSurface
+import XCTest
+
+final class LibraryTests: XCTestCase {
+  func testRunsTheNamedLibrary() {
+    let expected = ProcessInfo.processInfo.environment["TOY_EXPECTED"]
+
+    XCTAssertEqual(library(), expected)
+    XCTAssertEqual("\(String(cString: gk_name())) \(gk_make().tag)", expected)
+  }
+}
+EOF
+
+  # CI's prepared package cache is for the real package, and the toy has no resolved file to go with it.
+  # Arguments: an artifact name and what its library answers.
+  expect_library() {
+    if ! TOY_ARTIFACT="$stale/$1/GhosttyKit.xcframework" TOY_EXPECTED="$2" \
+      make -C "$stale/app" SWIFTPM_PREPARED_CACHE= test-package-select PACKAGE_TESTS=LibraryTests \
+      >"$scratch/log" 2>&1; then
+      echo "FAIL: a package test run after the Ghostty link moved does not run the $1 library" >&2
+      cat "$scratch/log" >&2
+      exit 1
+    fi
+  }
+  expect_library first 'first 11'
+  expect_library second 'second 22'
+  echo "PASS: a package test run links the Ghostty artifact the tree names"
+fi
+
 # The stop has no override. A UI run through make clears the record's folder variable in the
 # recipe's own text, so a value set in the environment or on the command line never reaches the
 # runner. Only these fixtures, which call the runner directly, use a scratch record.
@@ -2794,11 +3021,16 @@ printf '%s\n' "$@" >"$FAKE_SWIFT_ARGS"
 EOF
 chmod +x "$fake_swift/swift"
 
+# The fixtures below run real recipes in this checkout, which delete objects from the scratch folder
+# they are given. This one is never made, so the checkout's own objects stay.
+fixture_swiftpm=.build/test-ci-fixture
+
 expect_filters() {
   local name="$1" tests="$2" expected="$3" status=0
   : >"$scratch/swift-args"
   PATH="$fake_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
-    make -C "$root" -o ghostty test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
+    make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+    test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
   if [[ $status -ne 0 ]] || [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -- --filter)" != "$expected" ]]; then
     echo "FAIL: test-package-select: $name: exit $status, swift got:" >&2
     cat "$scratch/swift-args" "$scratch/log" >&2
@@ -2824,7 +3056,8 @@ chmod +x "$planned_swift/swift"
 run_planned() {
   : >"$scratch/swift-args"
   PATH="$planned_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
-    make -C "$root" -o ghostty test-package-planned PACKAGE_TARGETS="$1" >"$scratch/log" 2>&1
+    make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+    test-package-planned PACKAGE_TARGETS="$1" >"$scratch/log" 2>&1
 }
 
 planned_fail() {

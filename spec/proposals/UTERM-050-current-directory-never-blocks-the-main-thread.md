@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-11-22
-**Updated:** 2026-12-23
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -507,8 +507,10 @@ Amended 2026-12-07; see Decision Log.
 - A tab that starts after the IO thread or the child fell back still saves and reports the directory it was asked for,
   until the shell reports its own with OSC 7. A program launch never reports one. libghostty does not tell uniterm which
   folder the shell entered, so closing that gap needs a new report from libghostty.
-- A package test run does not relink the test bundle when only libghostty's archive changes. Touch a Swift source of the
-  package to relink after a patch change.
+- A bare `swift test` does not relink the test bundle when only libghostty's archive changes. The `make` targets that run
+  the package tests first delete the compiled objects of `TerminalSurface` and `TerminalSurfaceTests`, so they compile
+  and link against the library the tree names. A changed source file elsewhere in the package links again, but can leave
+  those objects compiled for the old header.
 - No bugs found.
 
 ## Decision Log
@@ -686,6 +688,9 @@ Amended 2026-12-07; see Decision Log.
   reported, then starting, then home order stops at such a folder. A new terminal does not start there or in the home
   folder by itself, and says why, with Try Again. A script gets `failed` for it. A reopened tab comes back waiting. The
   checks run in a helper process, and one that nothing waits for is withdrawn.
+- 2026-12-31: Correction of fact. M3's As built note gave a workaround that can link a new libghostty against objects
+  compiled for the old header. It replaces this text: "A package test run does not relink the test bundle when only
+  libghostty's archive changes. Touch a Swift source of the package to relink after a patch change."
 
 ## References
 

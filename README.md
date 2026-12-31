@@ -162,6 +162,10 @@ make test-package-select PACKAGE_TESTS='LayoutStoreTests'
 filters. Each name becomes its own `--filter`. Both targets fail when their list is empty, so a partial run never
 stands in for a full one.
 
+Each `make` target that runs `swift test` first deletes the compiled objects of `TerminalSurface` and
+`TerminalSurfaceTests`, so the run compiles and links them against the Ghostty the tree names. SwiftPM alone can keep a
+build of the Ghostty from before a patch change, as a bare `swift test` still does.
+
 Once the `nightly` workflow is on `main`, it is the backstop for what a selection misses.
 
 ### Where UI tests run
