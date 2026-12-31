@@ -1,6 +1,6 @@
 # A save is refused for a file the user cannot write, in a folder that allows a replace
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** Save writes the open file (`spec/proposals/UTERM-016-map-pin-editing.md:57`), and a failed write leaves
 the old file whole "and says why" (line 168)
 **Reach:** a person who saves over a file they may not write, in a folder they may write: their own file at mode 444, or

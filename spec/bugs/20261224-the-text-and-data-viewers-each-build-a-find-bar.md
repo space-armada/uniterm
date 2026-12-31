@@ -1,6 +1,6 @@
 # The text viewer and the data viewer each build their own find bar
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-24
 **Estimate:** medium; open decisions, none settled by a cited answer from the user: whether the data viewer gains Use
 Selection for Find, what it takes there, and whether the shared bar drops the data viewer's tinted strip. A second

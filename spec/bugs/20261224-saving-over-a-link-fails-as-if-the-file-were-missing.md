@@ -1,6 +1,6 @@
 # Saving over a link fails as if the file were missing
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-24
 **Purpose:** Save Screenshot As, and the other saves through a save panel, write the file the person chose. A failed
 write names the file and keeps the earlier one (`spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83-86`, and the

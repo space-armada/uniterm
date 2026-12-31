@@ -1,6 +1,6 @@
 # The canvas names its click event `click` while sibling applets name events in the past tense
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large, since it renames a published script interface; the rename is a few lines in one applet. Open:
 the go-ahead for the rename, and whether the browser's page events that are not in the past tense change too.
 **Purpose:** an exec driver that owns a canvas scene hears the user's clicks on it, per

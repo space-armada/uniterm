@@ -1,6 +1,6 @@
 # Reveal Latest Download can hang uniterm when the download's drive stops answering
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** small to medium; open design decision: what the user sees while the drive has not answered, or when the
 file could not be checked. A second reading on 2026-12-30 added two: whether a late answer may still bring Finder
 forward, and where the notice shows, which may raise the size. See "Critique 2026-12-30"

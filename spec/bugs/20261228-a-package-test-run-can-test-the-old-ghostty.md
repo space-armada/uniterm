@@ -1,6 +1,6 @@
 # A package test run can test the old Ghostty after a patch changes
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** A test run links the Ghostty library that the tree names. UTERM-001's criterion reads "A rebuilt GhosttyKit
 artifact is picked up without a manual cache clear" (`spec/proposals/UTERM-001-foundation.md:484`), and
 `link_artifact` points the package at the artifact keyed by the patches (`scripts/build-ghostty.sh:141-167,202-206`).

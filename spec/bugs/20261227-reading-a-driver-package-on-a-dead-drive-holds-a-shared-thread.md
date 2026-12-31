@@ -1,6 +1,6 @@
 # Reading a driver's package on a dead drive holds one of Swift's shared threads
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-27
 **Estimate:** large for the planned fix in UTERM-091; small to medium for a fix ahead of it. Open design decisions:
 whether to fix this now, or leave it to UTERM-091; and, for a fix now, what the pane says while the read waits. A

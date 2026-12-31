@@ -1,6 +1,6 @@
 # A save can leave the path empty for a moment, even when saves take turns
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a save of a file a person chose is atomic, so the file is whole, old or new, per the doc comment at
 `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift:3-4`,
 `spec/proposals/UTERM-016-map-pin-editing.md:168`, and `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md:133-137`

@@ -1,6 +1,6 @@
 # Open With refuses a file that Open accepts
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** File > Open With lets the user pick which applet opens one file, and save that pick for the file's exact type
 (`spec/proposals/UTERM-015-cross-applet-file-opening.md:166`).
 **Reach:** a user who runs File > Open With (`Commands/StandardCommands.swift:64`) on a file that another installed app

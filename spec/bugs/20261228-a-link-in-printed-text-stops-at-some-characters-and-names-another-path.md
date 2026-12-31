@@ -1,6 +1,6 @@
 # A link in printed text stops at some characters and names another path
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a Command-click on a path in a terminal pane opens that file. The hover shows the target, and the click
 opens exactly what was shown, per UTERM-015 "Who may open by terminal click", lines 433 to 443 (autonomous, lines 1099
 to 1102), and [UTERM-018](../proposals/UTERM-018-open-in-nearest-capable-pane.md) line 647.

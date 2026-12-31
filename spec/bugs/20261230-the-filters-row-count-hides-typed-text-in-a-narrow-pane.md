@@ -1,6 +1,6 @@
 # The filter's row count hides the typed text in a narrow pane
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
 **Estimate:** small; one open design decision, where the count goes when it does not fit. See "Critique 2026-12-31",
 which reorders the options

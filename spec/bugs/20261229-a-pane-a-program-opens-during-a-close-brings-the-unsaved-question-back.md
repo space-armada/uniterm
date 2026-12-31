@@ -1,6 +1,6 @@
 # A pane a program opens during a window close or a quit brings the unsaved question back
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** medium; one open design decision, what covers a pane that did not exist when the question was asked
 **Purpose:** no program may hold the user at an unsaved question without limit, per ADR-15 C3
 (`spec/adr/ADR-15-program-actions.md:28`), ADR-14 P15 (`spec/adr/ADR-14-controller-authority.md:67`), and the doc comment

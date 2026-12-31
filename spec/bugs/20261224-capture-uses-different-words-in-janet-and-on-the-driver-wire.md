@@ -1,6 +1,6 @@
 # Capture uses different words in Janet and on the driver wire
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large, since it renames message types and a value in the driver wire, a published interface. Three
 design calls are named: the word for the selected tab's content, the names that read and free a capture, and whether
 `of` has a default. "Chosen fix" records a choice for each, dated 2026-12-24. It cites no answer from the user, no ADR,

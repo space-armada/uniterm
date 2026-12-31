@@ -1,6 +1,6 @@
 # The scripting doc says `each-event` raises where it returns
 
-**Status:** open
+**Status:** proposed. The `:timeout` sentence is corrected. [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md) decides the `:hidden-kind` claim.
 **Estimate:** small; one open design call, whether a `:stop-on` kind the program cannot see raises `:hidden-kind`. The
 `:timeout` sentence has no open call. See "Triage 2026-12-30"
 **Purpose:** the doc's sentence tells a script author what `wait-for` and `each-event` answer and raise, per

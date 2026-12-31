@@ -1,6 +1,6 @@
 # The first-try report measures package tests from half a job
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** the report's last section says what running only the package test targets a change reaches would skip, and
 which targets are slowest: the comment above that code in `main` of `scripts/ci-first-try-report.py`, and UTERM-088's
 Motivation, `spec/proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md` lines 78 to 85.

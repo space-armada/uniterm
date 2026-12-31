@@ -1,6 +1,6 @@
 # "Power", "permission", and "capability" name one thing in the messages a script author sees
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large; it changes script-facing text across several modules. Open: whether the names an author types follow
 the words. The word for a power and the word for a build feature have a recorded choice whose maker is not confirmed.
 **Observed:** 2026-12-24

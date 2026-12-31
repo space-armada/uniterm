@@ -1,6 +1,6 @@
 # Some messages name a place `pane` and `window` where the rest say `pane-id` and `window-id`
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large, since it renames keys in the script interface and the driver wire. Open design calls: which name
 wins, what happens to the losing name, and whether the four places change together. A second reading on 2026-12-30
 added one: whether a message uniterm sends carries only the long key, or both for a time. See "Critique 2026-12-30".

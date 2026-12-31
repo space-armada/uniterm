@@ -1,6 +1,6 @@
 # Three sets of buttons refuse keyboard focus, so Tab cannot reach them
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large; open design decisions: how Tab reaches a pane's buttons at all, whether the browser's toolbar
 buttons may keep refusing focus, the profile command's title and place, and what becomes of `PaneActionButton`
 **Observed:** 2026-12-24

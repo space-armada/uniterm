@@ -1,6 +1,6 @@
 # The first-try report counts a missing runner as a failed or flaky first try
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** say how often a pull request's first CI attempt fails and which tests fail, per the docstring of
 `scripts/ci-first-try-report.py` at lines 2 to 15 and the `ci-first-try-report` target in the `Makefile` at line 658.
 "Queue Rows That Wait on CI" in `CLAUDE.md`, line 243, counts runs toward the next measurement, and "Landing

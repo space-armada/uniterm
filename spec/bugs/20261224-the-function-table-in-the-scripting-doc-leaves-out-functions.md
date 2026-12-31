@@ -1,6 +1,6 @@
 # The function table in `docs/scripting.md` leaves out registered functions
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** small; one open design decision, whether the browser and canvas helpers need rows too. See "Critique on
 2026-12-29". A second reading on 2026-12-30 added two that option 1 forces, and one of them makes that option a medium
 fix. See "Critique 2026-12-30".

@@ -1,6 +1,6 @@
 # A data pane does not say that the open files together reached the memory limit
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a load that reaches the limit on all open files together keeps its rows, says so in a notice, and does not
 read as the file's own limit, per `spec/proposals/UTERM-062-viewer-tabs.md:601` and the doc comment at
 `Packages/UnitermKit/Tests/TableDataTests/TablePressureTests.swift:149`

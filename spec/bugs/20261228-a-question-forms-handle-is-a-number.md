@@ -1,6 +1,6 @@
 # A question form's handle is a number, where a handle is a string
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** `open-form` answers with "The form's handle" (`docs/scripting.md` line 912), which the script keeps and
 passes to `wait-form` and `discard-form` (UTERM-022 "Lifecycle and results"). `docs/interface-guidelines.md` line 115
 says a handle is a string.

@@ -1,6 +1,6 @@
 # Cmd-0 is Actual Size in two applets and Zoom to Fit in two others
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** medium; open design decisions: whether the canvas gains Actual Size, what its 100% means, whether the
 map's Select Last Tab gives up Cmd-9, whether the map gains Default Zoom, and which zoom it returns to. A second
 reading on 2026-12-30 added three: whether two Decision Log entries about the map's keys are reversed, whether the

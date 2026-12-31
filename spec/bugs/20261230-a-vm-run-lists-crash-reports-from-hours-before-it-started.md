@@ -1,6 +1,6 @@
 # A VM run lists crash reports from hours before it started
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** small to medium; two open design decisions: which time says a report is the run's own, and how a run
 learns of a crash that macOS gave no report.
 **Purpose:** a VM run copies back the crash reports written since it started, so that a crash of uniterm fails the run

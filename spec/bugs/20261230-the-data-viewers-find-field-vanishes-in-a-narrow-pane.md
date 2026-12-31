@@ -1,6 +1,6 @@
 # The data viewer's find field vanishes in a narrow pane
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
 **Estimate:** small; one open design decision, what gives way in a narrow pane. See "Critique 2026-12-31" for
 corrections to the figures and to the options

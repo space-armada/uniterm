@@ -1,6 +1,6 @@
 # A respelled `@rpath` load lets a packaged library's own loads go unchecked
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** every library a native controller loads is a system library or a packaged file, and so is each one that a
 packaged library names, per "Verified artifact and run binding" in
 `spec/proposals/UTERM-004-control-and-trust.md`, lines 586 to 593, and the doc comment on `MachOLoadCheck`.

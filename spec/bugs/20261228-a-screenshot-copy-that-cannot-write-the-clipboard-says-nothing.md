@@ -1,6 +1,6 @@
 # A screenshot copy that cannot write the clipboard says nothing
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** Copy Screenshot puts a PNG of the pane or tab on the general pasteboard, and a status message says it did,
 per `spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83` and `:1219`
 **Reach:** a user who runs Copy Screenshot while another program writes the clipboard between uniterm's `clearContents`
