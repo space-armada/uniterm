@@ -1,8 +1,9 @@
 # Three sets of buttons refuse keyboard focus, so Tab cannot reach them
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large; open design decisions: how Tab reaches a pane's buttons at all, whether the browser's toolbar
-buttons may keep refusing focus, the profile command's title and place, and what becomes of `PaneActionButton`
+**Estimate:** medium for the two commands decided on 2026-12-31; open design decisions: the profile command's title,
+and its place in the menu. How Tab reaches a pane's buttons is UTERM-094's to design. Traced 2026-12-31: neither
+command exists yet.
 **Observed:** 2026-12-24
 **Purpose:** a button is reachable by Tab under keyboard navigation, and one that refuses focus has a menu command
 (`docs/interface-guidelines.md`, "Keyboard Focus", lines 34-46). "Cancel" stops a pending capture
