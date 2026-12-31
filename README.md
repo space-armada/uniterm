@@ -202,6 +202,11 @@ running.
 The result bundle, the logs, and any crash reports from a VM run land in `.build/ui-test-vm/<VM>`, which the next run
 in that VM replaces. The run prints the folder when it ends.
 
+Before the tests, a run moves the VM's old crash reports out of `~/Library/Logs/DiagnosticReports` there, into a new
+folder under `~/uniterm-old-crash-reports`, which is kept. macOS may write no report for a process that already has 25,
+so a crash could otherwise go unseen. The run then lists only the reports created since it started, and fails when an old
+one cannot be moved.
+
 Each run also keeps its VM from growing. Before the tests, it deletes macOS's symbolication cache when that passes 5 GB,
 and any one-off `.build/swiftpm-*` folder in the VM that no build has used for a day. The folders the Makefile names
 stay, and so does one the run names, such as with `SWIFTPM_SCRATCH`.

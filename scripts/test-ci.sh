@@ -3360,6 +3360,77 @@ if /bin/bash "$root/scripts/ui-test-vm-clean-builds.sh" "$builds" test-package >
 fi
 echo "PASS: the VM build cleanup deletes only unused one-off folders"
 
+# A VM run must list the reports of its own crashes and no others, and leave room under macOS's limit
+# for them.
+crashes="$scratch/vm-crashes"
+
+vm_reports() {
+  /bin/bash "$root/scripts/ui-test-vm-crash-reports.sh" "$@" >"$crashes/out" 2>&1
+}
+
+vm_reports_fail() {
+  echo "FAIL: the VM crash reports: $1:" >&2
+  cat "$crashes/out" >&2 2>/dev/null || true
+  find "$crashes" >&2
+  chmod -R u+w "$crashes"
+  exit 1
+}
+
+# APFS moves a file's creation time back with an earlier modification time, and a later touch moves only
+# the latter. That is an old report that macOS has changed since the run started.
+mkdir -p "$crashes/reports/Retired"
+for name in old.ips Retired/old.ips; do
+  : >"$crashes/reports/$name"
+  touch -t 202001010000 "$crashes/reports/$name"
+done
+: >"$crashes/marker"
+touch "$crashes/reports/old.ips" "$crashes/reports/Retired/old.ips"
+: >"$crashes/reports/new.ips"
+: >"$crashes/reports/Retired/retired-in-run.ips"
+[[ -n "$(find "$crashes/reports/old.ips" -newer "$crashes/marker")" &&
+  -z "$(find "$crashes/reports/old.ips" -newerBm "$crashes/marker")" ]] ||
+  vm_reports_fail "the fixture did not make a report that is old but changed"
+
+vm_reports collect "$crashes/reports" "$crashes/marker" "$crashes/collected" || vm_reports_fail "collect failed"
+collected="$(ls "$crashes/collected" | tr '\n' ' ')"
+[[ "$collected" == "new.ips retired-in-run.ips " ]] ||
+  vm_reports_fail "a run listed '$collected', not only the reports made since it started"
+
+# Two runs that keep a report of the same name must not overwrite one another's.
+rm "$crashes/reports/new.ips"
+echo first >"$crashes/reports/old.ips"
+: >"$crashes/reports/notes.txt"
+vm_reports set-aside "$crashes/reports" "$crashes/kept" || vm_reports_fail "setting reports aside failed"
+echo second >"$crashes/reports/old.ips"
+vm_reports set-aside "$crashes/reports" "$crashes/kept" || vm_reports_fail "setting reports aside again failed"
+left="$(cd "$crashes/reports" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
+[[ "$left" == "./Retired/old.ips ./Retired/retired-in-run.ips ./notes.txt " ]] ||
+  vm_reports_fail "setting reports aside left '$left'"
+kept="$(find "$crashes/kept" -name old.ips -exec cat {} + | sort | tr '\n' ' ')"
+[[ "$kept" == "first second " ]] || vm_reports_fail "the kept reports hold '$kept'"
+
+vm_reports set-aside "$crashes/missing" "$crashes/kept-none" || vm_reports_fail "a missing folder failed the move"
+vm_reports collect "$crashes/missing" "$crashes/marker" "$crashes/none" ||
+  vm_reports_fail "a missing folder failed the collection"
+[[ ! -e "$crashes/kept-none" && ! -e "$crashes/none" ]] || vm_reports_fail "a missing folder left something behind"
+
+# A report that macOS retires while the move is under way is gone, which is what the move is for.
+mkdir "$crashes/bin"
+printf '#!/bin/sh\nrm "$1"\nexit 1\n' >"$crashes/bin/mv"
+chmod +x "$crashes/bin/mv"
+: >"$crashes/reports/vanishing.ips"
+PATH="$crashes/bin:$PATH" vm_reports set-aside "$crashes/reports" "$crashes/kept" ||
+  vm_reports_fail "a report that vanished failed the move"
+
+: >"$crashes/reports/stuck.ips"
+chmod a-w "$crashes/reports"
+if vm_reports set-aside "$crashes/reports" "$crashes/kept"; then
+  vm_reports_fail "a report that could not move did not fail the move"
+fi
+chmod u+w "$crashes/reports"
+grep -qF "could not move 1 old crash reports" "$crashes/out" || vm_reports_fail "a failed move was not explained"
+echo "PASS: a VM run lists only its own crash reports, and moves the old ones out of the way"
+
 # Setup copies the first VM's files, so the stand-in needs them.
 mkdir -p "$pool/home/.tart/vms/uniterm-ui"
 for name in config.json disk.img nvram.bin; do
