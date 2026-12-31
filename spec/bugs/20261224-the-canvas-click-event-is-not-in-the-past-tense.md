@@ -195,3 +195,45 @@ The fix touches these files:
 
 Regression tests: `CanvasClickTests` expects `clicked`, the browser tests expect the new names, and a script test
 expects `wait-for` and `:stop-on` to refuse an old name.
+
+## Critique 2026-12-31
+
+A second reading of the code, the docs, and the history upheld the report. It ran no test. It found no open design
+call. The bug is held back from an unattended fix by its size alone, since it renames published event names.
+
+The "Still open" sentence under "Decided 2026-12-31" is the older of two records. The later commit "Record the user's
+choices on browser event names, the Cmd-0 keys, and the unreachable buttons" added the user's answer, the table of
+nine names, and "No design call is left open here." below it.
+
+The Purpose and Reach lines cover the canvas alone. The browser half reaches a script's author who uses
+`browser/wait-for`, `:stop-on`, or `(event :kind)`, and a native controller that reads `next-events`.
+
+Corrections to the estimate.
+
+- The refusal is a `:bad-argument` struct, as every `uniterm/browser` helper failure is. The retired forms in
+  `uniterm_janet.c` are not the precedent: `refuse_retired_target`, at line 581, and the refusals at lines 1160-1164
+  panic with a plain string.
+- Only the nine retired names are refused. Whether a hidden or misspelled `:stop-on` kind raises `:hidden-kind` is
+  open in UTERM-093, and this fix adds no general check that would settle it. The comparison runs after
+  `(string kind)`, and in `each-event` before the first event is handled.
+- A site the estimate misses: `await-debug-result`, at `uniterm_janet.c`, line 3497, passes the literal `"debugger"`
+  to `await-handle`. Left as it is, every call raises `:hidden-kind` at once, even with browser debug granted. The
+  only test that calls it expects `:hidden-kind`, so it passes either way. The fix needs a new positive test.
+- Assertions that an old name is absent stay green and prove nothing after the rename: `BrowserEventHubTests.swift`,
+  line 199, and `BrowserConsoleTests.swift`, lines 292, 362, and 365. They change by hand.
+- Names a search and replace must leave: the capabilities `browser/network-control` and `browser/debugger`, the
+  permission `browser-network-control`, and JavaScript's `debugger` statement. In `BrowserRemoteUITests.swift` only
+  line 253 names an event.
+- Text a search for the hyphenated names misses: "A debugger event" in `BrowserApplet+Remote.swift`, lines 942, 949,
+  995, 1006, and 1015, and in `uniterm_janet.c`, lines 3399 and 3495; `docs/scripting.md`, lines 1664-1693; and the
+  doc comments in `BrowserApplet+Debug.swift`, line 9, and `BrowserApplet+NetworkControl.swift`, line 10.
+- `BrowserEventReaderDocsTests` pins two sentences of the `wait-for` entry in `docs/scripting.md`. They stay word for
+  word.
+
+Records. UTERM-010 and UTERM-020 are `implemented`, so their As built lines stay. Each affected milestone or decision
+takes the marker "Changed by the user on 2026-12-31; see Decision Log." and a Decision Log entry of that date that
+says "Changed by the user". UTERM-093 is a draft that builds on this rename, so this lands first, and its
+Dependencies text and cited line numbers are updated after.
+
+The limit to tell the user: a script that compares `(event :kind)` itself, or a program that reads raw `next-events`
+replies, cannot be refused. An old name there stops matching with no error. UTERM-063 allows that at version 0.
