@@ -20,8 +20,11 @@ import Foundation
 /// except one the stamp cannot show, and nothing covers what lands after that look.
 ///
 /// No write takes a folder's place, whatever it expected, since that would delete all the folder
-/// holds. A link to a folder is a link and not a folder. The look for a folder is one of those last
-/// looks, so a folder that another program puts at the name after it is not covered.
+/// holds. The look for a folder is one of those last looks, so a folder that another program puts at
+/// the name after it is not covered.
+///
+/// A name that is a link is written through, as `Link` says, only by a write whose expectation
+/// recorded that link. A link that appears after the caller's look is not followed.
 public enum FileReplacement {
   /// A write whose caller's check said it may not replace the file. The old file stays as it was.
   public struct Declined: Error, LocalizedError, Sendable {
@@ -80,6 +83,11 @@ public enum FileReplacement {
     /// A file the caller tried to read and could not. One that is gone, readable by now, or no
     /// longer as it was seen is left as it is, and the write fails.
     case unreadable(Stamp)
+
+    /// A link, and where it led, as they were seen. The write goes to the file it leads to, or
+    /// creates that file when there was none. A link or a file that is no longer as it was seen is
+    /// left as it is, and the write fails.
+    case link(Link)
   }
 
   /// A file as it is seen without reading it: its identity, size, permissions, and times.
@@ -105,7 +113,7 @@ public enum FileReplacement {
       self.init(status)
     }
 
-    fileprivate init(_ status: stat) {
+    init(_ status: stat) {
       device = Int64(status.st_dev)
       inode = UInt64(status.st_ino)
       mode = UInt32(status.st_mode)
@@ -118,12 +126,14 @@ public enum FileReplacement {
       device == other.device && inode == other.inode
     }
 
+    fileprivate var isLink: Bool { mode & UInt32(S_IFMT) == UInt32(S_IFLNK) }
+
     /// True for a pipe, a socket, or a device, none of which holds a file's bytes.
-    fileprivate var isSpecial: Bool {
+    var isSpecial: Bool {
       [S_IFIFO, S_IFSOCK, S_IFCHR, S_IFBLK].contains { mode & UInt32(S_IFMT) == UInt32($0) }
     }
 
-    /// True for a folder, a package among them. A link to a folder is not one.
+    /// True for a folder, a package among them. The stamp of a link is never one.
     public var isFolder: Bool { mode & UInt32(S_IFMT) == UInt32(S_IFDIR) }
 
     fileprivate var isEmptyFile: Bool { mode & UInt32(S_IFMT) == UInt32(S_IFREG) && size == 0 }
@@ -198,17 +208,28 @@ public enum FileReplacement {
   ///
   /// It runs on a dispatch queue, since the volume may never answer. A name that cannot be looked
   /// at counts as free, and the write then replaces nothing. A folder is seen as a `file` too, with
-  /// a stamp that says it is a folder, and no write replaces it.
+  /// a stamp that says it is a folder, and no write replaces it. A link is seen as a `link`, with
+  /// where it leads, even when nothing is there, so it is never taken for a free name.
   public static func seen(at url: URL) async -> Expected {
     await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
-        continuation.resume(returning: Stamp(at: url).map(Expected.file) ?? .nothing)
+        continuation.resume(returning: look(at: url, reading: LinkSystem()))
       }
     }
   }
 
+  static func look(at url: URL, reading links: LinkSystem) -> Expected {
+    guard let stamp = Stamp(at: url) else { return .nothing }
+
+    // A link that is gone by the time it is followed leaves a stamp that nothing there matches.
+    guard stamp.isLink, let link = Link(at: url, reading: links) else { return .file(stamp) }
+
+    return .link(link)
+  }
+
   /// Writes beside `url`, then swaps the new file in. A failure removes the temporary file and
-  /// leaves the old file as it was.
+  /// leaves the old file as it was. For a `link` expectation, both happen beside the file the link
+  /// leads to.
   ///
   /// Two writes to one file at once take turns at the replacement. Of two that expected the same
   /// file, or nothing there, one writes and the other fails with `TargetChanged`. It blocks, so a
@@ -222,7 +243,7 @@ public enum FileReplacement {
   /// Writes beside `url` through `fill`, which writes the file's bytes to the handle in as many
   /// pieces as it likes, then swaps the new file in. A file too large to hold in memory streams
   /// this way. When `fill` throws, as when its work is cancelled, the temporary file is removed and
-  /// the old file stays as it was.
+  /// the old file stays as it was. A link is followed as the other form follows one.
   public static func writeSynchronously(
     to url: URL, over expected: Expected, _ fill: (FileHandle) throws -> Void
   ) -> Result<Void, any Error> {
@@ -234,13 +255,21 @@ public enum FileReplacement {
     renaming rename: ExclusiveRename = exclusiveRename,
     overClaim replaceClaim: ExclusiveRename = plainRename, waiting: () -> Void = {},
     flushing flush: (Int32) throws -> Void = { try flushToDrive($0) },
+    links: LinkSystem = LinkSystem(),
     _ fill: (FileHandle) throws -> Void
   ) -> Result<Void, any Error> {
     let manager = FileManager.default
-    let temporary = url.deletingLastPathComponent().appendingPathComponent(
-      ".uniterm-\(UUID().uuidString)")
+    var staged: URL?
 
     do {
+      // The file to write, which the temporary file, the lock, and the replacement all use. A
+      // link's owner is checked before anything is put in the folder it leads to.
+      let written = try destination(of: url, over: expected, reading: links)
+      let temporary = written.deletingLastPathComponent().appendingPathComponent(
+        ".uniterm-\(UUID().uuidString)")
+
+      staged = temporary
+
       try Data().write(to: temporary, options: .withoutOverwriting)
 
       let handle = try FileHandle(forWritingTo: temporary)
@@ -255,34 +284,49 @@ public enum FileReplacement {
         throw error
       }
 
-      try TargetLocks.shared.holding(url, waiting: waiting) {
-        let compared = try compare(expected, with: url)
+      try TargetLocks.shared.holding(written, waiting: waiting) {
+        let compared = try compare(expected, with: written, reading: links)
 
         guard mayReplace() else { throw Declined() }
 
-        try refuseFolder(at: url)
+        // The links and their owner are looked at again, under the lock.
+        _ = try destination(of: url, over: expected, reading: links)
 
-        if let compared, try isStill(compared, expected, at: url) {
+        try refuseFolder(at: written)
+
+        if let compared, try isStill(compared, expected, at: written) {
           do {
-            _ = try manager.replaceItemAt(url, withItemAt: temporary)
-          } catch  where refusedForWantOfWrite(url, by: error) {
+            _ = try manager.replaceItemAt(written, withItemAt: temporary)
+          } catch  where refusedForWantOfWrite(written, by: error) {
             throw NotWritable()
           }
         } else {
-          try move(temporary, toFree: url, renaming: rename, overClaim: replaceClaim)
+          try move(temporary, toFree: written, renaming: rename, overClaim: replaceClaim)
         }
       }
 
       return .success(())
     } catch {
-      try? manager.removeItem(at: temporary)
+      if let staged { try? manager.removeItem(at: staged) }
+
       return .failure(error)
     }
   }
 
+  /// Where a write over `url` puts its file: `url` itself, or where its link leads.
+  private static func destination(
+    of url: URL, over expected: Expected, reading links: LinkSystem
+  ) throws -> URL {
+    guard case .link(let seen) = expected else { return url }
+
+    return try Link.destination(of: url, seenAs: seen, reading: links)
+  }
+
   /// The stamp of the file at `url` that is to be replaced, or nil when the name is to be taken
   /// only while it is free. Throws when the file there is not the expected one.
-  private static func compare(_ expected: Expected, with url: URL) throws -> Stamp? {
+  private static func compare(
+    _ expected: Expected, with url: URL, reading links: LinkSystem
+  ) throws -> Stamp? {
     try refuseFolder(at: url)
 
     switch expected {
@@ -290,6 +334,12 @@ public enum FileReplacement {
       return nil
 
     case .bytes(let bytes):
+      // The bytes are read through a link, so one that appeared is refused first. One that leads
+      // nowhere says so, since a caller that was told of a change would look again without end.
+      if let link = Link(at: url, reading: links) {
+        throw link.dead ?? TargetChanged(appeared: false)
+      }
+
       // Taken before the read, so a write that lands during the read changes it.
       guard let before = Stamp(at: url), holds(bytes, url) else {
         throw TargetChanged(appeared: false)
@@ -307,6 +357,18 @@ public enum FileReplacement {
       guard Stamp(at: url) == seen else { throw TargetChanged(appeared: false) }
       guard !seen.isSpecial else { throw NotAFile() }
       guard !reads(url) else { throw TargetChanged(appeared: false) }
+
+      return seen
+
+    case .link(let link):
+      guard let seen = link.target else {
+        guard Stamp(at: url) == nil else { throw TargetChanged(appeared: true) }
+
+        return nil
+      }
+
+      guard let now = Stamp(at: url) else { return nil }
+      guard now == seen else { throw TargetChanged(appeared: false) }
 
       return seen
     }
@@ -337,13 +399,19 @@ public enum FileReplacement {
   }
 
   /// The last look before the replacement. True when the compared file is still there as it was.
-  /// False when a file agreed to unread has gone, which leaves the name free to take. Throws
-  /// otherwise.
+  /// False when a file agreed to unread, or one behind an agreed link, has gone, which leaves the
+  /// name free to take. Throws otherwise.
   private static func isStill(_ compared: Stamp, _ expected: Expected, at url: URL) throws -> Bool {
     let now = Stamp(at: url)
 
     if now == compared { return true }
-    if now == nil, case .file = expected { return false }
+
+    if now == nil {
+      switch expected {
+      case .file, .link: return false
+      case .nothing, .bytes, .unreadable: break
+      }
+    }
 
     throw TargetChanged(appeared: false)
   }

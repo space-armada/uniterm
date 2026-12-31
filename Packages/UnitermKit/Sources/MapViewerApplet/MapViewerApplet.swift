@@ -2268,9 +2268,16 @@ extension MapTab {
       var isUnread = false
       var isFolder = false
 
-      if case .unreadable(let stamp) = expected {
+      switch expected {
+      case .unreadable(let stamp):
         isUnread = true
         isFolder = stamp.isFolder
+
+      case .link:
+        isUnread = true
+
+      case .nothing, .bytes, .file:
+        break
       }
 
       // No answer lets a write take a folder's place, so nothing is asked. The write says why.
@@ -2344,9 +2351,11 @@ extension MapTab {
       }
     }
 
-    guard case .file(let stamp) = await FileReplacement.seen(at: url) else {
-      return (url, .nothing)
-    }
+    let seen = await FileReplacement.seen(at: url)
+
+    // A link still there once the links are followed is one that could not be followed, or one that
+    // has just appeared. The write over what was seen says which.
+    guard case .file(let stamp) = seen else { return (url, seen) }
 
     return (url, .unreadable(stamp))
   }

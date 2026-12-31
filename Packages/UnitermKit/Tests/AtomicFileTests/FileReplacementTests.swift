@@ -431,7 +431,7 @@ final class FileReplacementTests: XCTestCase {
   }
 
   /// Catches a failure that is not about permission being reworded because the file a link leads to
-  /// may not be written.
+  /// may not be written. The write expected bytes and no link, so it does not follow this one.
   func testALinkToAReadOnlyFileKeepsItsOwnError() throws {
     let target = try file("target.txt", "old")
     try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: target.path)
@@ -442,7 +442,8 @@ final class FileReplacementTests: XCTestCase {
     let error = try refusal(over: link, "link")
 
     XCTAssertEqual(
-      (error as? CocoaError)?.code, .fileNoSuchFile, "\(String(describing: error))")
+      error as? FileReplacement.TargetChanged, .init(appeared: false),
+      "\(String(describing: error))")
     XCTAssertEqual(
       try FileManager.default.destinationOfSymbolicLink(atPath: link.path), target.path)
     XCTAssertEqual(try leftovers(), [])
@@ -651,20 +652,17 @@ final class FileReplacementTests: XCTestCase {
     }
   }
 
-  /// Catches a link to a folder taken for the folder, or a write through it that reaches what the
-  /// folder holds. The system refuses to put a file in such a link's place.
+  /// Catches a link to a folder replaced, or a write through it that reaches what the folder holds.
   func testALinkToAFolderLeavesTheFolderAndTheLink() async throws {
     let target = try folder("target", holding: true)
     let link = self.folder.appendingPathComponent("link")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-    guard case .file(let stamp) = await seen(link) else { return XCTFail("nothing seen") }
+    let seenLink = await seen(link)
 
-    XCTAssertFalse(stamp.isFolder)
+    guard case .link = seenLink else { return XCTFail("not seen as a link: \(seenLink)") }
 
-    for expected in [
-      FileReplacement.Expected.file(stamp), .unreadable(stamp), .bytes(Data()), .nothing,
-    ] {
+    for expected in [seenLink, .bytes(Data()), .nothing] {
       let result = FileReplacement.writeSynchronously(Data("mine".utf8), to: link, over: expected)
 
       guard case .failure = result else { return XCTFail("\(expected): the write passed") }

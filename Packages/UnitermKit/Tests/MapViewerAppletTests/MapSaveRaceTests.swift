@@ -72,6 +72,43 @@ final class MapSaveRaceTests: XCTestCase {
     applet.resolveTaken = { _, _ in answer() }
   }
 
+  /// Catches a Save As over a link to a missing name that takes it for a free name, and follows
+  /// the link wherever it points by then with no question.
+  func testSaveAsAsksWhenTheChosenLinkIsPointedElsewhere() async throws {
+    let rig = try await rig()
+    let folder = rig.scratch.url
+    let link = folder.appendingPathComponent("link.geojson")
+    try FileManager.default.createSymbolicLink(
+      atPath: link.path, withDestinationPath: "first.geojson")
+
+    let once = Once()
+    var asked = 0
+
+    rig.applet.chooseSaveLocation = { _, _ in link }
+    answerTaken(rig.applet) {
+      asked += 1
+      return .overwrite
+    }
+    interpose(rig.tab) { url in
+      guard once.first() else { return }
+
+      _ = try? FileManager.default.removeItem(at: url)
+      _ = try? FileManager.default.createSymbolicLink(
+        atPath: url.path, withDestinationPath: "second.geojson")
+    }
+
+    let saved = await rig.tab.saveAs()
+
+    XCTAssertTrue(saved)
+    XCTAssertEqual(asked, 1)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: folder.appendingPathComponent("first.geojson").path))
+    XCTAssertEqual(
+      try? Data(contentsOf: folder.appendingPathComponent("second.geojson")), rig.tab.document)
+    XCTAssertEqual(
+      try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "second.geojson")
+  }
+
   /// Catches an Overwrite answer spent on a change the question never showed.
   func testASecondChangeWhileTheQuestionIsOpenAsksAgain() async throws {
     let rig = try await rig()

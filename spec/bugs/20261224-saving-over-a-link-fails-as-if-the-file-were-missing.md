@@ -1,6 +1,7 @@
 # Saving over a link fails as if the file were missing
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-24
 **Purpose:** Save Screenshot As, and the other saves through a save panel, write the file the person chose. A failed
 write names the file and keeps the earlier one (`spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83-86`, and the
@@ -204,3 +205,29 @@ The user answered on 2026-12-31: where a volume refuses to open a link, the save
 owner and its target without opening it, and checks that the link did not change in between. Whether SMB or NFS
 refuses the open is checked on a share when the fix is built. No design call is left open. The pieces in "Critique
 2026-12-31" each have one answer.
+
+## Fix note 2026-12-31
+
+A save over a link the user owns writes the file the link leads to and keeps the link. It creates that file when it is
+missing. A save over a link is refused, with a message that says why, when any link in the chain belongs to another
+user, when the chain never ends, when a link cannot be read, when it leads into a folder that is not there, or when it
+leads to a folder, a pipe, a socket, or a device. A link or target that changes after the Replace question is left
+alone, and Save As over a map asks again.
+
+Files, under `Packages/UnitermKit`:
+
+- `Sources/AtomicFile/LinkedTarget.swift`, new: following a link, its owner check, and the refusals.
+- `Sources/AtomicFile/FileReplacement.swift`: `seen(at:)` records a link, and the write goes to where it leads.
+- `Sources/AtomicFile/LinkFollowing.swift`: the folder resolution the map had.
+- `Sources/MapViewerApplet/MapDiskRead.swift` and `MapViewerApplet.swift`: they call that resolution, and a map's save
+  treats a link that could not be followed as a file it has not read.
+- `Tests/AtomicFileTests/LinkedTargetTests.swift`, new, `FileReplacementTests.swift`, and
+  `Tests/MapViewerAppletTests/MapSaveRaceTests.swift`.
+
+A link is opened to read its owner and text together. Where a volume refuses the open, they are read by name, and the
+link's identity, change time, and owner must be the same before and after. Whether SMB or NFS refuses the open was not
+checked on a share. The tests say the refusal themselves.
+
+A folder link earlier in the path is followed with no owner check, as a path typed in the panel is. On a volume that
+reports every file as the user's own, owners cannot be told apart. A map's own Save follows every link, as before, and
+that includes its later Saves after a Save As over a link.
