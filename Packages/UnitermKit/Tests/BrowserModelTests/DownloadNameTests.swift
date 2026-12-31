@@ -17,12 +17,17 @@ final class DownloadNameTests: XCTestCase {
       ("one dot", ".", "download"),
       ("leading dot", ".bashrc", "bashrc"),
       ("leading dots and space", " .. .profile", "profile"),
+      ("leading dot before a mark", " .\u{0301}profile", "\u{0301}profile"),
+      ("leading dot before a variation selector", "\u{200B}.\u{FE0F}x.png", "\u{FE0F}x.png"),
+      ("leading dots and spaces before a mark", ". .\u{0301}profile", "\u{0301}profile"),
+      ("leading space before a mark", " \u{0301}x", "\u{0301}x"),
       ("rtl override", "invoice\u{202E}fdp.exe", "invoicefdp.exe"),
       ("isolates", "\u{2066}a\u{2069}.txt", "a.txt"),
       ("marks", "a\u{200E}b\u{200F}c\u{061C}.txt", "abc.txt"),
       ("controls", "a\u{0}b\nc\td\u{7F}.txt", "abcd.txt"),
       ("trailing dots", "name...", "name"),
       ("trailing spaces and dots", "name. . ", "name"),
+      ("trailing dot joined to the letter before", "x\u{0D4E}.", "x\u{0D4E}"),
       ("reserved", "a:b*c?d\"e<f>g|h.txt", "a_b_c_d_e_f_g_h.txt"),
       ("empty", "", "download"),
       ("only controls", "\u{1}\u{2}", "download"),
@@ -30,6 +35,10 @@ final class DownloadNameTests: XCTestCase {
       ("only bidi", "\u{202E}\u{202D}", "download"),
       ("long with extension", long + ".pdf", String(repeating: "a", count: 196) + ".pdf"),
       ("long no extension", long, String(repeating: "a", count: 200)),
+      (
+        "cut ending at a joined dot", String(repeating: "a", count: 196) + "\u{0D4E}." + long,
+        String(repeating: "a", count: 196) + "\u{0D4E}"
+      ),
       (
         "long with huge tail", "a." + String(repeating: "b", count: 300),
         "a." + String(repeating: "b", count: 198)
@@ -60,11 +69,14 @@ final class DownloadNameTests: XCTestCase {
   }
 
   /// Catches a cleaned name that still is not a legal name: every result is non-empty, within the
-  /// byte bound, and free of separators.
+  /// byte bound, and free of separators. The dots at the ends are read as scalars, as the file system
+  /// reads them, because a character can join a dot to what stands beside it.
   func testEveryResultIsASafeName() {
     let inputs = [
       "", ".", "..", "/", "\u{202E}", "a/../b", String(repeating: "x.", count: 400),
-      String(repeating: "界", count: 400), " ", "...", "a\u{0}", "\u{FEFF}x",
+      String(repeating: "界", count: 400), " ", "...", "a\u{0}", "\u{FEFF}x", " .\u{0301}profile",
+      "\u{200B}.\u{FE0F}x.png", "x\u{0D4E}.",
+      String(repeating: "a", count: 196) + "\u{0D4E}." + String(repeating: "a", count: 50),
     ]
 
     for input in inputs {
@@ -73,8 +85,8 @@ final class DownloadNameTests: XCTestCase {
       XCTAssertFalse(name.isEmpty, input)
       XCTAssertLessThanOrEqual(name.utf8.count, DownloadName.maximumBytes, input)
       XCTAssertFalse(name.contains("/"), input)
-      XCTAssertFalse(name.hasPrefix("."), input)
-      XCTAssertFalse(name.hasSuffix("."), input)
+      XCTAssertNotEqual(name.unicodeScalars.first, ".", input)
+      XCTAssertNotEqual(name.unicodeScalars.last, ".", input)
     }
   }
 

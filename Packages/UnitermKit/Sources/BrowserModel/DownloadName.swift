@@ -26,6 +26,9 @@ public enum DownloadName {
   /// extension out of view. Leading dots and spaces, and trailing dots and spaces, are trimmed. An
   /// empty result is `download`. A name over `maximumBytes` is cut in its stem and keeps its
   /// extension.
+  ///
+  /// The trim reads scalars, as the file system does, so a dot goes even when a character joins it to
+  /// what stands beside it. A combining mark left at the start is kept.
   public static func sanitize(_ suggested: String) -> String {
     var scalars = String.UnicodeScalarView()
     var lastWasSpace = false
@@ -49,11 +52,11 @@ public enum DownloadName {
       }
     }
 
-    var name = String(scalars)
+    while let first = scalars.first, isTrimmed(first) { scalars.removeFirst() }
 
-    while let first = name.first, first == "." || first == " " { name.removeFirst() }
+    while let last = scalars.last, isTrimmed(last) { scalars.removeLast() }
 
-    while let last = name.last, last == "." || last == " " { name.removeLast() }
+    let name = String(scalars)
 
     guard !name.isEmpty else { return fallback }
 
@@ -97,7 +100,7 @@ public enum DownloadName {
       kept.append(character)
     }
 
-    while let last = kept.last, last == "." || last == " " { kept.removeLast() }
+    while let last = kept.unicodeScalars.last, isTrimmed(last) { kept.unicodeScalars.removeLast() }
 
     return kept.isEmpty ? fallback : kept + ext
   }
@@ -110,6 +113,10 @@ public enum DownloadName {
     else { return (name, "") }
 
     return (String(name[..<dot]), String(name[dot...]))
+  }
+
+  private static func isTrimmed(_ scalar: Unicode.Scalar) -> Bool {
+    scalar == "." || scalar == " "
   }
 
   /// Scalars that show nothing, or reorder what shows. The general categories cover controls,

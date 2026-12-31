@@ -1,6 +1,7 @@
 # A download whose suggested name is a dot and a combining mark keeps its leading dot, and is hidden
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-30, by reading the code beside the deck's dot file test, and by a probe of the trimming loop on
 the host
 **Purpose:** a download never takes a name with a leading dot that hides the file, per the doc comments in
@@ -155,3 +156,16 @@ and U+034F pass through it anywhere in a name.
 
 The user answered on 2026-12-31: the mark is kept. Only dots and spaces are trimmed, by scalar and at both ends. No
 design call is left open.
+
+## Fix note, 2026-12-31
+
+`sanitize` and `cut` now trim dots and spaces by Unicode scalar, at both ends, in
+`Packages/UnitermKit/Sources/BrowserModel/DownloadName.swift`. The rows and checks are in
+`Packages/UnitermKit/Tests/BrowserModelTests/DownloadNameTests.swift`.
+
+A download whose suggested name hid a dot behind a space, a tab, or a zero-width space, with a combining mark or
+U+FE0F after the dot, now saves without the dot and shows in Finder. The mark is kept. A space before a leading mark,
+and a trailing dot that U+0D4E joined to itself, are trimmed too.
+
+The tests failed on the unfixed code and pass after the fix, as part of the `BrowserModelTests` run in the VM. No real
+download was run in the app.
