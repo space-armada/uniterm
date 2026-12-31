@@ -129,4 +129,5 @@ reference for authors. This section is for whoever adds to those interfaces.
 - An error is a kind and a message, in the same shape from every call.
 - Sibling commands in different applets take the same shape. Two applets that both open a file, wait on a handle, or
   read a kept result take the same arguments and answer the same way.
-- Every function uniterm offers has a row in the function table of `docs/scripting.md`.
+- Every function uniterm offers has a row in a table of `docs/scripting.md`. The `uniterm` module's functions are in
+  "The Functions", and each other module's are in that module's own section.
