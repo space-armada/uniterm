@@ -8,8 +8,8 @@ says a handle is a string.
 `uniterm ask form` prints (`ScriptAskRunTests.swift` line 329). `uniterm/ask` results carry it under `:form`. It
 matters to an author who stores, builds, or types a handle. Passing it back unchanged works.
 **Estimate:** large, since it changes a wire format, a script-facing value, and the JSON that `uniterm ask form`
-prints; one design call the file names, the change of a script-facing type, which no user answer for forms settles.
-See "Critique 2026-12-30" for the size and for a correction to the fix.
+prints; no open design decisions. The user's answer of 2026-12-31 settles the type and the new tags. See "Triage
+2026-12-31".
 
 ## Observed
 
@@ -127,3 +127,23 @@ handle such as `h12`, and a number is refused. `wait-form` and `discard-form` ta
 retired.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+Still reproduces. `ScriptHostAPITests.testFormCallsCarryTheSpecAndTheHandleAndRaiseStructuredErrors` passed in the VM,
+and its fixture `forms.janet` asserts `(number? form)`.
+
+No design decision is open. The type, the refusal of a number, and the new tags of `wait-form` and `discard-form` are
+the user's answer under "Decided 2026-12-31". These follow from the code and its patterns:
+
+- `open-form` keeps call tag 11. Its request does not change, and the handle is a named field of its reply, which an
+  older reader refuses. "Let programs name places by identities they were given" changed replies the same way and kept
+  tag 11. An older program built on ScriptWire would open its form and then fail on the answer.
+- The spelling `h<serial>` keeps one owner. `HandleText` is in `AppletKit`, which neither `ScriptHost` nor
+  `QuestionForm` reaches, so it moves to a module all three reach. `ScriptWire` serves if `AppletKit` gains it.
+- The new calls carry the handle as text, at most `HandleText.maxBytes`. A string that names no form is `not-found`.
+  A number is refused with "the handle must be a string", as `capture_handle` does.
+- The result budget in `FormSpecReader.swift` measures the longest handle.
+
+The files are those under "Fix, if confirmed", with the additions under "Critique 2026-12-30". The tests also include
+`ScriptCodecTests.swift`, lines 81-84. `docs/scripting.md` may name the type.
