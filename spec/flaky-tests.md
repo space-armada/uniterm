@@ -385,6 +385,22 @@ fixed ones.
 - N: none. No CI attempt has failed this way.
 - Status: fixed. Stays under Potential, since an entry with no CI failure has no N.
 
+### `HSTSFileLogStoreTests.testTheNoticeForABadVersionHoldsNoneOfTheFilesBytes`, a notice the log read never showed
+
+- Seen: 2026-12-31, once in three identical local runs in the VM, of
+  `test-package-select PACKAGE_TESTS='BrowserModelTests BrowserAppletTests'`. It did not run in CI, so it adds nothing
+  to N.
+- Evidence: "no notice was logged" after 11.8 s, which is the ten seconds `OwnLog.entries` reads for. The other two
+  runs, on the same tree, passed all 1,345 tests.
+- Cause: not confirmed. The likely one is the run's shape. `test-package-select` ran the class in the same process as
+  1,344 other tests, and the doc comment on `OwnLog` says a process over the unified log's volume limit reads none of
+  its later entries. `make test-package` and CI run the class in a process of its own. See
+  `spec/bugs/20261231-test-package-select-runs-log-reading-tests-in-the-main-test-process.md`.
+- What would name it: the failure does not say what the read returned. A sighting under `make test-package` or in CI,
+  where the class runs alone, would rule the volume limit out. No tracing is added yet.
+- N: none. The one sighting is local.
+- Status: unresolved.
+
 ### Package tests past the 120 s limit, with every dispatch thread blocked under PDFKit and Vision
 
 - Seen: 2026-12-19, CI run 50575840236 attempt 1, `package (1)`, on draft PR #283. That branch was main plus a CI workflow
