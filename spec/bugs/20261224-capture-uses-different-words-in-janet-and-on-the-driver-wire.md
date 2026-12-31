@@ -190,3 +190,43 @@ refused first.
 - `docs/scripting.md`, under "Driver captures" and the text on held reads.
 - `spec/proposals/UTERM-063-outside-wires-stay-at-version-0.md`: the line that a refused omission may gain a meaning,
   and a Decision Log entry. The exec names recorded in UTERM-054 and UTERM-055 are amended too.
+
+## Critique 2026-12-31
+
+A second reading of the code, the specs, and the history upheld the report. It ran no test. The bug is held back from
+an unattended fix by its size alone, since it changes a published wire.
+
+How `content` is retired. The "Still open" line above stays as written, since it was recorded with the user's answers.
+Two records, read together, select the first of its options, a table that can hold a value. The user's answer says the
+old words are "refused by name", and today's refusal never names `content`. UTERM-063, lines 163-169, lists an
+enumerated value among the names that get retired, with a table of retired names and a test that sends each one. That
+entry is from an autonomous review, and its first rule speaks of a changed meaning where this is a rename. So the
+reading is the sweep's, and it is the user's to confirm. `ScriptRetiredNames.targets` is a pattern, not a decision.
+
+"No `of` means the tab" does not reinterpret an older driver. A missing `of` has been refused since the capture frames
+landed, so it has no old meaning.
+
+The form of the records. UTERM-054, UTERM-055, and UTERM-063 are `implemented`, so their text is frozen and is not
+rewritten. Each changed decision takes the marker "Changed by the user on 2026-12-31; see Decision Log." and a
+Decision Log entry of that date that says "Changed by the user". In UTERM-063 the marker goes on "A changed meaning is
+refused, never reinterpreted", the new sentence goes in the log entry, and the live rule goes in the `ExecProtocol`
+comment. In UTERM-055 the places are line 57, lines 161-163, lines 199-212, and the milestone checks at lines 319 and
+333-335. UTERM-054 names no exec word outside its old log entry.
+
+Traps for whoever builds it.
+
+- The default applies only when the key is absent. `"of":null` and `"of":7` are refused today and stay refused.
+- `content` throws `.unrecognized`, not `.malformed`. Only the first carries the rebuild advice.
+- The loop over the retired table in `ExecStrictDecodeTests` needs a full frame for a value entry, with `id` and
+  `pane-id`, since the decoder checks those before `of`.
+- `testNoRetiredTypeIsLive` lists its live types by hand, and lacks `capture`, `read-result`, `discard`, and
+  `request-read`. It guards nothing here until they are added.
+- `testAReadResultIsAHeldRead` would pass with `read-capture` left out of `heldCommands`, since `read-result` stays
+  for the browser and the canvas. It asserts `read-capture`, and the held read at `ExecDriverChannel.swift`, line 596,
+  changes with it.
+- The docs test at `ExecCaptureFramesTests.swift`, line 149, looks for the old frame names in `docs/scripting.md`.
+- `MainWindowController+DriverCapture.swift`, lines 108 and 118, and `captureNotAPane` tell authors to use `tab` and
+  `pane` as keys.
+- `driver.pl` has capture frames at lines 491-497, 515, 538-539, and 899. Its applet commands keep `read-result`.
+- `UITests/ExecPaneUITests.swift`, line 847, runs the fixture's `layout-capture` mode, so the change reaches that
+  class.
