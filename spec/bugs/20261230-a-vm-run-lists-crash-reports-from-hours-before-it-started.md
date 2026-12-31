@@ -1,8 +1,8 @@
 # A VM run lists crash reports from hours before it started
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** small to medium; two open design decisions: which time says a report is the run's own, and how a run
-learns of a crash that macOS gave no report.
+**Estimate:** small to medium; no open design decisions, see "Decided 2026-12-31". The check of how macOS counts
+its limit comes first, in the VM.
 **Purpose:** a VM run copies back the crash reports written since it started, so that a crash of uniterm fails the run
 and a crash of another process is read and judged, per "UI Runs and Other Apps" and "Where UI Tests Run" in
 `CLAUDE.md`, and the marker in `scripts/ui-test-vm-guest.sh:69-99`.
@@ -128,3 +128,22 @@ not reached and a new crash gets a report. The run then picks its reports by cre
 is checked first, in the VM.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+The selection still reads the modification time, at `scripts/ui-test-vm-guest.sh:95`, and nothing moves old reports.
+No fixture in `scripts/test-ci.sh` covers the selection. Reproduced on the host with `/usr/bin/find` on scratch files:
+a file born before the marker and touched after it is listed by `-newer`, and not by `-newerBm`. No VM was started, so
+how macOS counts its limit is still not checked. If the check shows that moving the reports does not clear the limit,
+the reason for the decision is wrong, and the question goes back to the user.
+
+The fix touches:
+
+- `scripts/ui-test-vm-guest.sh`, to move the old reports before the marker and to select by birth time.
+- A new helper script for those two steps, as `scripts/ui-test-vm-clean-builds.sh` is one. The guest's paths are fixed,
+  so a fixture cannot run it whole. The new script also goes in the list at `scripts/ci-select.py:54-61`.
+- `scripts/test-ci.sh`, with a fixture in the part that runs only on macOS, since it rests on birth times.
+- `README.md`, where it says what a VM run does to keep its reports and its disk.
+
+The moved reports are kept, in a folder outside `DiagnosticReports`, subfolders included. A move that fails fails the
+run, as an unreadable report does at `scripts/run-ui-tests-in-vm.sh`, since the run could then miss a crash.
