@@ -2,8 +2,8 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
-**Estimate:** small; one open design decision, what gives way in a narrow pane. See "Critique 2026-12-31" for
-corrections to the figures and to the options
+**Estimate:** small; no open design decisions. It can be fixed in `FindStrip` without waiting for the shared find
+bar. See "Triage after the decision, 2026-12-31"
 **Purpose:** find takes a query and steps through its matches, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:415`. A field with no width cannot show the query.
 **Reach:** anyone who presses Cmd-F in a data viewer in a narrow split pane. A pane may be 200 points wide.
@@ -119,3 +119,32 @@ The user answered on 2026-12-31: in a narrow pane the count and the buttons move
 the filter did. A count that is still too long is cut short, with its whole text kept for VoiceOver.
 
 No design call is left open here. The same shape serves the text viewer once the two share a bar.
+
+## Triage after the decision, 2026-12-31
+
+Still a bug. `FindStrip` (`Packages/UnitermKit/Sources/DataViewerApplet/FilterFindChrome.swift` line 356) still has one
+shape, and the count still cannot compress (`DataViewerApplet/DataViewerView.swift` line 190). Traced in the code. The
+reproductions above stand. Nothing was built or run this time, since both test VMs were busy.
+
+Fix it now, in `FindStrip`. The shared find bar still has an open call, the name VoiceOver reads for Done, and this bug
+needs none of it. The layout later moves into the shared bar.
+
+How the recorded decision is built. Each point has one answer:
+
+- A fixed bar width picks the shape, as under "Critique 2026-12-31". It holds the caption, a field of at least 160 points
+  (the figure at `TextViewerApplet/FindBarView.swift` line 83), an ordinary long count, and the buttons. So a count is
+  not cut on one line when a second line would show it whole.
+- The caption stays beside the field, and only the count and the buttons move, as the decision says.
+- The switch changes constraints only, so the field keeps the keyboard during a resize, as `FilterRow` does. That
+  replaces the strip's `NSStackView`.
+- The count yields before the field and the buttons. VoiceOver reads its whole string as before, and a tooltip shows it
+  to everyone else, as the file name's does.
+- `docs/interface-guidelines.md` gets the narrow shape in its find line.
+
+A limit to expect. In a pane both about 200 points wide and 100 high, the second line falls below the pane's bottom edge.
+The table has no rows there today either. The scroll view's top and bottom constraints must still hold at that size.
+Return, Escape, and Cmd-G keep working. This is from the figures above and was not measured.
+
+Files: `DataViewerApplet/FilterFindChrome.swift`, `DataViewerApplet/DataViewerView.swift`,
+`Tests/DataViewerAppletTests/DataViewerViewTests.swift`, and `docs/interface-guidelines.md`. The regression test follows
+`testTheFilterFieldKeepsItsRoomInANarrowPane`, with find open and a long count.
