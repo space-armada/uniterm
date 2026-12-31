@@ -79,7 +79,7 @@ public final class TableSession {
     case pressure
 
     /// Every open file together reached the budget's ceiling. The load does not start again by
-    /// itself. Opening the file again loads it.
+    /// itself. Opening the file again loads more only after closing other files has made room.
     case ceiling
 
     /// A load that started again after memory pressure could not check its file, for the reason

@@ -981,18 +981,19 @@ public final class DataViewerApplet: Applet, SourceReplacing, ViewerTabOwning, T
     if session.snapshot.rowCount > 0 {
       switch session.phase {
       case .stoppedAtBudget:
-        lines.append("Showing the first \(loaded) of \(whole). \(cover)")
+        if session.stopReason == .ceiling {
+          lines.append(
+            "Loading stopped because the open files together reached the memory limit. Showing the first \(loaded) of \(whole). \(cover) Close other data files, then open this file again to load more."
+          )
+        } else {
+          lines.append("Showing the first \(loaded) of \(whole). \(cover)")
+        }
 
       case .stoppedLowMemory:
         switch session.stopReason {
         case .unchecked(let reason)?:
           lines.append(
             Self.uncheckedText(reason, shown: session.snapshot.rowCount, of: whole))
-
-        case .ceiling?:
-          lines.append(
-            "Loading stopped because the open files together reached the memory limit. Showing the first \(loaded) of \(whole). \(cover) Open the file again to load it."
-          )
 
         case .pressure? where session.isWaitingForMemory:
           lines.append(

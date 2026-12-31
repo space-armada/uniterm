@@ -984,6 +984,57 @@ final class DataViewerAppletTests: XCTestCase {
     XCTAssertEqual(applet.content.findCountLabel.stringValue, "No matches in 0 of 1 row")
   }
 
+  /// Catches a stop at the limit on all open files together that reads as the file's own limit, and
+  /// its advice showing for a file that did reach its own limit. The first file takes most of the
+  /// shared limit, so the second stops at it although it would fit alone. It cannot prove that
+  /// closing the first file makes room.
+  func testAStopAtTheSharedLimitSaysToCloseOtherFiles() async throws {
+    let scratch = try Scratch(self)
+    var text = "id,v\n"
+    for index in 0..<100_000 { text += "\(index),row number \(index)\n" }
+
+    let big = try scratch.write("big.csv", text)
+    let wide = try scratch.write(
+      "wide.csv", "a\nalpha\n" + String(repeating: "x", count: 100_000) + "\n")
+    let cover = "Sorting, filtering, and search cover only this row."
+    let shared = TableBudget(limit: 1 << 30, floor: 8_000, ceiling: 1_000_000)
+
+    func open(_ file: URL, budget: TableBudget, pageTarget: Int) async throws -> DataViewerApplet {
+      let applet = DataViewerApplet(
+        startDirectory: nil, budget: budget, pageTarget: pageTarget,
+        directories: DirectoryResolver.testing(), sources: .testing())
+      addTeardownBlock { @MainActor in applet.close() }
+
+      try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+      _ = await eventually { applet.session.phase != .loading && applet.session.phase != .idle }
+
+      return applet
+    }
+
+    let first = try await open(big, budget: shared, pageTarget: 2_000)
+
+    XCTAssertEqual(first.session.stopReason, .ceiling)
+    XCTAssertGreaterThan(shared.used, 900_000)
+
+    let second = try await open(wide, budget: shared, pageTarget: 1)
+
+    XCTAssertEqual(second.session.phase, .stoppedAtBudget)
+    XCTAssertEqual(second.session.stopReason, .ceiling)
+    XCTAssertEqual(
+      second.loadNotices.map(\.text),
+      [
+        "Loading stopped because the open files together reached the memory limit. "
+          + "Showing the first 1 row of the file. \(cover) "
+          + "Close other data files, then open this file again to load more."
+      ])
+
+    let alone = try await open(
+      wide, budget: TableBudget(limit: 40_000, floor: 8_000, ceiling: 1_000_000), pageTarget: 1)
+
+    XCTAssertEqual(alone.session.stopReason, .budget)
+    XCTAssertEqual(alone.loadNotices.map(\.text), ["Showing the first 1 row of the file. \(cover)"])
+  }
+
   /// Catches a load that stopped with one row kept and writes "rows" or "these rows" for it, in
   /// any of the texts that count the rows. The long second row is what stops each load.
   func testALoadStoppedAfterOneRowCountsInTheSingular() async throws {

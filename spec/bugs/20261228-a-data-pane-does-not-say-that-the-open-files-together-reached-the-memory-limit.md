@@ -1,6 +1,7 @@
 # A data pane does not say that the open files together reached the memory limit
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** a load that reaches the limit on all open files together keeps its rows, says so in a notice, and does not
 read as the file's own limit, per `spec/proposals/UTERM-062-viewer-tabs.md:601` and the doc comment at
 `Packages/UnitermKit/Tests/TableDataTests/TablePressureTests.swift:149`
@@ -118,3 +119,22 @@ The fix, with no design call left:
 - `TableSession.swift`: the comment on `StopReason.ceiling` says opening the file again loads it. It names closing
   other data files first.
 - `DataViewerAppletTests.swift`: the regression test is the repro above.
+
+## Fix note, 2026-12-31
+
+A load that stops at the limit on all open files together, and keeps rows, now says "Loading stopped because the open
+files together reached the memory limit." It then counts the rows shown and ends "Close other data files, then open this
+file again to load more." A stop at the file's own limit reads as before. The advice sentence is as the user chose it
+under "Decided 2026-12-31". The cause sentence's wording is uniterm's.
+
+The fix covers a stop that keeps rows. A stop at this limit with no rows is
+`20261231-a-data-pane-stopped-at-the-shared-memory-limit-with-no-rows-blames-short-memory.md`.
+
+The `close()` that the triage cites is at line 510 of `TableSession.swift`, and calls `reset()`.
+
+Files changed:
+
+- `Packages/UnitermKit/Sources/DataViewerApplet/DataViewerApplet.swift`
+- `Packages/UnitermKit/Sources/TableData/TableSession.swift`, the comment on `StopReason.ceiling`
+- `Packages/UnitermKit/Tests/DataViewerAppletTests/DataViewerAppletTests.swift`,
+  `testAStopAtTheSharedLimitSaysToCloseOtherFiles`
