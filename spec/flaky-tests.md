@@ -218,8 +218,9 @@ fixed ones.
 - Checked: 5 runs of the test alone passed in a test VM, and 3 with the page's dialog 5 s after its entry in the other.
 - Suspected cause: a fault in uniterm, not in the test. See `spec/bugs/20261231-a-page-dialog-in-fullscreen-can-leave-an-empty-pane-under-its-card.md`.
 - Tracing 2026-12-31: "Log where a fullscreen page's view goes". At the next sighting, read the kept log's `fullscreen`
-  lines after WebKit's `requestExitFullScreen`. "The pane asks for it: false" with a `WebCoreFullScreenWindow` confirms
-  that the one look came too late. No such line means that the view never left WebKit's window.
+  lines after WebKit's `requestExitFullScreen`. "The pane asks for it: false" with a `WebCoreFullScreenWindow` means that
+  WebKit put the view back before the one look. No such line means that the view never left WebKit's window. The same
+  line during an entry is usual, since WebKit's window does not show yet.
 - N is not counted yet.
 - Status: tracing landed, cause not confirmed.
 

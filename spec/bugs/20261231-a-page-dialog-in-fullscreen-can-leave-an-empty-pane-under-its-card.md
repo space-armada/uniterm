@@ -20,12 +20,18 @@ attempt 1 of #345, run 53000037016. After 10 s the view was still in fullscreen,
 
 ## Cause
 
-Not confirmed. `viewLeftItsWindow()` in `Packages/UnitermKit/Sources/BrowserApplet/BrowserTab+Fullscreen.swift` asks the
-pane for the page only when the view has no window and no superview one turn after it left a window. It looks once.
+Not known. In a run that passes, WebKit ends the fullscreen with two calls to
+`finishedExitFullScreenAnimationAndExitImmediately`. Right after the second one, the view loses its window and then its
+superview. One turn later `viewLeftItsWindow()` in
+`Packages/UnitermKit/Sources/BrowserApplet/BrowserTab+Fullscreen.swift` finds it nowhere, and the pane takes it back.
 
-WebKit ends the fullscreen with two calls to `finishedExitFullScreenAnimationAndExitImmediately`. In a passing run they
-came 66 ms apart, and in the failed one 542 ms apart. If WebKit puts the view back in its window before the one look,
-nothing looks again. The log of that run does not show where the view was in between.
+In the failed run both calls ran, and the view was in WebKit's hidden window 10 s later. So one of these happened:
+
+- WebKit never took the view out of its window. uniterm then never looked, since it looks only when the view leaves one.
+- WebKit took the view out and put it back before uniterm's one look, and nothing looked again.
+
+The time between the two calls does not tell the runs apart. It was 542 ms in the failed run, and up to about 580 ms in
+other tests of the class that passed.
 
 ## Repro
 
@@ -33,7 +39,9 @@ None on demand. The test passed 5 times as written, and 3 times with the dialog 
 
 ## Fix
 
-First confirm the cause from the `fullscreen` lines that "Log where a fullscreen page's view goes" adds to the kept log.
+First learn which of the two it is, from the `fullscreen` lines that "Log where a fullscreen page's view goes" adds to
+the kept log. Read them after WebKit's `requestExitFullScreen`. An entry logs a look too, which always finds the page in
+WebKit's window that does not show yet.
 
 Then the fix needs a design call. A view taken out of WebKit's window while WebKit still uses it can crash WebKit, as
 `BrowserWebView.removeFromPane()` says. The options are:
