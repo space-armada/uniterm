@@ -36,6 +36,10 @@ final class MessageHistoryUITests: UnitermUITestCase {
   private static let longText =
     "long " + String(repeating: "word ", count: 38) + "end"
 
+  /// Numbers each `postNotes` script of a test. The name shows in a review screenshot, so it is the
+  /// same in every run, and `scratch` keeps its path apart from every other test's.
+  private var noteScripts = 0
+
   // MARK: Filter and Focus Pane
 
   /// Catches rows out of order or missing their level and source, a Focus Pane control on a
@@ -822,7 +826,9 @@ final class MessageHistoryUITests: UnitermUITestCase {
   private func postNotes(
     _ text: String, count: Int, numbered: Bool = true, in app: XCUIApplication
   ) throws {
-    let name = "notes-\(UUID().uuidString.prefix(8))"
+    noteScripts += 1
+
+    let name = "notes-\(noteScripts)"
     let shell = scratch + "-\(name).sh"
     let status = scratch + "-\(name).status"
     let format = numbered ? "\(text) %d" : text

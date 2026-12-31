@@ -144,3 +144,19 @@ Other points.
 The user answered on 2026-12-31: a proposal carries the open points, starting with sorting the 55 differences from a
 new pair of runs. Two names that vary for no reason are fixed now: the notes folder in `MessageHistoryUITests`, and
 the waiting tab's folder in `DirectoryWaitUITests`. The bug stays open for the rest.
+
+## Two names fixed, 2026-12-31
+
+The two names of the decision above are now the same in every run. This supersedes what "Fix", "Triage", and
+"Critique" above say about them.
+
+- `UITests/MessageHistoryUITests.swift`: `postNotes` numbers its scripts within a test, `notes-1`, `notes-2`, and so
+  on. The per-test `scratch` prefix keeps their paths apart.
+- `UITests/DirectoryWaitUITests.swift`: `makeFolder` takes a name and makes `uniterm-stalled-<name>` in the user's
+  temporary folder, one each for `new-tab`, `unchecked-light`, `unchecked-dark`, and `open-panel`. It first removes a
+  folder or `.release` file that a crashed run left. The whole path shows in a picture, so no unique parent is in it.
+  Tests run one at a time.
+
+No test fails when a picture differs between two runs, so neither fix has a regression test, and no pair of retakes has
+compared the pictures. Everything else stays open under
+[UTERM-097](../proposals/UTERM-097-hold-review-screenshots-still.md).
