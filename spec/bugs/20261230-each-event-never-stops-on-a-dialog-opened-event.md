@@ -42,3 +42,7 @@ today, or stops with `:stopped`. The docstring does not say.
 
 [The two Janet event readers are shaped differently](20261224-the-two-janet-event-readers-are-shaped-differently.md)
 holds the open calls about how `each-event` stops, so this is best settled with it.
+
+## Note, 2026-12-31
+
+[UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md) carries this fault and its design call.

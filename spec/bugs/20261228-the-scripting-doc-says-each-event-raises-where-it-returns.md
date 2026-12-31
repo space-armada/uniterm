@@ -116,3 +116,5 @@ The user chose on 2026-12-31 that a proposal designs the event readers' one shap
 [the two Janet event readers are shaped differently](20261224-the-two-janet-event-readers-are-shaped-differently.md).
 That proposal carries this bug's open call, whether a hidden `:stop-on` kind raises. The doc's `:timeout` sentence is
 corrected ahead of it.
+
+The proposal is [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md).

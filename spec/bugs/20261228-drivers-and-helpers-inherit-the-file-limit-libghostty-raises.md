@@ -107,3 +107,5 @@ The launcher sets it. Helpers keep the raised limit, and the code says so.
 Still open: the number. The launcher's proposal, chosen for
 [a drive that stops answering just before a driver starts](20261226-a-drive-that-stops-answering-just-before-a-driver-starts-freezes-uniterm.md),
 settles it.
+
+The launcher's proposal is [UTERM-095](../proposals/UTERM-095-start-each-driver-through-a-launcher.md).
