@@ -165,7 +165,9 @@ for target in test-package test-package-shard test-package-planned test-package-
     echo "error: the scan of the Makefile failed." >&2
     exit 1
   fi
-  runs="$(scan -- "swift test" <<<"$recipe")"
+  # `swift test list` runs no test.
+  commands="$(scan -v -- "swift test list" <<<"$recipe")"
+  runs="$(scan -- "swift test" <<<"$commands")"
 
   if [ -z "$runs" ]; then
     fail "the $target recipe runs no swift test."

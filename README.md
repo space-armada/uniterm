@@ -160,8 +160,9 @@ make test-package-select PACKAGE_TESTS='LayoutStoreTests'
 
 `UI_TESTS` takes UI test class names, or `Class/testMethod` for a single test. `PACKAGE_TESTS` takes `swift test`
 filters. Each name becomes its own `--filter`. Both targets fail when their list is empty, so a partial run never
-stands in for a full one. `test-package-select` runs the selected `*LogStoreTests` classes in a second `swift test`, as
-`test-package` does. One of its two runs can say that no test matched.
+stands in for a full one. Both also fail when any one name matches no test, and say which. `test-package-select` runs
+the selected `*LogStoreTests` classes in a second `swift test`, as `test-package` does. One of its two runs can say
+that no test matched.
 
 Each `make` target that runs `swift test` first deletes the compiled objects of `TerminalSurface` and
 `TerminalSurfaceTests`, so the run compiles and links them against the Ghostty the tree names. SwiftPM alone can keep a

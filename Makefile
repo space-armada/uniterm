@@ -219,7 +219,8 @@ all_but_log_store := ^(?!.*LogStoreTests)
 # a full one.
 #
 # The selected log store tests run in a test process of their own, as test-package's do. Either run
-# may find no test among the names.
+# may find no test among the names, so each name is then matched against every test the build holds,
+# and one that matches none fails.
 .PHONY: test-package-select
 test-package-select: ghostty ## Run only the named package tests, e.g. make test-package-select PACKAGE_TESTS='LayoutStoreTests'
 	$(if $(strip $(value PACKAGE_TESTS)),,$(error PACKAGE_TESTS is empty. Name the tests to run, or use make test-package for all of them))
@@ -228,6 +229,9 @@ test-package-select: ghostty ## Run only the named package tests, e.g. make test
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(selected_filters) --skip LogStoreTests
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(selected_filters) --skip '$(all_but_log_store)'
+	cd $(PACKAGE_DIR) && ../../scripts/match-test-selection.sh \
+		$(foreach t,$(value PACKAGE_TESTS),$(call shell_quote,$(t))) -- \
+		swift test list --skip-build --scratch-path ../../$(SWIFTPM_SCRATCH)
 
 # The smoke tests drive real web views against the private WebKit module, and the run records which
 # capabilities passed on this macOS build in the compatibility record the app ships. A capability is
