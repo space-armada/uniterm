@@ -44,6 +44,18 @@ is a correctness question, not a design question.
 - Brief a subagent with this section, so it does not return these cases as open choices.
 - Ask only when no option is more correct than another and the difference is a product preference.
 
+## Questions to the User
+
+- Ask only what blocks the work and only the user can answer. Use judgment for the rest, and say what was chosen in
+  one line.
+- Never ask the same thing twice. A choice the user left to judgment stays decided.
+- Write a question in plain words that stand alone. No function names, no internal terms, no reference to an earlier
+  report. A question the user cannot understand is not a question.
+- A choice an agent made while building is not a question. List it only when it changes what a user sees, and never
+  as a request to rule on it.
+- A contract that calls a behavior intended, a purpose nobody recorded, and a proposal's status are the session's to
+  settle from the project's rules. Do not pass them to the user.
+
 ## Interface Guidelines
 
 - Read [docs/interface-guidelines.md](docs/interface-guidelines.md) before adding or changing a command, a key, a
