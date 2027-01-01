@@ -230,3 +230,30 @@ The user answered on 2026-12-31:
 
 One point is left, and it needs no answer unless the trace says yes: whether the Finder call itself waits on a dead
 drive. A trace in the VM settles it, and comes first when the fix is built.
+
+## Trace of the Finder call 2026-12-31
+
+The Finder call does wait on the file. Nothing of the fix is built. It waits on the choice of what replaces the call.
+
+Traced in a test VM with macOS 26.6.2, with no share, using a small program that makes the same call.
+
+- `fs_usage`, on a healthy disk image: between the start and the return of
+  `NSWorkspace.activateFileViewerSelecting`, the calling thread runs `stat64` once and `getattrlist` twice on the file.
+- A library loaded into the program held the first `stat` and the first `getattrlist` of the file for 6 s each. Called
+  on the main thread, the reveal returned after 12.1 s. Both stacks go from `activateFileViewerSelectingURLs:` through
+  `NSPasteboard writeObjects:` to the held call, on the main thread.
+- The delay is injected, not a dead drive. Stopping the disk image's `diskimages-helper` process did not stall reads of
+  the volume, so no real stall was produced.
+- `NSWorkspace.selectFile(_:inFileViewerRootedAtPath:)` waited the same way. It goes through the same call.
+- With the reveal held on a background thread, the main thread read and wrote the general pasteboard, and revealed
+  another local file, without delay.
+- `/usr/bin/open -R <path>`, started as a process, brought Finder to the front. It exited 1 for a missing file. Whether
+  Finder then had the file selected was not checked.
+
+So the lookup alone only narrows the freeze, to a drive that stops between the check and the reveal.
+
+Open, for the user: what replaces the call. The window still owns the reveal under each choice.
+
+- Recommended: run `/usr/bin/open -R` as a process that uniterm can end. No call on the file is made inside uniterm.
+- Call `activateFileViewerSelecting` on a background thread. A stuck call stays inside uniterm and cannot be ended.
+- Keep the call on the main thread after the check. The freeze stays for a drive that stops in between.
