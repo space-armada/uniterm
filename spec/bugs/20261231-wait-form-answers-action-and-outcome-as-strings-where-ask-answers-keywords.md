@@ -24,3 +24,8 @@ A design call, since UTERM-022 names keywords for `ask` alone.
   strings breaks.
 - `wait-form` keeps strings, and the doc row stands. Code moved from `ask` to `open-form` with `wait-form` stops
   matching, without an error.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: `wait-form` answers `:action` and `:outcome` as keywords, as `ask` does, and its
+doc row changes to match. No design call is left open.

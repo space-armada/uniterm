@@ -258,3 +258,9 @@ Not covered by this fix:
   has none. The strip names the drive meanwhile.
 - The lookup of the launch folder has no limit. See "Critique 2026-12-31".
 - One stuck read on SMB still keeps uniterm from quitting, which is its own bug.
+
+## Decided 2026-12-31, after the fix, on the wait for a place
+
+The user answered on 2026-12-31: the wait for a read place ends when no read on that drive has answered for 8
+seconds. Run then ends with the reason that names the drive, and Restart tries again, as for the other two limits. A
+Run that waits behind a read that still moves is not cut off. It is built as a change of its own after the fix.

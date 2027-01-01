@@ -245,3 +245,9 @@ shape. The data viewer now names a longest count, which turns it on.
 Still open, measured in a package test: in a pane 100 points high, where the filter's row count has its own line, the
 find field is 12 points past the pane's edge. With the sheet picker showing, it is 18 points past. The table has already
 given way there, so the 2026-12-31 answers do not say what else does.
+
+## Decided 2026-12-31, after the fix, on a short pane with a count line or a sheet picker
+
+The user answered on 2026-12-31: while the find field would not fit, the filter's count line and the sheet picker
+are hidden, so both fields stay whole. They come back when the pane grows. It is built as a change of its own after
+the fix.

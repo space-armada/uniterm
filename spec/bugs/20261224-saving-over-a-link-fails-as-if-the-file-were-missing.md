@@ -231,3 +231,8 @@ checked on a share. The tests say the refusal themselves.
 A folder link earlier in the path is followed with no owner check, as a path typed in the panel is. On a volume that
 reports every file as the user's own, owners cannot be told apart. A map's own Save follows every link, as before, and
 that includes its later Saves after a Save As over a link.
+
+## Decided 2026-12-31, after the fix, on a map's later saves
+
+The user answered on 2026-12-31: a map's saves check the owner of a link as other saves do. A link in the chain that
+another user owns is refused with the reason. It is built as a change of its own after the fix.

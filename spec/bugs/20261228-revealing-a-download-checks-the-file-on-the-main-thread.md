@@ -257,3 +257,10 @@ Open, for the user: what replaces the call. The window still owns the reveal und
 - Recommended: run `/usr/bin/open -R` as a process that uniterm can end. No call on the file is made inside uniterm.
 - Call `activateFileViewerSelecting` on a background thread. A stuck call stays inside uniterm and cannot be ended.
 - Keep the call on the main thread after the check. The freeze stays for a drive that stops in between.
+
+## Decided 2026-12-31, on the Finder call
+
+The user answered on 2026-12-31, after the trace: the reveal runs `/usr/bin/open -R` as a process that uniterm can
+end, in place of `activateFileViewerSelecting`. uniterm then makes no call on the file, and a stuck reveal can be
+cancelled. Before it is built, two things are checked: that Finder selects the file, and that Finder comes forward as
+it does for the AppKit call. No design call is left open.

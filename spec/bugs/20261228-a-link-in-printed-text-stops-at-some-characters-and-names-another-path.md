@@ -251,3 +251,10 @@ The files changed:
 - `Packages/UnitermKit/Sources/TerminalApplet/TerminalLinks.swift`, the click rules.
 - `scripts/build-ghostty.sh`, so `make test-ghostty-patches` also runs Ghostty's own `url regex` test.
 - `TerminalLinkTargetTests.swift`, `TerminalLinkClickTests.swift`, and `TerminalSessionIntegrationTests.swift`.
+
+## Decided 2026-12-31, after the fix, on a word that starts with a symbol
+
+The user answered on 2026-12-31: a word after a space joins the link only when it begins with an ordinary path
+character. So `/tmp/a.txt →/tmp/b.txt` and `/tmp/build ✓done` link only the first path, and a folder named
+`My 🎉Party` links short. This narrows the earlier answer, under which the word joined when it held an ordinary
+character anywhere. It is built as a change of its own after the fix.

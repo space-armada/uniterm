@@ -311,3 +311,8 @@ The gap on an SMB share stays, as
 [a save on an SMB share](20261231-a-save-on-an-smb-share-can-leave-the-file-unopenable-for-a-moment.md) records.
 The new code was not run against a share. A compressed file, a real document identifier, and a system attribute such as
 `com.apple.macl` set by macOS itself were not checked.
+
+## Decided 2026-12-31, after the fix, on the hidden flag
+
+The user answered on 2026-12-31: a save keeps the old file's hidden flag. This departs from "what `replaceItemAt`
+gives it today" for this flag alone. It is built as a change of its own after the fix.
