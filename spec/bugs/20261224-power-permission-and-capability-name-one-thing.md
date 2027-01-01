@@ -2,8 +2,14 @@
 
 **Status:** open
 **Estimate:** large; it changes script-facing text across several modules. Open: whether the names an author types follow
-the words.
+the words. The word for a power and the word for a build feature have a recorded choice whose maker is not confirmed.
 **Observed:** 2026-12-24
+**Purpose:** the refusals and help text tell a script author what a program must declare and what the user must allow,
+in one word per thing (`spec/adr/ADR-17-interface-consistency.md`, P3, lines 38-40; `docs/interface-guidelines.md`,
+lines 109-111).
+**Reach:** a script author reading the `uniterm run` help (`ScriptRuntime/ScriptHelperMain.swift`, lines 92-97) or
+meeting a refusal such as a capture without the power (`WindowKit/WindowScripting.swift`, line 1667), and a REPL user
+opening "Restart REPL with Capabilities" (`ReplApplet/ReplCommands.swift`, line 22).
 
 ## Observed
 
@@ -154,3 +160,56 @@ existing script and package, which ADR-13 C1 allows for a version 0 wire. Saved 
 `docs/saved-state.md`. `permission-missing` can stay either way, since it can mean a missing approval.
 
 A fix also retitles the REPL menu item, which the recorded choice implies and does not mention.
+
+## Triage 2026-12-30
+
+Still a bug by a reading of the code. Nothing was built or run. The `run` help, the refusals, and the REPL menu title
+still use the words as described above. Some lines have moved since the Cause section was written:
+
+- The path-read refusal is at `WindowKit/WindowScripting.swift`, line 1340, and the capture refusal at line 1667.
+- "no --allow capabilities" is at `WindowKit/ControllerReviewText.swift`, line 619.
+
+The "Chosen fix" section is recorded. It cites no answer from the user, and who made it is not confirmed. The glossary
+and interface guideline entries that say what the three words mean were committed on 2026-12-24 and cite no answer
+either. No ADR or Decision Log entry found here picks the words. ADR-14 P8 uses "power" for a kind of effect, and does
+not rule on the messages.
+
+So three design calls are not settled:
+
+- Which word names what a program declares and the user allows. Recorded choice: "power" for the thing declared, and
+  "permission" for the user's approval of it.
+- Whether the names an author types follow the words. No choice is recorded. See "Open decision".
+- What names a feature a build has. Recorded choice: "capability" stays for a browser feature only.
+
+## Critique 2026-12-30
+
+A second reading upheld the report. It corrects one line of the triage above.
+
+The triage says no choice is recorded on whether the names an author types follow the words. One is. The Decision Log
+of `spec/proposals/UTERM-021-declared-script-permissions.md`, lines 672-674, dated 2026-11-13, says the user chose
+`declare-permissions` and `controller.json`'s vocabulary. It predates the word definitions of 2026-12-24. So a rename of
+either overrides a decision recorded as the user's, and the question to the user says so.
+
+The fix is more than a medium one. It spans several modules, the C shim, and the docs. A rename also reaches
+`controller.json` and `policy.json`.
+
+The REPL menu title is recorded as built in `spec/proposals/UTERM-004-control-and-trust.md`, line 753. That is no
+decision on the word. A new title breaks a remap made in App Shortcuts under the old one, which ADR-17 names under
+Consequences.
+
+Tests that assert the present wording, and change with it:
+
+- `WindowKitTests/ControllersWindowTests.swift`, line 354
+- `ScriptRuntimeTests/ScriptInputKindTests.swift`, line 353
+- `ScriptRuntimeTests/ScriptInputFileTests.swift`, line 449
+- `ScriptHostTests/ControllerRunTests.swift`, line 235
+- `ScriptHostTests/ScriptLintCommandTests.swift`, line 110
+- `ControllerPackageTests/ControllerDescriptorTests.swift`, line 215
+- `UITests/ReplCapabilityUITests.swift`, line 60
+
+Strings the lists above leave out, which say "permission" where a power seems meant:
+
+- `BrowserApplet/BrowserApplet+Remote.swift`, lines 262, 287, and 562
+- `BrowserApplet/BrowserEventHub.swift`, line 280
+
+The capture refusal sits at lines 1666-1668 of `WindowKit/WindowScripting.swift`, thrown from lines 1677 and 1692.

@@ -1,8 +1,14 @@
 # Some messages name a place `pane` and `window` where the rest say `pane-id` and `window-id`
 
 **Status:** open
-**Estimate:** large, since it renames keys in the script interface and the driver wire. One change, with no tie between
-options found.
+**Estimate:** large, since it renames keys in the script interface and the driver wire. Open design calls: which name
+wins, what happens to the losing name, and whether the four places change together. A second reading on 2026-12-30
+added one: whether a message uniterm sends carries only the long key, or both for a time. See "Critique 2026-12-30".
+**Purpose:** one thing keeps one name in the interfaces scripts and drivers use, per `spec/adr/ADR-17-interface-consistency.md`
+P3, lines 38-41, and `docs/interface-guidelines.md`, lines 113-114.
+**Reach:** authors of Janet scripts that read a command event or call `open-file`, and authors of exec drivers that read an
+`invocation` or send a `capture`, in normal use of those documented calls (`docs/scripting.md`, lines 306, 649, 720, and
+1061).
 **Observed:** 2026-12-24
 
 ## Observed
@@ -109,3 +115,69 @@ Recommended for those two on 2026-12-29, not yet confirmed:
 
 [20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire](20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire.md)
 changes the same `capture` frame.
+
+## Triage 2026-12-30
+
+Traced against the current code. All four places still use the short names. Nothing was built or run.
+
+The "Chosen fix" above is recorded and cites no answer from the user. Who made it is not confirmed.
+
+Earlier proposal entries record the short names. None of them is credited to the user. A fix that renames would amend
+them.
+
+- Command events: `spec/proposals/UTERM-026-screen-control.md`, lines 347-348, under an autonomous decision, keeps
+  `:pane` and adds `:window`, so that scripts that read `:pane` keep working.
+- `invocation`: `spec/proposals/UTERM-028-exec-driver-commands.md`, lines 236-237, under an autonomous decision, sends
+  `pane`.
+- `capture`: `spec/proposals/UTERM-055-exec-drivers-capture-panes.md`, line 199 (autonomous) and lines 503-504 (run
+  best guess), say the key stays `pane`.
+- `open-file`: `spec/proposals/UTERM-018-open-in-nearest-capable-pane.md`, lines 738-739, records `:pane` in an As
+  built note, which is not a decision.
+- The losing name: `spec/proposals/UTERM-064-programs-name-what-they-act-on.md`, lines 236-240 (autonomous), refuses
+  the old numeric `pane` and `window` keys by name in JSON bodies. It does not speak to these four places.
+- Whether the four change together: no entry found.
+
+Tests that assert the present names, under `Packages/UnitermKit/Tests/`:
+
+- `ScriptHostTests/ScriptCommandEventTests.swift`, line 259, and `ScriptHostTests/DeclaredFileRunTests.swift`, line 918.
+- `ExecDriverTests/ExecCommandFramesTests.swift`, line 199.
+- `ExecDriverTests/ExecCaptureFramesTests.swift`, lines 35-41.
+- `ScriptHostTests/Fixtures/open-file.janet` and `bad-open-file.janet`.
+
+The `docs/scripting.md` line numbers above have since moved. Lines 254, 285, 635, 704, and 1049 are now 264, 295, 649,
+720, and 1061.
+
+## Critique 2026-12-30
+
+A second reading upheld the report. It corrects two lines of the triage above, and adds a decision.
+
+The triage says UTERM-064 does not speak to these four places. It does, for one of them. Lines 238-240 of
+`spec/proposals/UTERM-064-programs-name-what-they-act-on.md` name the exec capture frames: an identity there goes under
+a new key, and the numeric `pane` key is refused by name. UTERM-055, lines 503-504, later kept `pane`, as a run best
+guess. So for `capture`, what happens to the losing name is largely recorded, as an autonomous entry.
+
+The triage leaves out `spec/proposals/UTERM-063-outside-wires-stay-at-version-0.md`, lines 163-170, also autonomous.
+Each wire keeps a table of retired names, and a test sends each one. That supports `pane` and `tab` of `capture` going
+into `ExecRetired`. It does not cover `open-file`, whose option the Janet shim checks.
+
+The added decision is about the messages uniterm sends. After the rename, a script that reads `(event :pane)` gets nil,
+and a driver that reads `pane` from an `invocation` gets nothing. No refusal can catch either, since uniterm is the
+sender. The options are a clean switch, or sending both keys for a time. The recommendation of 2026-12-29 above assumes
+the clean switch without asking. Sending both keeps a retired key in use.
+
+`docs/scripting.md`, lines 55-56, retires the short keys for replies only. Lines 65, 649, 716, and 1061 document the
+short names.
+
+More places a fix touches:
+
+- `uniterm_janet.c`, line 2695: the docstring of `read-command-events` shows `:pane` and leaves out `:window`. The
+  docstring of `open-file` is at lines 2562-2566.
+- `docs/scripting.md`, lines 65, 306, 323-331, and 908.
+- `ScriptRuntimeTests/ScriptCommandsJanetTests.swift`, lines 132 and 286. Line 286 asserts `(nil? (chosen :pane))`. It
+  would pass after the rename and prove nothing.
+- `WindowKitTests/ExecDriverCaptureTests.swift`, lines 106 and 443-602.
+- `WindowKitTests/ExecDriverTrustTests.swift`, lines 690 and 719.
+- `ExecTestSupport/Fixtures/driver.pl`, lines 491 and 495.
+- `UITests/ScriptRunUITests.swift`, line 187.
+
+Not checked: whether `driver.pl` reads the invocation's `pane`.

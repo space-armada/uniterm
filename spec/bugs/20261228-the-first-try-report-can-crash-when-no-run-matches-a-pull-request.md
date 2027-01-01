@@ -1,7 +1,12 @@
 # The first-try report can crash when no run matches a pull request
 
 **Status:** open
-**Validation:** traced through the code, not run
+**Validation:** traced through the code, and run on 2026-12-30 against fake GitHub answers, as under Repro
+**Purpose:** estimate how much package test time a run of only the reachable test targets would skip, per the comment at
+line 398 of `scripts/ci-first-try-report.py` and "Package test selection" in
+[UTERM-088](../proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md), line 78, which starts from what the report
+measured.
+**Reach:** none; the paths traced are under "Who hits it" and "Reach trace".
 
 ## Observed
 
@@ -12,6 +17,29 @@ whenever it has package test times. With no matched pull request the list is emp
 ## Who hits it
 
 Nobody so far. It takes a window with package times in which every run comes from a deleted fork, or has no pull request.
+
+## Reach trace
+
+Traced on 2026-12-30. The crash needs both of these:
+
+- A failed `package` job in the window whose log times more than 900 seconds of known test classes, at lines 410 to 414.
+- No run in the window matches a pull request, so `pulls` and `skipped` are empty, at lines 423 to 461.
+
+`pulls_of_run`, at lines 158 to 179, returns nothing when GitHub gives no head repository, or when no pull request has
+the run's head repository and branch and was open when the run was created. `ci.yml` starts `pull_request` runs only for
+an open pull request. "Count unmerged pull requests in the first-try report" closed the other way to match nothing,
+which was a pull request that was open or closed unmerged. A deleted fork is still unmatched.
+
+The saved pull request lists in `.build/ci-first-try-report` show that nearly every pull request since #170 comes from
+one fork, 169 of 173. Deleting that fork would leave their runs unmatched. Nothing shows that anyone does or plans to.
+The triage of the unmerged pull requests bug found no unmatched run in four windows, on 2026-12-29.
+
+## Repro
+
+A fake `gh` answered with one run whose `head_repository` is null, a failed `package (0)` job, a log with one
+`PathNamesTests` test of 1000 seconds, and an empty pull request list. The report printed through "median package test
+seconds on CI, from 1 logs: 1000", then raised `StatisticsError: no median for empty data`. The count of build-wide pull
+requests and the list of slowest targets were lost.
 
 ## Fix
 

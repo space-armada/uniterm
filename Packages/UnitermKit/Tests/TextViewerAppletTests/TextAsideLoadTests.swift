@@ -300,7 +300,7 @@ final class TextAsideLoadTests: XCTestCase {
     XCTAssertEqual(applet.title, "second.md")
     XCTAssertEqual(applet.content.body, .markdown)
     XCTAssertFalse(applet.segments.compactMap(\.text).contains("Opening second.md"))
-    XCTAssertEqual(applet.segments.first?.text, "1 lines")
+    XCTAssertEqual(applet.segments.first?.text, "1 line")
     XCTAssertFalse(applet.contents.isEmpty, "the new page's headings are not in the contents list")
 
     let text = await pageText(now)

@@ -1,12 +1,17 @@
 # The first-try report counts a missing runner as a failed or flaky first try
 
 **Status:** open
-**Validation:** items 1 to 4 confirmed on 2026-12-30 against one run of the report and GitHub's job records
 **Purpose:** say how often a pull request's first CI attempt fails and which tests fail, per the docstring of
-`scripts/ci-first-try-report.py` at lines 2 to 12 and the `ci-first-try-report` target in the `Makefile` at line 555.
-"Queue Rows That Wait on CI" in `CLAUDE.md`, line 229, has each measurement compared with the last, and "Landing
-Branches", line 250, waits for first tries to pass reliably.
-**Reach:** whoever runs `make ci-first-try-report` for the next measurement, and whoever reads the report it feeds.
+`scripts/ci-first-try-report.py` at lines 2 to 15 and the `ci-first-try-report` target in the `Makefile` at line 658.
+"Queue Rows That Wait on CI" in `CLAUDE.md`, line 243, counts runs toward the next measurement, and "Landing
+Branches", line 264, waits for first tries to pass reliably.
+**Reach:** whoever runs `make ci-first-try-report` when `make ci-waiting-evidence` says the next measurement is due,
+and whoever reads the report it feeds. GitHub's hosted macOS pool produces the runs behind items 1 to 3, and GetMac
+jobs come from the `ci/getmac` label or attempt 5, per `.github/workflows/ci.yml` line 497. Any test that passes its
+time allowance or ends its process produces item 4. See "Triage on 2026-12-31".
+**Estimate:** medium, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`. One open design
+decision: how the report shows a first try that no job that ran and failed decides. See "Fix", and "Critique
+2026-12-31", which finds that only item 1's display waits on that decision.
 
 Items 1 to 3 share a cause: the report misreads a run in which GitHub supplied no runner. Item 4 does not share it. It
 is filed here because one reader fixes all four in the same script.
@@ -95,6 +100,7 @@ Each item needs a fixture case in `scripts/test-ci.sh`, beside the existing `rep
 
 [UTERM-088](../proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md) changes this script too, since it makes
 the report read only full runs. This fix should land with or after that work.
+That change to the report is in the tree, at lines 290 to 293.
 
 Two other open bugs are in the same script:
 [package tests from half a job](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md) and
@@ -104,3 +110,90 @@ Two other open bugs are in the same script:
 
 Sort the runs by annotation by hand, as under Repro, and read the failed jobs' logs for the tests. Remove this once the
 report does both.
+
+## Triage on 2026-12-31
+
+Still reproduces. The script has not changed in any of these four places. The cause of the shortage is GitHub's, and
+"Rerun CI jobs that GitHub cancelled for lack of a runner" reruns such a job but leaves attempt 1 as it was. UTERM-088
+starts fewer jobs, and its lines 402 to 405 still expect jobs with no runner. GitHub was not called.
+
+A probe loaded the script and read the saved answers under `.build/ci-first-try-report`, for runs whose first job
+started inside the measured window:
+
+- 47 runs pass the `app` filter. 33 of them have `ci` as the only failed job of attempt 1, which is the 30 with no runner
+  and the 3 cancelled by a push.
+- 19 runs that the filter drops lost a job of attempt 1 to a missing runner and ran `app` later.
+- The kept runs hold 36 GetMac jobs of 722 minutes. Their `macos` jobs that were cancelled with no runner and no steps
+  number 135, of 2,152 minutes. That count includes jobs a push cancelled, which the report's 122 leaves out.
+- `failing_tests` returns nothing for the saved logs of jobs 156585186766 and 158311343386. The first log names its test
+  under `Failing tests:`. In the second, one `Test Case` started and never finished.
+
+A run of `main` over made-up answers printed "first try failed: 1 of 1" and "proven flake" for a run whose only missing
+result was a job with no runner. It dropped a run whose `swiftpm` got no runner.
+
+Line numbers under "Cause" are from before "Run the package tests a source change can reach, and split jobs by time".
+Today `FAILED` is at line 35, `FAILED_TEST` at 41, the minutes at 202 and 203, the `app` filter at 291, `first_failed`
+at 297 and 298, the sums at 314 to 338, and "proven flake" at 387 and 388.
+
+Three points for whoever fixes it:
+
+- Lines 292 and 293 read the `subset` mark from attempt 1 only. A skipped `app` job carries no mark, so a run kept for
+  item 2 must take its mark from a later attempt. A run that never reached its test jobs shows neither.
+- Only full runs are measured since UTERM-088, so the next window fills more slowly and holds changes that run
+  everything. The question in
+  [package tests from half a job](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md), whether the
+  package section stays, does not bear on these four items.
+- The `ci` job also counts a first try that a newer push cancelled, with no job failed and no runner missing. The fourth
+  measurement holds 3. Lines 297 and 298 are the same cause, and the choice under "Fix" should say where they show.
+
+No Decision Log entry, ADR, or test was found that settles the open decision or asserts the present counts. The `report:`
+fixture in `scripts/test-ci.sh`, from line 5050, checks no first-try count. "Flaky Tests" in `CLAUDE.md`, line 213,
+treats a job that got no runner as one that never ran. That supports not counting it as a flake, and does not say how
+the report shows it.
+
+Recommended, not decided: its own bucket. It accounts for every run, and it shows how much the runner supply decided.
+For a process that died, name the test that started and never finished, and say the job names no test only when there
+is none.
+
+## Critique 2026-12-31
+
+A second reading upheld the report. It checked the counts from the saved answers: 33 kept runs with `ci` as the only
+failed job, 19 runs dropped, and `failing_tests` empty for both logs. GitHub was not called. The annotations are not in
+the saved answers, so the split of 30 and 3, and the 122 jobs, rest on the fourth measurement's report.
+
+The four items have two causes. Items 1 to 3 share the missing runner, apart from the GetMac label in item 3, at line
+203, which is separate. Item 4 is a bug of its own.
+
+Only the display of item 1 waits on the user. On its options:
+
+- "Left out of the rate", as written, is biased. It drops the runs that lost a runner and had no failure, and keeps the
+  2 that also had one. That gives 8 failed of 14, against 6 of 12 when every job got a runner, per lines 94-99 and
+  145-155 of the fourth measurement.
+- The critic recommends that report's four rows: passed, no runner, ran and failed, and cancelled by a push. The 6 of 12
+  can print beside them.
+
+These have one answer and need no decision:
+
+- Item 2, with the `subset` mark read from any attempt.
+- The minute totals and the GetMac label of item 3.
+- Item 4: read `Failing tests:`, and then the test that started and never finished. `skipped` has to count as finished,
+  or the crashed log yields 15 names where it should yield 1.
+- That a run of item 1 is never a "proven flake".
+
+Two cases the triage above leaves out, each with one answer:
+
+- A job that hits its time limit also ends as `cancelled`, on a runner and with steps. `spec/flaky-tests.md`, lines
+  532-537, and run 48966876233 in `spec/reports/20261217-uterm-060-m7-evidence-at-time-limit.md`, lines 118-120, show
+  it. `FAILED`, at line 35, misses it, so today only the `ci` job counts such a run. Ignoring `ci` without handling it
+  would turn a real failure into no failure. It counts as ran and failed.
+- A run whose test jobs never started on any attempt cannot be told full from subset by a job's name.
+  `scripts/ci-waiting-evidence.sh` leaves such runs out, through `ran_tests`, and the report follows it.
+
+More places a fix touches:
+
+- Lines 302 and 311 print "failed, then passed on a rerun" from `run_attempt` alone, so they repeat item 1's error.
+- Line 338 divides by `total`, which can be 0 once the lost jobs are taken out.
+- "Every timing" is too broad for line 331. First start to green is elapsed time, and the report says at line 271 that
+  it includes the wait for a runner.
+
+The size stays medium.

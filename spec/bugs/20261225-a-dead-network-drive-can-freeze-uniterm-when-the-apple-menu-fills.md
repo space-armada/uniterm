@@ -1,9 +1,15 @@
 # A dead network drive can freeze uniterm when the Apple menu fills
 
 **Status:** open
-**Estimate:** the code is small, but the design is open: whether uniterm should work around a macOS behavior at all,
-and if so how. See "Triage 2026-12-29".
+**Estimate:** small in code, with one open design decision: work around a macOS behavior in uniterm, and how, or accept
+it as a limit. See "Triage 2026-12-29" and "Triage 2026-12-30". A second reading on 2026-12-30 added one: where an
+acceptance is recorded. It also found the cause less certain than stated. See "Critique 2026-12-30".
 **Observed:** 2026-12-25
+**Purpose:** the app keeps answering while outside work is slow or stuck: "The main thread never waits on work whose
+duration uniterm does not bound" (`spec/adr/ADR-08-ui-responsiveness.md:14`).
+**Reach:** a user with a mounted network drive whose server stopped answering, who rests the pointer on Recent Items in
+the Apple menu. The 2026-12-29 probe showed that this step makes the call, and two UI tests showed the call waiting on a
+dead share. The two were not seen together, and it is not known whether the share must hold a recent item.
 
 ## Observed
 
@@ -86,3 +92,55 @@ Open decision: work around it in uniterm, or accept it as a limit of macOS.
 
 Still unknown: whether the dead share must hold a recent item, and whether other apps freeze too. The menu is AppKit's
 own class, so they are expected to.
+
+## Triage 2026-12-30
+
+Traced only. The freeze was not run again. `CommandMenu.swift` still gives the app menu to AppKit as before, at lines
+95 and 117, and no code or test under `Packages/`, `App/`, or `UITests/` touches Recent Items in the Apple menu.
+
+What is recorded about these calls:
+
+- `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md:184-188` lists "Calls that AppKit makes in open and save
+  panels, in drops, and in the Apple menu" among what stays in uniterm. The section is marked "Decided by: user,
+  2026-12-28" (line 197). It settles what that proposal moves into helpers. It does not say whether a freeze from the
+  Apple menu is accepted, or rule out a workaround.
+- Line 316 of the same file has M6 record the calls of AppKit that can still hold uniterm. M6 is not started.
+- Its "ADR Deviations" (lines 22-26) names no deviation from ADR-08. No ADR or other Decision Log entry under
+  `spec/adr/` or `spec/proposals/` covers the call.
+
+So the design call is open. The bug file records no chosen fix.
+
+A search of the AppKit headers in the Command Line Tools SDK for "recent items" and "apple menu" found no setting that
+removes Recent Items or moves its reads. `NSWorkspace`'s `addsToRecentItems` only controls what gets added.
+`NSApplicationPresentationDisableAppleMenu` disables the whole menu. Apple's documentation was not searched.
+
+One more choice, not tried: replace the private method only while a network volume is mounted, so other users keep
+Recent Items. It relies on the same private interface and adds a condition to get right.
+
+Recommendation: accept it as a limit of macOS, record that against ADR-08 P1, and report it to Apple. The workaround
+depends on a private class that an update can change, and it takes a standard item away.
+
+## Critique 2026-12-30
+
+A second reading upheld the report. The freeze itself was not run, and the spindumps were not there to check.
+
+"uniterm adds nothing to it", under the case against, is not shown. "Observed" says the read waited on a lock in the SMB
+file system, and that a lookup helper of uniterm's, already killed, was reported to hold it. Nobody ran the freeze with
+no stuck helper. So it is open whether AppKit's read waits on a dead share alone, or only behind uniterm's own helper.
+That run could change the options, and it comes before the design call.
+
+UTERM-091 does not make the hold intended. Its line 188, in a section marked as decided by the user, keeps AppKit's
+Apple menu calls in uniterm. Line 193 has M6 record which of those calls can still hold uniterm. The sentence under
+"Is it a bug?" cites the wrong section: the Apple menu line sits under "Every file call of uniterm's own moves", at
+line 163.
+
+A precedent bears on the choice and does not cover this call.
+`spec/proposals/UTERM-089-folder-and-file-lookups-run-in-a-helper-uniterm-can-end.md`, lines 410-411, records that the
+user accepted AppKit reading dragged files on the main thread for UTERM-087, at low likelihood and high impact.
+
+One more design call, when the freeze is accepted: where that is recorded. "Record that against ADR-08 P1" names no
+place. ADR-08's C1, at line 20, covers bounded work only. Either ADR-08 gains a carve-out, or UTERM-091 lists a
+deviation. How this bug then closes follows from that.
+
+No test in the repo freezes a share. A cheap test of a workaround would show that Recent Items is gone, and not that
+the freeze is.

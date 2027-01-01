@@ -4,6 +4,12 @@
 **Estimate:** large; open design decisions: how Tab reaches a pane's buttons at all, whether the browser's toolbar
 buttons may keep refusing focus, the profile command's title and place, and what becomes of `PaneActionButton`
 **Observed:** 2026-12-24
+**Purpose:** a button is reachable by Tab under keyboard navigation, and one that refuses focus has a menu command
+(`docs/interface-guidelines.md`, "Keyboard Focus", lines 34-46). "Cancel" stops a pending capture
+(`spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md`, lines 643 and 672). The profile button shows which profile
+the pane uses (`spec/proposals/UTERM-005-browser-applet.md`, lines 883-888).
+**Reach:** a user who has keyboard navigation on, or works without a pointer, and takes a screenshot of a pane or
+opens a browser pane. Neither "Cancel" nor the profile button has a command.
 
 ## Observed
 
@@ -135,3 +141,73 @@ keyboard, so the first case does not fit, and a press does no harm, so the secon
 2. Whether the browser's four buttons take focus, or keep refusing under the first case with a comment.
 3. The title and menu place of the profile command. "Cancel Screenshot" is recorded above.
 4. What becomes of `PaneActionButton`, and whether "Try Again" changes with the other three.
+
+## Triage 2026-12-30
+
+Checked by trace, with no build or run. Of the files named under "Cause", only `PaneFrameView.swift` has a commit
+since the 2026-12-29 run. The refusal is now on line 643, the button is declared on line 485, and `cancelCapture` is
+on lines 911-913. Nothing in the sources calls `recalculateKeyViewLoop`.
+
+One statement under "Fix" is out of date. The waiting view is not the only other user of `PaneActionButton`. The data,
+map, and text viewers make their "Try Again" buttons with it, and the map viewer its "Reload" button.
+
+### Recorded choices
+
+The "Chosen fix" lines, in both places, cite no answer from the user. Who made these choices is not confirmed. No
+entry in a Decision Log under `spec/proposals/` or in an ADR under `spec/adr/` was found for any open call.
+
+| Call | Recorded choice |
+|------|-----------------|
+| How Tab reaches a pane's buttons | none |
+| Whether the browser's four buttons take focus | "take keyboard focus like ordinary buttons" |
+| Whether cancelling a screenshot gets a command | "Cancel Screenshot", shown while a capture runs |
+| The profile command's title and menu place | a command, with no title or place |
+| What becomes of `PaneActionButton` | "not settled here" |
+
+### Present behavior that is written down or tested
+
+- `spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md`, lines 672-673: "Cancel never takes the keyboard focus."
+  This is an As built note.
+- `Packages/UnitermKit/Tests/WindowKitTests/ScreenshotCommandTests.swift`, line 202, asserts that "Cancel" refuses
+  focus.
+- `Packages/UnitermKit/Tests/MapViewerAppletTests/MapDiskReadTests.swift`, line 1209, and
+  `Packages/UnitermKit/Tests/AppletKitTests/DirectoryWaitingViewTests.swift`, line 129, assert that a
+  `PaneActionButton` refuses focus. A change to the class's default reaches both.
+- `spec/proposals/UTERM-005-browser-applet.md`, lines 1612-1621, records the user's choice of an icon button with a
+  popover for the profile. It says nothing about focus or a command.
+- `FileExplorerApplet/FileExplorerView.swift`, lines 162-163, justifies the refusal of "Try Again" under the
+  guideline's first case. A fix that changes the three buttons beside it has to keep or drop that reason.
+
+## Critique 2026-12-30
+
+A second reading upheld the report for two of the buttons, by reading the code. Nothing was run.
+
+"Cancel" and the profile button are the bug. Neither has a command, so a user without a pointer cannot reach them.
+
+- `cancelScreenshot` runs only through `onCancelCapture`, at lines 33 and 54 of
+  `MainWindowController+Screenshots.swift` and line 203 of `ProgramCapture.swift`. `StandardCommands.swift`, lines
+  133-138, has no cancel command. A second capture tells the user "Cancel it first.", at line 50 of the first file. The
+  harm ends after 10 seconds, the limit at line 111 of `ScreenshotService.swift`.
+- `BrowserCommands.swift` has no profile command, and only the popover shows the profile's explanation.
+
+The other seven lock nobody out. The browser's four have commands, at lines 47-68 of `BrowserCommands.swift`, and the
+file explorer's three do too, at lines 19-31 of `FileExplorerCommands.swift`. They fit the guideline's first case. Only
+the comment that says so is missing from the browser's.
+
+The line in UTERM-054 and the assertion in `ScreenshotCommandTests.swift` cover the refusal of focus. Neither covers
+the missing command.
+
+On how Tab reaches a pane's buttons: no source calls `recalculateKeyViewLoop`, and none sets
+`autorecalculatesKeyViewLoop`. `FormPanelView.swift`, lines 254-266, and `HistoryPanelView.swift`, lines 422-424, wire
+their own loops. A loop for the whole window also decides whether Tab crosses panes, and it reaches buttons outside
+this report, such as the exec strip's at line 619 of `PaneFrameView.swift`.
+
+One design call the lists above leave out: where the keyboard goes when a focused "Cancel" disappears. The pill hides
+when the capture ends, at line 898 of `PaneFrameView.swift`, and nothing there hands the focus back. It arises only when
+"Cancel" takes focus. The loss of focus is likely and was not run.
+
+One thing is already recorded. A cancel ends both the user's captures and a program's, per the As built note at lines
+978-979 of UTERM-054. `cancelAll` and `isPending(window:pane:)` support a command with that reach.
+
+The whole fix is large. It crosses WindowKit, AppletKit, and two applets. The two commands alone end the lockout and are
+a medium change or less. They leave Tab's reach open, so whether to split is the user's call.

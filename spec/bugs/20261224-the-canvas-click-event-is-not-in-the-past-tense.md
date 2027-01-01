@@ -3,6 +3,11 @@
 **Status:** open
 **Estimate:** large, since it renames a published script interface; the rename is a few lines in one applet. Open:
 the go-ahead for the rename, and whether the browser's page events that are not in the past tense change too.
+**Purpose:** an exec driver that owns a canvas scene hears the user's clicks on it, per
+`spec/proposals/UTERM-010-canvas-applet.md` "Interaction" (line 66) and the event's summary in `CanvasApplet/CanvasSchema.swift` (lines 310 to 314).
+**Reach:** an author of an exec driver that owns a canvas scene: the driver commits a scene, the user clicks it, and
+`CanvasApplet/CanvasApplet.swift` line 444 sends `click`. Only a driver written to match `clicked` misses it. No such
+driver is known.
 **Observed:** 2026-12-24
 
 ## Observed
@@ -86,10 +91,52 @@ names these page events, which a script reads with `next-events`: `server-redire
 2. Whether this fix also renames the browser's page events listed above. The chosen fix says every applet, which reads
    as including them. They need a name each, and some report a state and not one happening, such as `console-watch`.
 
+## Recorded decisions
+
+Checked 2026-12-30. No ADR or Decision Log entry under `spec/` was found that settles the tense of an event name, or
+this rename. ADR-17 P3 (lines 42 to 45) asks for one name for one thing and says nothing of tense.
+
+The "Chosen 2026-12-24" line above is recorded, cites no answer from the user, and who made it is not confirmed. The
+past-tense rule in `docs/interface-guidelines.md` line 116 came with the commit "Add script and program interfaces to
+the interface guidelines", whose message cites no answer from the user either.
+
+Related entries:
+
+- `spec/proposals/UTERM-010-canvas-applet.md` line 530, an As built note: a driver gets each click as a `click` event.
+- The same file, line 1085, a Decision Log entry marked "work-queue, best guess, addition": it adds `export-finished`.
+- `spec/proposals/UTERM-008-map-viewer-applet.md` line 461, an As built note: `map-clicked` and `pin-selected`.
+- `spec/proposals/UTERM-019-browser-automation.md` lines 651 to 653, a settled decision marked autonomous: "A changed
+  event shape takes a new event name. The old name is retired and refused by name, so an old script never gets a new
+  shape under an old name." It covers shape changes, not renames. It bears on decision 2, since a script waits for a
+  browser event by its name.
+
+`CanvasClickTests` lines 88, 90, and 119 assert the name `click`.
+
 ## Fix outline
 
 - Change `CanvasApplet/CanvasSchema.swift` line 310 and `CanvasApplet/CanvasApplet.swift` lines 430 and 444.
 - Change `Tests/ExecTestSupport/Fixtures/driver.pl` line 229, `Tests/CanvasAppletTests/CanvasClickTests.swift`, and
   line 219 of `Tests/WindowKitTests/CanvasWindowTests.swift`.
 - Regression test: change `CanvasClickTests` to expect `clicked` first, and see it fail.
-- Test classes: `CanvasClickTests` and `CanvasWindowTests`. No UI test was found that reads the event name.
+- Test classes: `CanvasClickTests` and `CanvasWindowTests`. No UI test names the event. Three tests in
+  `UITests/CanvasUITests.swift` (lines 149, 165, and 188) receive it through `driver.pl`, so they are reached too.
+
+## Critique 2026-12-30
+
+A second reading upheld the report and found no further design call. It corrects these points above:
+
+- The guideline is weak evidence apart from the recorded choice. The commit that added line 116 of
+  `docs/interface-guidelines.md` landed within a minute of the one that recorded the chosen fixes. No applet has an
+  event named `clicked`, so the guideline's example assumes this rename.
+- The authority for a change in place is not ADR-13 C1. ADR-13 P4, lines 26-28, leaves an applet's command schema to
+  its own rule. `AppletCommandSchema.swift`, lines 193-195, and UTERM-063, lines 244-247, give that rule: at 0.0 a
+  change lands in place. The canvas schema is at 0.0, at line 171 of `CanvasSchema.swift`. The conclusion stands.
+- A driver that still matches `click` cannot be warned through the schema. Its `retired` list covers command names
+  only, at lines 243-244 of `AppletCommandSchema.swift`.
+- "the past tense everywhere else" under Repro is false for the browser. Its nine names are in `BrowserEvents.swift`,
+  lines 10-29.
+- A rename of the browser's events also reaches `docs/scripting.md`, lines 1265-1267 and 1565-1638.
+- `docs/interface-guidelines.md` needs no edit, since it already says `clicked`. `CanvasUITests.swift` needs a run and
+  no edit.
+
+The harm is small. A driver that owns a scene gets `click` today, and only one written to match `clicked` misses it.

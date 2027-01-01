@@ -1,8 +1,15 @@
 # A save is refused for a file the user cannot write, in a folder that allows a replace
 
 **Status:** open
+**Purpose:** Save writes the open file (`spec/proposals/UTERM-016-map-pin-editing.md:57`), and a failed write leaves
+the old file whole "and says why" (line 168)
+**Reach:** a person who saves over a file they may not write, in a folder they may write: their own file at mode 444, or
+on a share another user's file at mode 644. A map Save gets there with no panel. A screenshot, a canvas export, and
+saved tabs get there when the person picks such a file in the save panel. No report from a real user is recorded.
+**Estimate:** small to medium; one open design decision, whether to keep the refusal, ask, or replace, with the wording
+that goes with it. See "Triage on 2026-12-30". A second reading on 2026-12-30 added one for the option that asks:
+whether to ask again after a save panel's own Replace question. See "Critique 2026-12-30".
 **Observed:** 2026-12-28
-**Validation:** reproduced in the test VM against macOS's own SMB server, and on a local disk with a probe.
 
 ## Observed
 
@@ -69,3 +76,98 @@ way. The message is macOS's own. It names the folder and does not mention Save A
 
 The refusal comes from inside `replaceItemAt`. uniterm has no check of its own for it. The commit "Key a file's save
 lock by the name it was given" does not change this path.
+
+## Triage on 2026-12-30
+
+It still refuses, and the design call under "Fix" is open. The report was first reproduced in the test VM against
+macOS's own SMB server, and on a local disk with a probe.
+
+A scratch program, not in the repo, compiled today's `AtomicFile` sources and saved through `FileReplacement` on the
+host, macOS 27.0:
+
+| Target | `FileReplacement` | plain `rename(2)` over it | `access(path, W_OK)` |
+|---|---|---|---|
+| Mode 644, own | saved | replaced | 0 |
+| Mode 444 | refused, errno 13 | replaced | errno 13 |
+| Access list `deny write` | refused, errno 13 | replaced | errno 13 |
+| Locked with `uchg` | refused, errno 13 | refused, errno 1 | errno 1 |
+| Access list `deny delete` | refused, Cocoa error 513 | refused, errno 13 | 0 |
+
+Not run: the SMB server again, another user's file, and macOS 26.6.2.
+
+### By design?
+
+"Checked 2026-12-29" above says it may be. This triage found no contract for the reported case:
+
+- The test it cites, `FileReplacementTests.swift:345`, fails at line 364 when a mode 000 file is replaced. It guards a
+  file the caller could not read, and its comment gives the refusal to the system. The reported files can be read, so
+  their saves compare bytes and never take that path. Options 2 and 3 would leave it passing if they copy the old
+  file's metadata first, since that copy fails for mode 000 (see "Critique 2026-12-30" in the bug linked below).
+- No ADR, Decision Log entry, or user answer says such a file is to be kept. The UTERM-089 note at line 1320 of
+  `spec/proposals/UTERM-089-folder-and-file-lookups-run-in-a-helper-uniterm-can-end.md` records the refusal as older
+  than that work, and filed.
+
+Keeping the refusal is still a sound answer. It is option 1, and choosing it is the user's call.
+
+### The decision
+
+The recommendation is option 1. uniterm checks the target itself, keeps the old file, and says in its own words that
+this user may not write the file, with Save As as the way on. Today's message is macOS's, and it names the folder. The
+new wording is part of the call.
+
+- Option 2 lets the save through after a question. On a share, a replaced mode 644 file belongs to the saving user, so
+  its old owner can no longer write it. A locked file and one with `deny delete` stay refused. A save that a program
+  asked for needs its own answer.
+- Option 3 overwrites, with no word, a file that was made read-only on purpose.
+
+A writable file of another user already changes owner on a save today, as "Checked 2026-12-29" records.
+
+### The bug about the path left empty
+
+[A save can leave the path empty for a moment](20261228-a-save-can-leave-the-path-empty-for-a-moment.md) is fixed by
+replacing with `rename(2)` instead of `replaceItemAt`. The refusal in this bug comes only from inside `replaceItemAt`,
+so that change alone would be option 3 here. Its fix therefore adds a check that keeps the refusal, and leaves the
+choice to this bug.
+
+That check has to see more than the mode bits. In the table above, `access(path, W_OK)` refuses what `replaceItemAt`
+refuses, except `deny delete`, where the rename itself fails. It was not tried on SMB or on another user's file, where
+the server decides.
+
+Under option 1, both can share the check: the path fix keeps today's message, and this bug gives the refusal its own
+words. Under option 2 or 3, this bug changes what the check does. In either order, a change of the write call must not
+decide this one by itself.
+
+The change is in `FileReplacement.swift` and `FileReplacementTests.swift`. Option 2 also changes each caller.
+
+## Critique 2026-12-30
+
+A second reading upheld the report, narrowly. The refusal already keeps the old file whole. What fails the purpose is
+the reason given. A scratch `replaceItemAt` over a mode 444 file on the host failed with Cocoa error 513 and the text
+"You don't have permission to save the file “a444” in the folder “d”." The folder was writable. So the message points
+at the wrong thing, and gives no way on.
+
+It found no contract that makes the refusal intended. UTERM-054, lines 83-86, names `replaceItemAt`, and its rationale
+credits the user with separate Copy and Save commands only.
+
+On the wording, the triage above understates the call. "Save As" fits a map only. Screenshots, saved tabs, and canvas
+exports reach the same error and have no Save As. `FileReplacement.swift`, lines 35 and 43, already says "Choose another
+name", which fits all four.
+
+One more design call, under the option that asks. Three callers, and a map's Save As, come from a save panel whose
+Replace question the person has already answered. A plain map Save was never asked. Whether those callers ask again is
+open. The map's conflict alert with Save As, Cancel, and Overwrite, at lines 3472-3483 of `MapViewerApplet.swift`, is
+the pattern to reuse.
+
+Two parts with one answer:
+
+- Where the refusal is detected. A check with `access()` before the write could refuse a save that works today, when a
+  share answers it wrongly, and it was not tried on SMB. While `replaceItemAt` stays, the fix rewords its failure
+  instead. An unwritable folder fails earlier, at line 236.
+- `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md`, line 145, plans "one rename" for saves on other
+  volumes, shares among them. That would pick the silent replace for the reported case. Whoever builds it has to keep
+  the answer chosen here.
+
+Keeping the refusal is a small change. Asking is a medium one.
+
+Not checked: SMB, another user's file, macOS 26.6.2, and whether the system's save panel itself refuses a read-only
+file. The reach of the three callers that use a panel depends on the last one.
