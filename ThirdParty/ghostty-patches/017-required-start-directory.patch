@@ -1,0 +1,336 @@
+diff --git i/include/ghostty.h w/include/ghostty.h
+--- i/include/ghostty.h
++++ w/include/ghostty.h
+@@ -559,6 +559,13 @@
+   // child's first byte, so whatever the child writes first comes after it. Its lines end with
+   // CR LF. The pointer need only outlive the call that makes the surface.
+   const char* replay_text;
++  // The folder the child must be in, by device and inode, when has_required_directory is true. The
++  // device is st_dev as unsigned 32 bits. The child compares the folder it ended in with this one
++  // after its chdir. In any other folder it runs nothing and exits, and the surface reports
++  // GHOSTTY_ACTION_START_DIRECTORY_REFUSED.
++  bool has_required_directory;
++  uint64_t required_directory_device;
++  uint64_t required_directory_inode;
+ } ghostty_surface_config_s;
+ 
+ // The options of ghostty_init_with_options. Every field may be zero.
+@@ -1240,6 +1247,7 @@
+   GHOSTTY_ACTION_REMOTE_HOST,
+   GHOSTTY_ACTION_NOTIFICATION_DROPS,
+   GHOSTTY_ACTION_COMMANDS_CHANGED,
++  GHOSTTY_ACTION_START_DIRECTORY_REFUSED,
+ } ghostty_action_tag_e;
+ 
+ typedef union {
+diff --git i/src/Command.zig w/src/Command.zig
+--- i/src/Command.zig
++++ w/src/Command.zig
+@@ -77,6 +77,13 @@
+ /// A fallback equal to cwd is not tried a second time. A failed chdir to it goes straight to "/".
+ fallback_cwd: ?[:0]const u8 = null,
+ 
++/// The folder the child must be in after its chdir, whichever path led there. In any other folder
++/// the child executes nothing and exits, and `refused_directory` is then true in the parent.
++required_directory: ?RequiredDirectory = null,
++
++/// Set by `start` when the child reported that it was not in `required_directory`.
++refused_directory: bool = false,
++
+ /// The file handle to set for stdin/out/err. If this isn't set, we do
+ /// nothing explicitly so it is up to the behavior of the operating system.
+ stdin: ?File = null,
+@@ -182,6 +189,37 @@
+     }
+ }
+ 
++/// A folder by what it is, whatever path leads to it.
++pub const RequiredDirectory = struct {
++    device: u64,
++    inode: u64,
++
++    /// True when the calling process's working directory is this folder. It is safe to call in
++    /// the child after fork.
++    fn isCurrent(self: RequiredDirectory) bool {
++        var found: std.c.Stat = undefined;
++        if (std.c.fstatat(std.c.AT.FDCWD, ".", &found, 0) != 0) return false;
++
++        const device: u32 = @bitCast(found.dev);
++        return device == self.device and found.ino == self.inode;
++    }
++};
++
++/// How long the parent waits to hear whether the child refused its folder. The child answers by
++/// closing the pipe at its exec, so the wait runs out only when some other process holds the pipe's
++/// write end. The child's refusal does not depend on the parent hearing of it.
++const refusal_wait_ms = 5000;
++
++/// Reads the child's report: true when it wrote that it refused its folder.
++fn readRefusal(fd: posix.fd_t) bool {
++    var polled = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
++    const ready = std.posix.poll(&polled, refusal_wait_ms) catch return false;
++    if (ready == 0) return false;
++
++    var byte: [1]u8 = undefined;
++    return (std.posix.read(fd, &byte) catch return false) == 1;
++}
++
+ fn startPosix(self: *Command, arena: Allocator) !void {
+     // Null-terminate all our arguments
+     const argsZ = try arena.allocSentinel(?[*:0]const u8, self.args.len, null);
+@@ -205,12 +243,29 @@
+         envp_root = (try envWithPwd(arena, envp, "/")).ptr;
+     }
+ 
++    // A child that refuses its folder says so on this pipe. Its exec closes the pipe otherwise.
++    const report: ?[2]posix.fd_t = if (self.required_directory != null)
++        try internal_os.pipe()
++    else
++        null;
++
+     // Fork.
+-    const pid = try fork();
++    const pid = fork() catch |err| {
++        if (report) |fds| {
++            _ = posix.system.close(fds[0]);
++            _ = posix.system.close(fds[1]);
++        }
++        return err;
++    };
+ 
+     if (pid != 0) {
+-        // Parent, return immediately.
++        // Parent.
+         self.pid = @intCast(pid);
++        if (report) |fds| {
++            _ = posix.system.close(fds[1]);
++            self.refused_directory = readRefusal(fds[0]);
++            _ = posix.system.close(fds[0]);
++        }
+         if (self.rt_post_fork) |f| try f(self);
+         return;
+     }
+@@ -246,6 +301,13 @@
+         };
+     }
+ 
++    // The check is of the folder the process is now in, so nothing that moves a path afterwards
++    // changes where the program runs.
++    if (self.required_directory) |required| if (!required.isCurrent()) {
++        _ = posix.system.write(report.?[1], "x", 1);
++        std.c._exit(1);
++    };
++
+     // Restore any rlimits that were set by Ghostty. This might fail but
+     // any failures are ignored (its best effort).
+     global.rlimits().restore();
+@@ -1091,3 +1153,48 @@
+         return err;
+     };
+ }
++
++test "Command: a required directory that is the one entered lets the program run" {
++    var found: std.c.Stat = undefined;
++    try testing.expect(std.c.fstatat(std.c.AT.FDCWD, "/usr", &found, 0) == 0);
++
++    var cmd: Command = .{
++        .path = "/usr/bin/false",
++        .args = &.{"/usr/bin/false"},
++        .cwd = "/usr",
++        .required_directory = .{ .device = @as(u32, @bitCast(found.dev)), .inode = found.ino },
++        .os_pre_exec = null,
++        .rt_pre_exec = null,
++        .rt_post_fork = null,
++        .rt_pre_exec_info = undefined,
++        .rt_post_fork_info = undefined,
++    };
++
++    try cmd.testingStart();
++    const exit = try cmd.wait(true);
++    try testing.expect(!cmd.refused_directory);
++    try testing.expect(exit.Exited == 1);
++}
++
++test "Command: another directory than the required one runs nothing and says so" {
++    var found: std.c.Stat = undefined;
++    try testing.expect(std.c.fstatat(std.c.AT.FDCWD, "/usr", &found, 0) == 0);
++
++    // `/bin/sleep` would outlast the test had it run.
++    var cmd: Command = .{
++        .path = "/bin/sleep",
++        .args = &.{ "/bin/sleep", "600" },
++        .cwd = "/bin",
++        .required_directory = .{ .device = @as(u32, @bitCast(found.dev)), .inode = found.ino },
++        .os_pre_exec = null,
++        .rt_pre_exec = null,
++        .rt_post_fork = null,
++        .rt_pre_exec_info = undefined,
++        .rt_post_fork_info = undefined,
++    };
++
++    try cmd.testingStart();
++    try testing.expect(cmd.refused_directory);
++    const exit = try cmd.wait(true);
++    try testing.expect(exit.Exited == 1);
++}
+diff --git i/src/Surface.zig w/src/Surface.zig
+--- i/src/Surface.zig
++++ w/src/Surface.zig
+@@ -514,6 +514,7 @@
+         // it. We preserve this so directory inheritance works.
+         c.@"working-directory" = config_original.@"working-directory";
+         c._fallback_directory = config_original._fallback_directory;
++        c._required_directory = config_original._required_directory;
+         c._replay_nonce = config_original._replay_nonce;
+         c._replay_text = config_original._replay_text;
+         break :config c;
+@@ -711,6 +712,7 @@
+             .cursor_blink = config.@"cursor-style-blink",
+             .working_directory = if (config.@"working-directory") |wd| wd.value() else null,
+             .fallback_directory = config._fallback_directory,
++            .required_directory = config._required_directory,
+             .resources_dir = global.resourcesDir().host(),
+             .term = config.term,
+             .rt_pre_exec_info = .init(config),
+@@ -1200,6 +1202,14 @@
+                 .{ .surface = self },
+                 .child_started,
+                 .{ .pid = v.pid },
++            );
++        },
++
++        .start_directory_refused => {
++            _ = try self.rt_app.performAction(
++                .{ .surface = self },
++                .start_directory_refused,
++                {},
+             );
+         },
+ 
+diff --git i/src/apprt/action.zig w/src/apprt/action.zig
+--- i/src/apprt/action.zig
++++ w/src/apprt/action.zig
+@@ -377,6 +377,9 @@
+     /// The shell commands in view, or their results, may have changed. The
+     /// terminal's lock may be held, so ask for them after this returns.
+     commands_changed,
++
++    /// The child was not in the directory the surface requires, so it ran nothing.
++    start_directory_refused,
+ 
+     /// Sync with: ghostty_action_tag_e
+     pub const Key = enum(c_int) {
+@@ -454,6 +457,7 @@
+         remote_host,
+         notification_drops,
+         commands_changed,
++        start_directory_refused,
+ 
+         test "ghostty.h Action.Key" {
+             try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");
+diff --git i/src/apprt/embedded.zig w/src/apprt/embedded.zig
+--- i/src/apprt/embedded.zig
++++ w/src/apprt/embedded.zig
+@@ -525,6 +525,11 @@
+ 
+         /// The saved output the terminal shows before the child's own. See the header.
+         replay_text: ?[*:0]const u8 = null,
++
++        /// The folder the child must be in. See the header.
++        has_required_directory: bool = false,
++        required_directory_device: u64 = 0,
++        required_directory_inode: u64 = 0,
+     };
+ 
+     pub fn init(self: *Surface, app: *App, opts: Options) !void {
+@@ -611,6 +616,11 @@
+         // Termio copies the text as it starts, so this pointer need only outlive this call too.
+         if (opts.replay_text) |c_text| config._replay_text = std.mem.sliceTo(c_text, 0);
+ 
++        if (opts.has_required_directory) config._required_directory = .{
++            .device = opts.required_directory_device,
++            .inode = opts.required_directory_inode,
++        };
++
+         // If we have a command from the options then we set it.
+         if (opts.command) |c_command| {
+             const cmd = std.mem.sliceTo(c_command, 0);
+diff --git i/src/apprt/surface.zig w/src/apprt/surface.zig
+--- i/src/apprt/surface.zig
++++ w/src/apprt/surface.zig
+@@ -110,6 +110,9 @@
+     /// The child process has started.
+     child_started: ChildStarted,
+ 
++    /// The child was not in the directory the surface requires, so it ran nothing.
++    start_directory_refused,
++
+     /// Show a desktop notification.
+     desktop_notification: DesktopNotification,
+ 
+diff --git i/src/config/Config.zig w/src/config/Config.zig
+--- i/src/config/Config.zig
++++ w/src/config/Config.zig
+@@ -4043,6 +4043,10 @@
+ /// The embedded apprt sets it from the surface options. It is borrowed, never owned by the
+ /// config.
+ _fallback_directory: ?[]const u8 = null,
++
++/// The folder the subprocess must be in to run anything. The embedded apprt sets it from the
++/// surface options, as it does the fallback directory.
++_required_directory: ?@import("../Command.zig").RequiredDirectory = null,
+ 
+ /// The nonce on the marks of the saved output the child shows first. See
+ /// terminal.Commands.Filter. It is borrowed, as the fallback directory is.
+diff --git i/src/termio/Exec.zig w/src/termio/Exec.zig
+--- i/src/termio/Exec.zig
++++ w/src/termio/Exec.zig
+@@ -117,9 +117,12 @@
+     } else return error.ProcessNotStarted;
+     errdefer if (process) |*p| p.deinit();
+ 
+-    // Report the spawned child's PID to the embedder, which records it as the session root.
++    // Report the spawned child's PID to the embedder, which records it as the session root. A child
++    // that refused its folder runs nothing, so the embedder hears that instead.
+     if (self.subprocess.process) |v| if (v == .fork_exec) {
+-        if (v.fork_exec.pid) |pid| {
++        if (v.fork_exec.refused_directory) {
++            _ = td.surface_mailbox.push(.start_directory_refused, .{ .forever = {} });
++        } else if (v.fork_exec.pid) |pid| {
+             _ = td.surface_mailbox.push(.{ .child_started = .{ .pid = @intCast(pid) } }, .{ .forever = {} });
+         }
+     };
+@@ -587,6 +590,9 @@
+ 
+     /// The folder the child starts in when it cannot enter the working directory. Copied by init.
+     fallback_directory: ?[]const u8 = null,
++
++    /// The folder the child must be in to run anything.
++    required_directory: ?Command.RequiredDirectory = null,
+     resources_dir: ?[]const u8,
+     term: []const u8,
+ 
+@@ -600,6 +606,7 @@
+     arena: std.heap.ArenaAllocator,
+     cwd: ?[:0]const u8,
+     fallback_cwd: ?[:0]const u8,
++    required_directory: ?Command.RequiredDirectory = null,
+     env: ?EnvMap,
+     args: []const [:0]const u8,
+     grid_size: renderer.GridSize,
+@@ -911,6 +918,7 @@
+             .env = env,
+             .cwd = cwd,
+             .fallback_cwd = fallback_cwd,
++            .required_directory = cfg.required_directory,
+             .args = args,
+             .mark_token = mark_token,
+ 
+@@ -1076,6 +1084,7 @@
+             .env = if (self.env) |*env| env else null,
+             .cwd = cwd,
+             .fallback_cwd = self.fallback_cwd,
++            .required_directory = self.required_directory,
+             .stdin = if (builtin.target.os.tag == .windows) null else .{
+                 .handle = pty.slave,
+                 .flags = .{ .nonblocking = false },

@@ -131,7 +131,7 @@ let package = Package(
       ]),
     .target(name: "PaneModel"),
     .target(name: "LayoutKit", dependencies: ["AppletKit", "AtomicFile", "PaneModel"]),
-    .target(name: "FileRouting", dependencies: ["AppletKit", "SourceAccess"]),
+    .target(name: "FileRouting", dependencies: ["AppletKit", "LookupWire", "SourceAccess"]),
     // An applet's exec driver: the JSON-lines wire, the bounded pipes, and the child process. It
     // reads and writes on threads of its own and hops to the main thread with bounded batches. A
     // driver's declared commands are read with ControllerPackage's rules, so a driver and a Janet
@@ -158,7 +158,7 @@ let package = Package(
     .target(
       name: "TerminalSurface",
       dependencies: [
-        "ChildGuardWire", "DirectoryResolution", "GhosttyKit", "PasteboardWrite",
+        "ChildGuardWire", "DirectoryResolution", "GhosttyKit", "LookupWire", "PasteboardWrite",
         "ProcessInspection", "Theme",
       ],
       // ghostty.h is an umbrella header that leaves out the headers beside it in the xcframework.
@@ -180,7 +180,7 @@ let package = Package(
       name: "TerminalApplet",
       dependencies: [
         "DirectoryResolution",
-        "AppletKit", "BrowserModel", "ProcessInspection", "SourceAccess", "StatusKit",
+        "AppletKit", "BrowserModel", "LookupWire", "ProcessInspection", "SourceAccess", "StatusKit",
         "TerminalCapture", "TerminalSurface", "Theme", "PathNames",
       ]),
     // The capture route that a terminal pane and the REPL share. It maps a session's frame failure
@@ -779,7 +779,7 @@ let package = Package(
         "DirectoryTestSupport",
         "TerminalApplet", "AppletKit", "StatusKit", "TerminalSurface", "Theme", "WindowKit",
         "Preferences", "AppletTestSupport", "ScriptHost", "ScriptWire", "DefaultsTestSupport",
-        "SourceAccess",
+        "SourceAccess", "LookupWire",
         "ControllerPackage",
       ]),
     .testTarget(
@@ -791,7 +791,7 @@ let package = Package(
       dependencies: [
         "ChildGuardWire", "DirectoryTestSupport", "FileCallProbe", "TerminalSurface", "Theme",
         "ProcessInspection", "ProcessTestSupport", "TerminalTestSupport", "RepoFiles",
-        "PasteboardWrite",
+        "PasteboardWrite", "LookupWire",
       ]),
     .testTarget(
       name: "WindowKitTests",

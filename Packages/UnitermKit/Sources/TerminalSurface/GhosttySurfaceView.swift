@@ -144,6 +144,12 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
     config.working_directory = UnsafePointer(copy(launch.workingDirectory.path))
     config.fallback_directory = UnsafePointer(copy(launch.fallbackDirectory.path))
 
+    if let required = launch.requiredFolder {
+      config.has_required_directory = true
+      config.required_directory_device = required.device
+      config.required_directory_inode = required.inode
+    }
+
     // libghostty runs a command through `/bin/sh -c` and has no call for an argument list. Every
     // word is quoted, so the shell sees the program and its arguments exactly as uniterm has them.
     //
@@ -692,6 +698,9 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
 
     case .remoteHost(let host):
       onEvent?(.remoteHostReported(host))
+
+    case .startFolderRefused:
+      onEvent?(.startFolderRefused)
 
     case .exited:
       guard !hasExited else { return }

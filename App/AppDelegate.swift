@@ -879,8 +879,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     startScripting(windows: windows, scripting: scripting, command: command)
 
     let sourceFactories: [String: AppletSourceFactory] = [
-      TerminalDescription.typeID: { _, startDirectory in
-        try makeApplet(.terminalShell, .held(startDirectory))
+      TerminalDescription.typeID: { folder, startDirectory in
+        TerminalApplet(
+          engine: engine, opening: folder, startDirectory: startDirectory,
+          directories: directories, scrollbackStore: scrollbackStore)
       },
       DataViewerDescription.typeID: { file, startDirectory in
         try DataViewerApplet.opening(
@@ -904,7 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           picker: picker)
       },
       FileExplorerApplet.typeDeclaration.typeID: { folder, _ in
-        FileExplorerApplet(showing: folder.url.path, home: directories.home, lister: folderLister)
+        FileExplorerApplet(showing: folder, home: directories.home, lister: folderLister)
       },
     ]
 

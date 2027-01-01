@@ -85,6 +85,10 @@ final class ExplorerTab: ViewerTab {
 
   private(set) var folder: FileExplorerFolder
 
+  /// The folder a click checked at the tab's path, until it has been listed once. Nothing else is
+  /// listed under that path meanwhile. The tab follows its path afterwards, as any tab does.
+  private var clickedFolder: (path: String, folder: LookupFolderID)?
+
   /// The last listing taken, or nil before the folder was first listed.
   private(set) var listing: FolderSnapshot? {
     didSet { listingRevision += 1 }
@@ -206,6 +210,11 @@ final class ExplorerTab: ViewerTab {
     case .shown: listing.map { $0.state == .reading && $0.entries.isEmpty } ?? false
     case .requested: false
     }
+  }
+
+  /// Holds the first listing of the tab's folder to `clicked`, which a click checked there.
+  func hold(to clicked: LookupFolderID?) {
+    clickedFolder = clicked.map { (folder.path, $0) }
   }
 
   func start() {
@@ -454,7 +463,7 @@ final class ExplorerTab: ViewerTab {
     guard folder.state == .shown else { return false }
 
     switch listing?.state {
-    case .failed, .unchecked: return false
+    case .failed, .unchecked, .otherFolder: return false
     default: return true
     }
   }
@@ -490,6 +499,8 @@ final class ExplorerTab: ViewerTab {
 
   private func show(_ path: String) {
     let old = folder.path
+
+    if path != clickedFolder?.path { clickedFolder = nil }
 
     folder.show(path)
     list(replacing: old)
@@ -691,7 +702,8 @@ final class ExplorerTab: ViewerTab {
       }
     }
 
-    let request = lister.list(folder.path, first: isInFront, watch: watch, links: links)
+    let request = lister.list(
+      folder.path, of: clickedFolder?.folder, first: isInFront, watch: watch, links: links)
 
     cancelListing = request.cancel
     moveListing = request.setFirst
@@ -750,7 +762,10 @@ final class ExplorerTab: ViewerTab {
       if !listsAgain { isReadingAgain = false }
     }
 
-    if snapshot.state == .complete { picked = picked.filter(snapshot.names.contains) }
+    if snapshot.state == .complete {
+      picked = picked.filter(snapshot.names.contains)
+      clickedFolder = nil
+    }
 
     var taken = snapshot
     taken.names = []

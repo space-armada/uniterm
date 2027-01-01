@@ -17,6 +17,7 @@ extension FileExplorerApplet: TabAdding {
   {
     let new = makeTab(
       folder: FileExplorerFolder(path: source.url.path, state: .shown), keepsMissingFolder: false)
+    new.hold(to: source.clickedFolder)
 
     guard !closed else {
       new.close()
@@ -35,6 +36,7 @@ extension FileExplorerApplet {
   public func addTab(behind source: SourceFile, startDirectory: String) -> AppletTabID {
     let new = makeTab(
       folder: FileExplorerFolder(path: source.url.path, state: .shown), keepsMissingFolder: false)
+    new.hold(to: source.clickedFolder)
 
     guard !closed else {
       new.close()

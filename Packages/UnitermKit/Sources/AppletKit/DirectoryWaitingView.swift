@@ -46,6 +46,9 @@ public final class DirectoryWaitingView: NSView {
   /// What the heading says of a folder that failed a check and passed a later one.
   public static let answeringHeading = "This folder answers again"
 
+  /// What the heading says of a clicked folder that another had taken the place of.
+  public static let refusedHeading = "This folder was not opened"
+
   private let waitingHeading: String
   private let heading = NSTextField(labelWithString: "")
   private let folderLabel = NSTextField(labelWithString: "")
@@ -119,10 +122,17 @@ public final class DirectoryWaitingView: NSView {
     didSet { showHeading() }
   }
 
+  /// True when the failure is that the folder at the path is not the one that was asked for.
+  public var isFolderRefused = false {
+    didSet { showHeading() }
+  }
+
   private func showHeading() {
     let failed =
-      isFolderGone
-      ? Self.goneHeading : isFolderAnswering ? Self.answeringHeading : Self.failedHeading
+      isFolderRefused
+      ? Self.refusedHeading
+      : isFolderGone
+        ? Self.goneHeading : isFolderAnswering ? Self.answeringHeading : Self.failedHeading
     let waiting = waitingHeading + (drive.map { " on \($0)" } ?? "")
     heading.stringValue = failure == nil ? waiting : failed
   }

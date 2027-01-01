@@ -196,17 +196,22 @@ extension RoutedOpener {
   }
 
   /// Looks at every file at once.
+  ///
+  /// A clicked file always keeps what its look opened, whatever a large batch holds. Looked at
+  /// again, it could be another file by then. A click is one file, so this is one more descriptor.
   func looks(at files: [URL], again: Bool, shown: Bool = false) -> [PendingLook] {
     let look = shown ? lookShown : look
 
-    return files.map { PendingLook($0, again: again, look: look, budget: checkedFiles) }
+    let budget = shown ? CheckedFileBudget(limit: 1) : checkedFiles
+
+    return files.map { PendingLook($0, again: again, look: look, budget: budget) }
   }
 
   /// What a viewer reads a routed file from: the file its look opened. A file the look could not
   /// keep is opened again when the viewer's read starts.
   func source(for file: URL, facts: FileFacts, shown: Bool = false) -> SourceFile {
     guard facts.kind == .regularFile else {
-      return SourceFile(file, without: RefusedSource.folder(file))
+      return SourceFile(file, without: RefusedSource.folder(file), clickedFolder: facts.folder)
     }
 
     if let checked = facts.checked { return SourceFile(file, checked: checked) }

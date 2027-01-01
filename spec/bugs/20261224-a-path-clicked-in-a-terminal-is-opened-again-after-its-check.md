@@ -1,6 +1,7 @@
 # A path clicked in a terminal is opened again after its check
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-24
 **Purpose:** a Command-click opens exactly the target uniterm showed, and a path that leads elsewhere opens nothing, per
 `spec/proposals/UTERM-015-cross-applet-file-opening.md:433` and `:834`.
@@ -171,3 +172,42 @@ still hands a folder on without the checked folder, and `RoutedOpener.swift:699`
 
 Run in the VM on 2026-12-31: the two `testAClickedPath` tests in `StuckOpenTests` and the eleven tests of
 `CheckedFileViewerTests` passed. They cover files. No test covers the folder case.
+
+## Fix Note 2026-12-31
+
+The folder case is not by design. "Path Correctness" in `CLAUDE.md` is the user's standing rule that text on screen
+never opens a path other than the one it shows. `spec/proposals/UTERM-015-cross-applet-file-opening.md` and ADR-14 only
+accepted the reopen by path as a limit.
+
+A click on a folder now carries the checked folder's device and inode to what receives it.
+
+- The File Explorer lists only that folder until it has listed it once, through the helper's expected folder. Another
+  folder at the path shows nothing, and the pane says that it "is not the folder that was clicked, so nothing in it is
+  shown." A reload says the same.
+- A terminal's child compares the folder it ended in with it, after its `chdir` and before it runs anything. In any
+  other folder it starts no shell, also when the launch would have fallen back to home. The tab stays, says "This folder
+  was not opened", and offers Try Again and Start in Home Folder. Ghostty patch `017-required-start-directory.patch`
+  does this.
+
+One more way for a clicked file to be read by its path is closed too. A click made while a large batch held every place
+for a checked file looked at the file again, and read whatever was there by then.
+
+A tab follows its path after its first listing or its shell's start, as the decision of 2026-12-27 says for any tab. A
+tab that still waits, or was refused, is saved as its path alone. A restore or a reopen of it goes by the path.
+
+Files changed:
+
+- `ThirdParty/ghostty-patches/017-required-start-directory.patch`
+- `App/AppDelegate.swift`
+- In `Packages/UnitermKit`: `Package.swift`, and under `Sources`:
+  - `AppletKit/DirectoryWaitingView.swift`
+  - `FileExplorerApplet/`: `DragCheck.swift`, `ExplorerTab.swift`, `FileExplorerApplet.swift`,
+    `FileExplorerApplet+Routing.swift`, `FileExplorerView.swift`, `FolderLister.swift`, `FolderLooking.swift`,
+    `FolderProblem.swift`
+  - `FileRouting/FileLook.swift`
+  - `ReplApplet/ReplApplet.swift`
+  - `SourceAccess/CheckedFile.swift`
+  - `TerminalApplet/TerminalApplet.swift`
+  - `TerminalSurface/`: `GhosttyCallbacks.swift`, `GhosttySurfaceView.swift`, `TerminalSession.swift`
+  - `WindowKit/`: `HelperFileLooker.swift`, `RoutedOpener+Wait.swift`
+

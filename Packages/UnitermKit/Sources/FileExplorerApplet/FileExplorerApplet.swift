@@ -2,6 +2,7 @@ import AppKit
 import AppletKit
 import DirectoryResolution
 import FileWatching
+import SourceAccess
 import Theme
 
 /// A pane that lists folders, one in each tab.
@@ -109,6 +110,16 @@ public final class FileExplorerApplet: Applet {
           scheduler: scheduler)
       ], selected: 0, closed: [], home: home, lister: lister, scheduler: scheduler,
       times: .system, subscribe: TimeChangeObserver.system)
+  }
+
+  /// A pane for a routed source, whose path is a folder. A clicked source's pane shows only the
+  /// folder the click checked.
+  public convenience init(
+    showing source: SourceFile, home: ResolvedDirectory, lister: FolderLister
+  ) {
+    self.init(showing: source.url.path, home: home, lister: lister)
+
+    tab.hold(to: source.clickedFolder)
   }
 
   convenience init(

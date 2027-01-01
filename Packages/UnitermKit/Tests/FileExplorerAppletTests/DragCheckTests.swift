@@ -147,7 +147,7 @@ private final class ScriptedLooking: FolderLooking, @unchecked Sendable {
   var withdrawn: Int { state.withLock { $0.withdrawn } }
 
   func look(
-    up lookup: Lookup, for asker: LookupAsker, priority: LookupPriority,
+    up lookup: Lookup, for asker: LookupAsker, priority: LookupPriority, folder: LookupFolderID?,
     deliver: @escaping @Sendable (LookupEvent) -> Void
   ) -> any FolderTicket {
     let name =

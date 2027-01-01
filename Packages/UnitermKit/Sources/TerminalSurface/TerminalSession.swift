@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import DirectoryResolution
+import LookupWire
 import ProcessInspection
 import Theme
 
@@ -19,6 +20,11 @@ public struct TerminalLaunch: Sendable, Equatable {
   /// can die after uniterm's check. Either place starts the shell here. When the child cannot
   /// enter this folder either, it starts in `/` and its `PWD` is `/`.
   public var fallbackDirectory: ResolvedDirectory
+
+  /// The folder the child must be in, or nil when any folder at the path will do. The child compares
+  /// the folder it entered with this one, and starts no shell and no program in another. The
+  /// session then reports `startFolderRefused`.
+  public var requiredFolder: LookupFolderID?
   public var environment: [String: String]
 
   /// The program and its arguments, or nil for the user's login shell. libghostty starts a program
@@ -243,6 +249,10 @@ public enum TerminalEvent: Sendable {
   /// never one a program claims. It arrives on the main actor shortly after the session starts,
   /// so no identity exists at launch.
   case processStarted(TerminalProcessIdentity)
+
+  /// The child entered another folder than `TerminalLaunch.requiredFolder`, so nothing was started.
+  /// `exited` follows.
+  case startFolderRefused
 
   /// The shell reported that a command ended, with OSC 133. This is the only prompt mark that
   /// libghostty passes to its embedder. Whether the cursor sits at a prompt is answered by

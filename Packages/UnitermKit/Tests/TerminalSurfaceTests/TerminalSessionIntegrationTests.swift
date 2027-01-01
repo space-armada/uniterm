@@ -1,5 +1,6 @@
 import AppKit
 import DirectoryTestSupport
+import LookupWire
 import PasteboardWrite
 import ProcessInspection
 import ProcessTestSupport
@@ -620,6 +621,97 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   }
 
   /// Catches a pane that stays open after its shell ends.
+  private func identity(of folder: URL) throws -> LookupFolderID {
+    var info = stat()
+    guard stat(folder.path, &info) == 0 else { throw POSIXError(.ENOENT) }
+
+    return LookupFolderID(device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
+  }
+
+  /// Starts a program that makes `ran` in the folder it is in, held to the folder `required`.
+  private func startHeld(
+    to required: LookupFolderID, in folder: URL
+  ) throws -> (refused: () -> Bool, exited: () -> Bool) {
+    var launch = TerminalLaunch.program(
+      ["/usr/bin/touch", "ran"], workingDirectory: .testing(folder.path),
+      fallbackDirectory: .testing(passedHome.path))
+    launch.requiredFolder = required
+
+    let session = host(
+      try engine.makeSession(
+        launch: launch, clipboardPolicy: .interactive,
+        area: TerminalArea(filling: window.contentView!)))
+    let seen = Tally()
+    session.onEvent = { seen.take($0) }
+
+    return ({ seen.refusals > 0 }, { seen.exits > 0 })
+  }
+
+  /// The control for the test below: the folder that was checked is the one the program runs in.
+  func testAProgramRunsInTheFolderItIsHeldTo() async throws {
+    let folder = sandbox.appending(path: "work")
+    let session = try startHeld(to: identity(of: folder), in: folder)
+
+    try await waitUntil("the program ends", { session.exited() })
+
+    XCTAssertFalse(session.refused())
+    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "ran").path))
+  }
+
+  /// Catches a program, or a shell, started by path in whatever folder took the place of the one
+  /// that was checked. Nothing runs, and the session says why.
+  func testNothingRunsInAFolderThatTookTheHeldOnesPlace() async throws {
+    let folder = sandbox.appending(path: "work")
+    let other = sandbox.appending(path: "other")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let required = try identity(of: folder)
+
+    try FileManager.default.moveItem(at: folder, to: sandbox.appending(path: "moved"))
+    try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: other)
+
+    let session = try startHeld(to: required, in: folder)
+
+    try await waitUntil("the refusal", { session.refused() && session.exited() })
+
+    for place in [other, sandbox.appending(path: "moved"), passedHome] {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: place.appending(path: "ran").path))
+    }
+  }
+
+  /// Catches the same with the held folder gone, where the launch would otherwise fall to home.
+  func testNothingRunsInTheFallbackWhenTheHeldFolderIsGone() async throws {
+    let folder = sandbox.appending(path: "work")
+    let required = try identity(of: folder)
+    try FileManager.default.removeItem(at: folder)
+
+    let session = try startHeld(to: required, in: folder)
+
+    try await waitUntil("the refusal", { session.refused() && session.exited() })
+
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: passedHome.appending(path: "ran").path))
+  }
+
+  /// A login shell goes through `login`, which must leave it in the folder the child checked.
+  func testALoginShellStartsInTheFolderItIsHeldTo() async throws {
+    let folder = sandbox.appending(path: "work")
+    var launch = TerminalLaunch.loginShell(
+      workingDirectory: .testing(folder.path), fallbackDirectory: .testing(passedHome.path),
+      environment: ["HOME": sandbox.appending(path: "home").path])
+    launch.requiredFolder = try identity(of: folder)
+
+    let session = host(
+      try engine.makeSession(
+        launch: launch, clipboardPolicy: .interactive,
+        area: TerminalArea(filling: window.contentView!)))
+
+    try run("touch ran", in: session)
+
+    try await waitUntil("the shell runs in the folder") {
+      FileManager.default.fileExists(atPath: folder.appending(path: "ran").path)
+    }
+  }
+
   func testShellExitEmitsExited() async throws {
     let session = try startShell()
     var exited = false
@@ -732,11 +824,15 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   private final class Tally {
     var notes: [String] = []
     var dropped = 0
+    var refusals = 0
+    var exits = 0
 
     func take(_ event: TerminalEvent) {
       switch event {
       case .notification(let title, let body): notes.append("\(title)|\(body)")
       case .notificationsDropped(let count): dropped += count
+      case .startFolderRefused: refusals += 1
+      case .exited: exits += 1
       default: break
       }
     }

@@ -17,6 +17,9 @@ enum FolderProblem: Equatable {
   /// The folder could not be checked, so nothing is known of it.
   case unchecked(LookupUnchecked)
 
+  /// The folder at the path is not the one a click checked there.
+  case notTheClickedFolder
+
   init(failure: Int32, settingApplies: Bool) {
     switch failure {
     case ENOENT: self = .missing
@@ -32,6 +35,9 @@ enum FolderProblem: Equatable {
     switch self {
     case .missing:
       return "\(folder) cannot be found."
+
+    case .notTheClickedFolder:
+      return "\(folder) is not the folder that was clicked, so nothing in it is shown."
 
     case .refused(let settingApplies):
       let line = "macOS has not allowed uniterm to read \(folder)."

@@ -13,7 +13,9 @@ public enum HelperFileLooker {
 
   /// A looker for a path that a pane showed as text. The path must name the file or folder itself,
   /// with no link anywhere on it, or nothing opens, since a program chose the text and the user
-  /// read only that. One open of the helper is both the check and what the viewer reads.
+  /// read only that. One open of the helper is both the check and what the viewer reads. A folder is
+  /// opened again by its path to list it or start in it, so what it is goes with the open, and
+  /// another folder there by then is refused.
   public static func shown(over pool: LookupPool) -> FileLooker {
     { file, again in await look(atShown: file, again: again, over: pool) }
   }
@@ -71,9 +73,13 @@ public enum HelperFileLooker {
 
       let look = found(opened.info, at: reached, checked: checked(opened))
 
-      if case .refused = look { return .refused(.nothingThere) }
+      guard case .found(var facts) = look else { return .refused(.nothingThere) }
 
-      return look
+      if facts.kind == .folder {
+        facts.folder = LookupFolderID(device: opened.info.device, inode: opened.info.inode)
+      }
+
+      return .found(facts)
 
     case .yes(.link), .no(.posix(ELOOP)):
       return .refused(.leadsElsewhere)

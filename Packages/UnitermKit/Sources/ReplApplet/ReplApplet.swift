@@ -640,7 +640,7 @@ public final class ReplApplet: Applet, InputOwning, ControllerSuspending {
 
     case .titleChanged, .workingDirectoryChanged, .commandFinished, .commandsChanged, .notification,
       .notificationsDropped,
-      .bell, .linkHovered, .linkOpenRequested, .remoteHostReported:
+      .bell, .linkHovered, .linkOpenRequested, .remoteHostReported, .startFolderRefused:
       break
     }
   }

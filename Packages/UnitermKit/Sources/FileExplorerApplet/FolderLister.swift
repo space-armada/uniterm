@@ -17,6 +17,9 @@ struct FolderSnapshot: Sendable, Equatable {
 
     /// The folder could not be checked, so nothing is concluded about it.
     case unchecked(LookupUnchecked)
+
+    /// The folder at the path is not the one the listing was held to, so nothing of it was read.
+    case otherFolder
   }
 
   var state: State
@@ -245,13 +248,16 @@ public final class FolderLister: Sendable {
     }
   }
 
+  /// With `folder`, only that folder is read. Another one at the path is `otherFolder`.
   func list(
-    _ path: String, first: Bool = true, watch: LookupWatchHandle? = nil, links: FolderLinks? = nil
+    _ path: String, of folder: LookupFolderID? = nil, first: Bool = true,
+    watch: LookupWatchHandle? = nil, links: FolderLinks? = nil
   ) -> FolderListingRequest {
     let (stream, continuation) = AsyncStream.makeStream(
       of: FolderSnapshot.self, bufferingPolicy: .bufferingNewest(1))
     let listing = Listing(
-      lister: self, first: first, watch: watch, links: links, continuation: continuation)
+      lister: self, folder: folder, first: first, watch: watch, links: links,
+      continuation: continuation)
 
     continuation.onTermination = { termination in
       if case .cancelled = termination { listing.cancel() }
@@ -330,6 +336,7 @@ public final class FolderLister: Sendable {
     }
 
     private let lister: FolderLister
+    private let heldTo: LookupFolderID?
     private let watch: LookupWatchHandle?
     private let links: FolderLinks?
     private let continuation: AsyncStream<FolderSnapshot>.Continuation
@@ -341,10 +348,11 @@ public final class FolderLister: Sendable {
       label: "dev.uniterm.file-explorer.listing", qos: .userInitiated)
 
     init(
-      lister: FolderLister, first: Bool, watch: LookupWatchHandle?, links: FolderLinks?,
-      continuation: AsyncStream<FolderSnapshot>.Continuation
+      lister: FolderLister, folder: LookupFolderID?, first: Bool, watch: LookupWatchHandle?,
+      links: FolderLinks?, continuation: AsyncStream<FolderSnapshot>.Continuation
     ) {
       self.lister = lister
+      heldTo = folder
       self.watch = watch
       self.links = links
       self.continuation = continuation
@@ -363,7 +371,7 @@ public final class FolderLister: Sendable {
       guard !cancelled else { return }
 
       let ticket = lister.looking.look(
-        up: .list(path, watch: watch), priority: first ? .first : .normal
+        up: .list(path, watch: watch), priority: first ? .first : .normal, folder: heldTo
       ) { event in
         self.queue.async(group: self.lister.taking) { self.take(event) }
       }
@@ -486,6 +494,10 @@ public final class FolderLister: Sendable {
         last.names = Set(entries.lazy.map(\.rowKey))
         links?.keep(Set(entries.lazy.filter(\.isLink).map(\.nameBytes)))
         deliver(last)
+
+      case .no(.otherFolder):
+        links?.keep([])
+        deliver(FolderSnapshot(state: .otherFolder, realPath: nil, entries: []))
 
       case .no(let failure):
         let code: Int32 =

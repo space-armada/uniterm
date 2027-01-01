@@ -250,6 +250,7 @@ final class FileExplorerView: NSView {
       case (.shown, .failed(let code)):
         FolderProblem(failure: code, settingApplies: tab.listing?.settingApplies ?? false)
       case (.shown, .unchecked(let reason)): .unchecked(reason)
+      case (.shown, .otherFolder): .notTheClickedFolder
       default: nil
       }
     let failure = problem?.message(folder: path)

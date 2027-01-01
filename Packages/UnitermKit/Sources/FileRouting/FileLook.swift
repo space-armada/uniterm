@@ -1,4 +1,5 @@
 import Foundation
+import LookupWire
 import SourceAccess
 
 /// What the router needs to know of a path, learned without waiting for it on the caller's threads.
@@ -13,6 +14,10 @@ public struct FileFacts: Sendable, Equatable {
 
   /// The file the look opened, when one is held for its viewer to read.
   public var checked: CheckedFile?
+
+  /// What a look at a clicked folder found there, which is all that may be listed or started in
+  /// under the clicked path.
+  public var folder: LookupFolderID?
 
   public init(kind: FileKind, type: String?, targetExtension: String, checked: CheckedFile? = nil) {
     self.kind = kind
