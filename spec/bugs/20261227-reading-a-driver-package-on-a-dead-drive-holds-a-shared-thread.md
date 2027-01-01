@@ -2,10 +2,9 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-27
-**Estimate:** large for the planned fix in UTERM-091; small to medium for a fix ahead of it. Open design decisions:
-whether to fix this now, or leave it to UTERM-091; and, for a fix now, what the pane says while the read waits. A
-second reading on 2026-12-30 added two for a fix now: what Run does when the package folder's lookup gets no answer,
-and where the interpreter check goes. See "Critique 2026-12-30"
+**Estimate:** medium for the fix decided for now; needs-design. One decision is open: what ends Run when the drive does
+not answer, since the triage's plan does not end it. See "Triage 2026-12-31" and "Critique 2026-12-31". UTERM-091's
+M6, which later replaces it, is large
 **Purpose:** Run reads a driver's package once, off the main thread, verifies a copy of it, and starts that copy, per
 `docs/scripting.md:507-521`
 **Reach:** a user whose pane declares a driver package, or a script package's interpreter, on a network drive that
@@ -141,3 +140,74 @@ turns for each drive, as viewers' reads do. Run ends with the reason when the dr
 the drive while a read waits. UTERM-091 later replaces this code.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+The bug still holds, by a trace. `verifyDriverPackage` still calls `verifyPackage` from `Task.detached`
+(`MainWindowController+ExecPackage.swift:382-384`), and `start` still calls `interpreterProblem()` from another
+(`MainWindowController+Exec.swift:440`). Nothing was built or run. The VM run of 2026-12-29 was not repeated. UTERM-091
+is accepted, its milestones are all NOT STARTED, and it is not in the queue.
+
+The mechanisms that "Decided 2026-12-31" does not name each have one answer:
+
+- The drive is learned from a helper lookup of the package folder, and of the interpreter path with links followed.
+  `DriveReads.run(onDriveOf:as:waiting:)` needs a `FileIdentity`, and a `stat` in uniterm would block. The window's
+  `FolderResolving` gives no device, so this needs a seam of its own, asked as `.noPane`. That asker is what ends Run
+  when the drive does not answer.
+- A lookup that says the path is not there ends Run with today's refusal text for that path.
+- Both turns are `.view` reads. A user pressed Run and waits for it.
+- Once a read has a place, it has no time limit, as a viewer's read has none. The pane goes on naming a drive that is
+  not the startup disk, as a viewer's "Opening" text does. Closing the pane or declaring again withdraws the Run.
+- The strip keeps "is being verified." and adds the viewers' words, "Waiting for" and the drive's name.
+- A copy that was verified for a Run that is gone is removed. `DriveReads` drops a late result, and
+  `ControllerSnapshot` has no cleanup of its own, so the body returns a holder that removes the copy when it is let go.
+
+The fix touches `MainWindowController+ExecPackage.swift`, `MainWindowController+Exec.swift`,
+`MainWindowController.swift`, `WindowSet.swift`, `App/AppDelegate.swift`, the lookup seam in WindowKit, a WindowKit
+test with a blocking reader, and `docs/scripting.md`.
+
+## Critique 2026-12-31
+
+A second reading of the code and the specs upheld the report. It built and ran nothing. It found that the triage's
+plan does not do what was decided: on a drive that has just stopped answering, Run does not end.
+
+Why. The `.noPane` asker refuses only while a helper that was already ended still lingers, at
+`LookupPool/LookupPool.swift`, line 677. A helper that somebody waits on is never ended, and Run's own lookup is such
+a wait. So on a hard NFS mount the first Run after the drive dies waits without end. On SMB, UTERM-089, lines 526-527,
+records that a frozen share answered a lookup from its cache. If this lookup does the same, the read takes its place
+and then stalls, and the plan gives a stalled read no end. The strip has no button while it verifies. The ways out are
+closing the pane or declaring again. The line in "Triage 2026-12-31" that the asker is what ends Run is wrong.
+
+The open decision: what ends Run. The precedents pull apart. The user decided on 2026-12-25, in UTERM-089, that no time
+limit ends a helper somebody waits on, "so a drive that is only slow is never cut off". The user's answer of
+2026-12-31 here says Run ends with the reason. The options, in the critique's order:
+
+1. Limit both waits. The lookup gets a few seconds. The read is limited by lack of progress, not by total time, so a
+   slow read that still moves is not cut off. Either limit ends Run with a reason that names the drive, and Restart
+   tries again. A drive slow to wake can end a Run that would have worked.
+2. Limit the lookup only. A read that stalls after a cached lookup never ends.
+3. No limit, name the drive, and add a Cancel to the strip. It never cuts off a slow drive, and it does not do what
+   was decided on 2026-12-31, so it is an override of that answer.
+4. The triage's plan. Run does not end on a newly dead drive, and the strip offers no way out.
+
+The other mechanisms stand, with these corrections.
+
+- The seam asks for information about the path with links followed, as `HelperFolderLooker.look` does, and does not
+  open it. An interpreter that can be run but not read works today.
+- Only a lookup that says the path is absent gives today's refusal. One that could not check says so, with its reason.
+- The strip names no drive during the lookup or after the place is granted unless the looked-up device is passed to
+  `driveName(of:heldOn:)`. `DriveWaiting` fires only while a read waits for a place. The words show after half a
+  second, and name no drive for the startup disk, per `docs/interface-guidelines.md`, lines 56-69.
+- The late copy. A simpler shape than a holder is open: the turn does only the drive's part, `RealPath.of` and
+  `PackageSource.read`, and the local copy, the digests, and the signature check run after it. A cancelled turn then
+  has no copy to leak. The user sees no difference between the two.
+- The concern about the strip's sentence is stale. `20261206-suspended-driver-strip-cuts-its-sentence.md` is fixed.
+- The test needs `verifyPackage` and the controller's `DriveReads` to be injectable. Tests to require: a lookup that
+  never answers ends Run with the reason; cancelling during the read leaves no `run.` folder; stuck package reads do
+  not stop a detached task of default priority; an interpreter that is executable but unreadable still passes.
+- `ExecLaunchIsolationTests.testThePackageLaunchPathHasOnlyItsLocalCallers` matches source text, so the signatures it
+  names stay.
+
+Beside this bug: the launch-folder lookup uses the same `.noPane` resolver, at `MainWindowController+Exec.swift`,
+lines 283 and 463, so a package whose start folder is on the dead drive can wait there without end too. A limit put
+only on the new seam leaves that wait. This fix covers it, or it is filed apart when the fix is built.

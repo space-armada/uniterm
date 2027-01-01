@@ -70,6 +70,61 @@ final class UnsavedSettlementTests: XCTestCase {
     }
   }
 
+  /// Catches a party that appears while the question is up and stays open to a program's edits
+  /// until the next one, or that is told or released more than once.
+  func testAPartyThatAppearsDuringTheRunIsToldAtOnceAndOnce() async {
+    let work = AppletUnsavedWork(label: "a", tab: .make())
+    var lateTold: [Bool] = []
+    var heldAtArrival: [Bool]?
+    var settlement: UnsavedSettlement?
+
+    let first = settlingParty(work) { _ in }
+    let late = UnsavedParty(
+      id: ObjectIdentifier(UnsavedSettlementTests.self), unsaved: { [] }, saving: { [] },
+      untilSavesEnd: {}, stopSaves: { _ in }, save: { _ in true },
+      settling: { lateTold.append($0) })
+    var parties = [first]
+
+    settlement = UnsavedSettlement(
+      parties: { parties }, waitDetail: { "" }, stopTitle: "Stop", lifetime: LinkLifetime(),
+      awaitSaves: { _, _ in .ended },
+      ask: { _, _ in
+        parties.append(late)
+        settlement?.settleNewParties()
+        settlement?.settleNewParties()
+        heldAtArrival = lateTold
+        return .discard
+      })
+
+    _ = await settlement?.run()
+
+    XCTAssertEqual(heldAtArrival, [true])
+    XCTAssertEqual(lateTold, [true, false])
+  }
+
+  /// Catches a party told while no question is held, before the first or after the run, which
+  /// nothing would ever release.
+  func testNoPartyIsToldOutsideTheHeldPeriod() async {
+    let work = AppletUnsavedWork(label: "a", tab: .make())
+    var told: [Bool] = []
+    var toldBeforeTheQuestion: [Bool]?
+
+    let party = settlingParty(work) { told.append($0) }
+    let settlement = UnsavedSettlement(
+      parties: { [party] }, waitDetail: { "" }, stopTitle: "Stop", lifetime: LinkLifetime(),
+      awaitSaves: { _, _ in .ended },
+      ask: { _, _ in .discard })
+
+    settlement.settleNewParties()
+    toldBeforeTheQuestion = told
+
+    _ = await settlement.run()
+    settlement.settleNewParties()
+
+    XCTAssertEqual(toldBeforeTheQuestion, [])
+    XCTAssertEqual(told, [true, false])
+  }
+
   /// Catches a hold that covers only the parties with unsaved work, where a program's edit to a
   /// clean pane brings the question back. A party with nothing unsaved is told too.
   func testAPartyWithNothingUnsavedIsSettlingToo() async {

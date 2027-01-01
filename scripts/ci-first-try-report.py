@@ -2,10 +2,8 @@
 """Report how often a pull request's CI run fails on its first attempt, and what failed.
 
 It reads GitHub's records of the `ci` workflow's pull request runs created inside a window. Answers are
-kept under .build and read once. A finished run's jobs and logs never change. A pull request does, so
-the answers about pull requests are named by the window's end, and only a report with the same end
-reads them again. GitHub stops serving old job logs, so a window measured late names fewer failing
-tests than one measured at the time.
+kept under .build and read once. A finished run's jobs and logs never change. GitHub stops serving old
+job logs, so a window measured late names fewer failing tests than one measured at the time.
 
 Only full runs count. CI marks each test job of a run that chose a subset of the tests, and those runs
 are counted apart and left out of the figures.
@@ -16,7 +14,6 @@ same commit is a later attempt of the same run. A failure fixed by a new push is
 
 import argparse
 import collections
-import glob
 import json
 import os
 import re
@@ -29,9 +26,6 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = os.path.join(ROOT, "Packages", "UnitermKit")
 
-# A change to one of these can change any test's result, so it reaches every test target.
-BUILD_WIDE = ("Makefile", "scripts/", ".github/", "ghostty.pin", "ThirdParty/", ".swift-format")
-
 FAILED = ("failure", "timed_out")
 
 # A pull request's code decides what its job logs hold, so a log can carry terminal control sequences.
@@ -39,7 +33,6 @@ FAILED = ("failure", "timed_out")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 FAILED_TEST = re.compile(r"Test Case '-\[(\S+) (\S+)\]' failed|error: -\[(\S+) (\S+)\]")
-TIMED_TEST = re.compile(r"Test Case '-\[(\S+) \S+\]' (?:passed|failed) \((\d+\.\d+) seconds\)")
 
 
 def parse_args():
@@ -137,48 +130,6 @@ def list_runs(github, since, until):
     return sorted(runs, key=lambda run: run["created_at"])
 
 
-def list_pulls(github, until):
-    """Every pull request of the repository, merged or not.
-
-    The oldest come first, so one opened between two page reads cannot move another onto a page
-    already saved.
-    """
-    pulls = []
-    page = 1
-    while True:
-        found = github.json(
-            f"pulls?state=all&sort=created&direction=asc&per_page=100&page={page}", f"pulls-{until}-{page}.json"
-        )
-        pulls += found
-        if len(found) < 100:
-            return pulls
-        page += 1
-
-
-def pulls_of_run(run, pulls):
-    """The numbers of the pull requests a run was for.
-
-    A run's head commit may be an older head of its pull request, and GitHub names no pull request
-    for the commit of one that is open or closed unmerged, so the head repository and branch decide.
-    Branch names are reused, so the pull request must also have been open when the run was created.
-    """
-    # GitHub gives no head repository once a fork is deleted.
-    repository = run["head_repository"]
-    if not repository:
-        return []
-
-    created = moment(run["created_at"])
-    return [
-        pull["number"]
-        for pull in pulls
-        if pull["head"]["repo"]
-        and pull["head"]["repo"]["full_name"] == repository["full_name"]
-        and pull["head"]["ref"] == run["head_branch"]
-        and moment(pull["created_at"]) <= created
-        and (not pull["closed_at"] or created <= moment(pull["closed_at"]))
-    ]
-
-
 def fresh_jobs(github, run):
     """The jobs each attempt ran itself, one list per attempt.
 
@@ -225,6 +176,8 @@ def failing_tests(log):
     return tests
 
 
+# ci-select.py and check-helper-launches.py load PACKAGE, package_targets, and reach_of from this
+# script, though the report itself does not call the two functions.
 def package_targets():
     """Each target of the package manifest: its kind, the targets it names, and its folder."""
     source = open(os.path.join(PACKAGE, "Package.swift")).read()
@@ -266,17 +219,6 @@ def reach_of(targets, name):
                 seen.add(dependency)
                 stack.append(dependency)
     return seen
-
-
-def test_classes(targets):
-    classes = {}
-    for name, (kind, _, folder) in targets.items():
-        if kind != "testTarget":
-            continue
-        for file in glob.glob(os.path.join(PACKAGE, folder, "**", "*.swift"), recursive=True):
-            for found in re.findall(r"class\s+(\w+)\s*:\s*\w*TestCase", open(file, errors="replace").read()):
-                classes[found] = name
-    return classes
 
 
 def main():
@@ -353,16 +295,12 @@ def main():
     tests_of_run = collections.defaultdict(set)
     unnamed_runs = set()
     unread = 0
-    package_logs = []
 
     for (run, job), log in zip(failed_jobs, logs):
         if log is None:
             unread += 1
             unnamed_runs.add(run["id"])
             continue
-        if job["name"].startswith("package"):
-            package_logs.append(log)
-
         tests = failing_tests(log)
         if not tests:
             unnamed_runs.add(run["id"])
@@ -395,76 +333,8 @@ def main():
     print(f"  likely flake, every failing test also failed on another branch: {likely}")
     print(f"  the branch's own failure, or a job that named no test: {own}")
 
-    # What a run of only the reachable package test targets would have skipped.
-    targets = package_targets()
-    test_targets = [name for name, (kind, _, _) in targets.items() if kind == "testTarget"]
-    reach = {name: reach_of(targets, name) for name in test_targets}
-    classes = test_classes(targets)
-
-    seconds_by_log = collections.defaultdict(list)
-    for log in package_logs:
-        seconds = collections.Counter()
-        for match in TIMED_TEST.finditer(log):
-            seconds[classes.get(short(match.group(1)))] += float(match.group(2))
-        # A job that stopped early would understate every target.
-        if sum(seconds.values()) > 900:
-            for name, value in seconds.items():
-                seconds_by_log[name].append(value)
-    seconds_of = {name: statistics.median(values) for name, values in seconds_by_log.items() if name}
-    all_seconds = sum(seconds_of.get(name, 0) for name in test_targets)
-
-    failures_by_target = collections.Counter()
-    for (run, job), log in zip(failed_jobs, logs):
-        if log is not None and job["name"].startswith("package"):
-            for test in failing_tests(log):
-                failures_by_target[classes.get(test.split("/")[0], "unknown")] += 1
-
-    listed = list_pulls(github, args.until)
-    matches = [pulls_of_run(run, listed) for run in runs]
-    unmatched = sum(1 for numbers in matches if not numbers)
-    pulls = {}
-    for number in sorted({number for numbers in matches for number in numbers}):
-        pulls[number] = []
-        page = 1
-        while True:
-            files = github.json(
-                f"pulls/{number}/files?per_page=100&page={page}", f"files-of-{number}-{args.until}-{page}.json"
-            )
-            pulls[number] += [file["filename"] for file in files]
-            if len(files) < 100:
-                break
-            page += 1
-
-    selected = {}
-    build_wide = 0
-    for number, files in pulls.items():
-        changed = set()
-        everything = False
-        for file in files:
-            if file.startswith("Packages/UnitermKit/"):
-                inside = file[len("Packages/UnitermKit/") :]
-                owners = [name for name, (_, _, folder) in targets.items() if inside.startswith(folder + "/")]
-                if owners:
-                    changed.add(max(owners, key=lambda name: len(targets[name][2])))
-                else:
-                    everything = True
-            elif file.startswith(BUILD_WIDE):
-                everything = True
-
-        build_wide += everything
-        selected[number] = set(test_targets) if everything else {name for name in test_targets if reach[name] & changed}
-
-    print(f"\nPackage test selection by the target graph, over {len(pulls)} pull requests:")
-    print(f"  pull request runs that match no pull request: {unmatched}")
-    print(f"  median package test seconds on CI, from {len(next(iter(seconds_by_log.values()), []))} logs: {all_seconds:.0f}")
-    if all_seconds:
-        skipped = [1 - sum(seconds_of.get(name, 0) for name in chosen) / all_seconds for chosen in selected.values()]
-        print(f"  share of those seconds a pull request would skip: median {statistics.median(skipped):.0%}")
-    print(f"  pull requests that change a build-wide file, and so run everything: {build_wide}")
-    print("  slowest test targets, with their seconds, their failed tests, and the pull requests that still run them:")
-    for name in sorted(test_targets, key=lambda name: -seconds_of.get(name, 0))[:8]:
-        still = sum(1 for chosen in selected.values() if name in chosen)
-        print(f"    {name:28} {seconds_of.get(name, 0):5.0f} s  {failures_by_target[name]:3} failed  {still} of {len(pulls)}")
+    print("\nFor the share of package test time a narrower run would skip over recent merged pull requests, run:")
+    print("  python3 scripts/ci-select.py replay")
 
 
 if __name__ == "__main__":

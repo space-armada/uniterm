@@ -51,7 +51,8 @@ final class RoutingFixture {
   /// made. A file that starts with `ask` asks a question, and one that starts with `refuse` is
   /// refused. `prepareLog` records each read off the main actor.
   init(
-    terminalAlsoOpensText: Bool = false, pathKind: @escaping PathKindReader = DiskLook.kind
+    terminalAlsoOpensText: Bool = false, pathKind: @escaping PathKindReader = DiskLook.kind,
+    types: any ContentTypeSystem = SystemContentTypes()
   ) throws {
     directory = URL(fileURLWithPath: NSTemporaryDirectory())
       .appendingPathComponent("uniterm-routed-\(UUID().uuidString)", isDirectory: true)
@@ -161,7 +162,8 @@ final class RoutingFixture {
 
     opener = RoutedOpener(
       windows: windows, declarations: declarations, factories: factories,
-      look: testLook(pathKind: pathKind), patience: patient, preparations: preparations,
+      look: testLook(types: types, pathKind: pathKind), patience: patient,
+      preparations: preparations, types: types,
       store: SavedChoiceStore(defaults: defaults),
       confirmBatch: { question, _ in
         box.asked.append(question.title)
@@ -671,6 +673,38 @@ final class RoutedOpenerTests: XCTestCase {
     }
   }
 
+  /// Catches an Open With that refuses a file matched only through its extension, or whose saved
+  /// pick the next plain open ignores. Clearing the pick returns the file to the rank.
+  func testAPickSavedForAFileMatchedThroughItsExtensionDecidesTheNextOpen() async throws {
+    let fixture = try RoutingFixture(terminalAlsoOpensText: true, types: UnrelatedMarkdownTypes())
+    addTeardownBlock { @MainActor in fixture.cleanUp() }
+    let file = try fixture.textFile("a.md")
+
+    let saving = await fixture.opener.openWithChoice(file, from: nil) { model, _ in
+      model.selection = "terminal"
+      model.alwaysUse = model.canSaveChoice
+      return model.confirm()
+    }
+
+    XCTAssertTrue(saving.failures.isEmpty, "\(saving.failures)")
+
+    _ = await fixture.opener.open([file], from: nil)
+    XCTAssertEqual(fixture.box.made.last?.title, "terminal")
+
+    var stored: OpenWithModel.StoredChoice?
+
+    _ = await fixture.opener.openWithChoice(file, from: nil) { model, _ in
+      stored = model.storedChoice
+      model.clearSavedChoice()
+      return .cancelled
+    }
+
+    XCTAssertEqual(stored, .used)
+
+    _ = await fixture.opener.open([file], from: nil)
+    XCTAssertEqual(fixture.box.made.last?.title, "viewer")
+  }
+
   /// Catches a window opened by the routed path that borrows the active window's directory.
   func testWindowSetOpensARoutedWindowWithoutADirectory() throws {
     let fixture = try makeFixture()
@@ -884,4 +918,24 @@ final class RoutedOpenerTests: XCTestCase {
     XCTAssertEqual(fixture.box.asked.last, "Open a.pdf?")
     XCTAssertEqual(fixture.box.made.map(\.title).last, "ask")
   }
+}
+
+/// Types a `.md` file as something unrelated to text, as another app's claim on the extension does.
+/// The extension still names plain text. Every other file keeps the system's answer.
+private struct UnrelatedMarkdownTypes: ContentTypeSystem {
+  private let system = SystemContentTypes()
+
+  func identifier(of url: URL) -> String? {
+    url.pathExtension == "md" ? "com.unknown.md" : system.identifier(of: url)
+  }
+
+  func identifiers(forExtension ext: String) -> [String] {
+    ext == "md" ? ["com.unknown.md", "public.plain-text"] : system.identifiers(forExtension: ext)
+  }
+
+  func conforms(_ identifier: String, to other: String) -> Bool {
+    identifier == other || system.conforms(identifier, to: other)
+  }
+
+  func isKnown(_ identifier: String) -> Bool { system.isKnown(identifier) }
 }

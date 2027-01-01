@@ -2778,6 +2778,11 @@ Earlier fix: "Wait for the reference scroll view to move in the image viewer scr
   the notifications came from `ThemeWidgetControlViewService`, an AppKit helper. Whether pid 13552 was that helper, or a
   full-screen test ran before this one, was not checked. See
   `spec/bugs/20261230-a-full-screen-test-makes-the-next-ui-tests-lose-keys.md`.
+- The lead's cause, 2026-12-31: a pointer left resting where the green button was, not full screen itself. The tests
+  that click that button are in `PaneInspectorUITests` and `BrowserFullscreenUITests`, and they now move the pointer
+  away as they end. This does not explain the 2026-12-01 sighting as far as is known. That shard started this class
+  after `ScriptRunUITests`, which clicks no green button on the current tree. That date's tree and the pointer's place
+  then were not checked.
 - Evidence: the frontmost lines show Finder at the test's start and uniterm activated at 04:46:16.412, with no later
   activation. The key-window lines show window 431 became key at 04:46:16.721 and window 444 at 04:46:17.876. No
   `window_resigned_key` followed, so no other app or panel took the keyboard.

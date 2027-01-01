@@ -1,12 +1,13 @@
 # The test of a file of marks after a restore fails in the package suite
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, in a bug sweep's baseline run of every package test in the test VM
-**Validation:** seen once, in a full run. Not run alone or a second time, so whether it fails every time is not known
 **Purpose:** the test catches a restore that switches the token filter off or leaves a program's marks in force, per
 its doc comment in `Packages/UnitermKit/Tests/TerminalSurfaceTests/TerminalCommandTests.swift`, lines 757-758.
-**Reach:** anyone who runs the package tests on this branch, and the CI job of a pull request whose plan names
-`TerminalSurfaceTests`.
+**Reach:** anyone who runs this test in the test VM, where `scripts/ui-test-vm-guest.sh` writes `~/.hushlogin` before
+every run, or on an account whose home holds that file. Whether a CI runner is affected was not checked.
+**Estimate:** small; no open design decisions. One test in one file.
 
 ## Observed
 
@@ -26,23 +27,31 @@ The two assertions before them passed, so the `cat` ran and its output was right
 
 ## Cause
 
-Not known. The commit "Show a restored terminal tab's saved output before the new session's own" last changed this
-test. Whether the entry for the login lines depends on timing, such as when the shell's first prompt mark arrives, has
-not been checked.
+The test expects an entry that exists only when something is written between the replayed text and the shell's first
+prompt mark. In this test only `login` writes there, with its "Last login" line, and it writes nothing when the
+account's home holds `.hushlogin`. The test does not allow for that.
+
+The commit "Show a restored terminal tab's saved output before the new session's own" added the expectation, while the
+VM still printed the line. The later commit "Keep the login time out of the UI-test VM's terminals" made the VM's guest
+script write `.hushlogin`. The failure is not timing dependent. The product behaves correctly in both cases.
 
 ## Repro
-
-```sh
-make test-package-changed BASE=upstream/main
-```
-
-Expected: every test passes. Actual, once: the failure above. To run the test alone in the VM:
 
 ```sh
 scripts/run-ui-tests-in-vm.sh test-package-select PACKAGE_TESTS='TerminalCommandTests/testAFileOfMarksChangesNothingAfterARestore'
 ```
 
+Expected: the test passes. Actual, 2026-12-31: the failure above, every time.
+
+- Alone, as above: failed.
+- With its class, 55 tests: this test failed and the other 54 passed.
+- Alone, from a scratch copy of the checkout whose guest script removed `.hushlogin` instead of writing it: passed.
+
 ## Fix
 
-Not chosen. Find first whether the test fails alone, and whether it fails every time. A test that fails only sometimes
-follows the rules in `spec/flaky-tests.md`.
+The test now has `.zshrc` run `echo greeting` before the restore, so the entry for rows of no command exists with or
+without `.hushlogin`. All four expected entries and every assertion are unchanged. Only
+`Packages/UnitermKit/Tests/TerminalSurfaceTests/TerminalCommandTests.swift` changed, and the product behaves as before.
+
+The test passed in the test VM with `.hushlogin`, and also from a scratch copy of the checkout whose guest script removed
+the file.

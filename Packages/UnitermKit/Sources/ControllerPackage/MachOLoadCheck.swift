@@ -9,6 +9,11 @@ import PathNames
 /// dynamic linker would let code the descriptor does not cover load first, so each is refused. An
 /// entry whose boundary cannot be read is refused too, and is never run with a weaker guarantee.
 ///
+/// A load is matched to the packaged files by exact spelling, from the text alone. dyld finds a
+/// file under other spellings, such as one with an empty name or another case, and would load a
+/// library the check never read. So a path inside the package that could name a listed file another
+/// way, or that holds a character outside ASCII, is refused.
+///
 /// It reads the load commands only. Code that calls dlopen at run time can still load anything
 /// its own privileges allow, and no check of the file can stop that.
 public enum MachOLoadCheck {
@@ -26,6 +31,16 @@ public enum MachOLoadCheck {
   struct Packaged {
     let listed: Set<String>
     let read: (String) throws -> Data
+
+    /// Each listed path by its bytes with ASCII case lowered.
+    let spellings: [[UInt8]: String]
+
+    init(listed: Set<String>, read: @escaping (String) throws -> Data) {
+      self.listed = listed
+      self.read = read
+      spellings = Dictionary(
+        listed.map { (MachOLoadCheck.lowered($0), $0) }, uniquingKeysWith: { first, _ in first })
+    }
   }
 
   /// Throws unless the entry and every packaged library it reaches load only packaged files and
@@ -88,7 +103,8 @@ public enum MachOLoadCheck {
           "\(image) loads \(library), which is outside the package and the system")
       }
 
-      let packagedCandidates = candidates.compactMap(packaged).filter(files.listed.contains)
+      let packagedCandidates = try listedPaths(
+        among: candidates.compactMap(packaged), loading: library, image: image, files: files)
 
       guard candidates.contains(where: isSystem) || !packagedCandidates.isEmpty else {
         throw ControllerPackageError.loadBoundary(
@@ -107,6 +123,42 @@ public enum MachOLoadCheck {
           files: files, checked: &checked, depth: depth + 1)
       }
     }
+  }
+
+  /// The candidates inside the package that are listed paths, spelled as listed. One that names
+  /// nothing listed is left out, since a system library may be looked for beside a packaged search
+  /// path.
+  private static func listedPaths(
+    among candidates: [String], loading library: String, image: String, files: Packaged
+  ) throws -> [String] {
+    try candidates.filter { path in
+      // This comes before the listed paths are asked, since a set of strings compares by canonical
+      // equivalence and holds U+212A, the Kelvin sign, to be a `K`.
+      guard path.utf8.allSatisfy({ $0 < 0x80 }) else {
+        throw ControllerPackageError.loadBoundary(
+          "\(image) loads \(library), which the package does not hold: \(path) has a character "
+            + "outside ASCII. Name the file, and any folder searched for it, as the files list "
+            + "spells it")
+      }
+
+      if files.listed.contains(path) { return true }
+
+      // Empty names, `.`, and `..` are folded away. A path that climbs out of the package names no
+      // listed file.
+      if let folded = normalized(resolved(inPackage: [path])).flatMap(packaged),
+        let listed = files.spellings[lowered(folded)]
+      {
+        throw ControllerPackageError.loadBoundary(
+          "\(image) loads \(library), which names the packaged file \(listed) by another spelling. "
+            + "Name the file, and any folder searched for it, as the files list spells it")
+      }
+
+      return false
+    }
+  }
+
+  private static func lowered(_ path: String) -> [UInt8] {
+    path.utf8.map { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) ? $0 + 32 : $0 }
   }
 
   /// The first name of a resolved path that lies inside the package.

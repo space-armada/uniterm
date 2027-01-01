@@ -58,7 +58,7 @@ final class TabCommandsTests: XCTestCase {
   private let tabbed: [(typeID: String, keysOff: Set<String>)] = [
     ("terminal", []),
     ("data-viewer", []),
-    ("map-viewer", ["tab-1", "tab-2", "tab-3"]),
+    ("map-viewer", ["tab-1", "tab-2", "tab-3", "last-tab"]),
     ("browser", []),
     ("image-viewer", ["last-tab"]),
     ("text-viewer", []),

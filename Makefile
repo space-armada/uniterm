@@ -119,6 +119,9 @@ xcodebuild_into = xcodebuild -project uniterm.xcodeproj -scheme uniterm \
 	-clonedSourcePackagesDirPath $(SOURCE_PACKAGES) $(xcode_swiftpm_ci_flags)
 XCODEBUILD := $(call xcodebuild_into,$(DERIVED_DATA))
 XCODEBUILD_TEST := $(call xcodebuild_into,$(TEST_DERIVED_DATA))
+# Goes ahead of the first swift test of a recipe, with that run's scratch folder, so none links the
+# Ghostty that an earlier build did.
+drop_objects = cd $(PACKAGE_DIR) && ../../scripts/drop-ghostty-objects.sh ../../$(1)
 # Goes ahead of every Xcode build, so none reuses a GhosttyKit module compiled from another header.
 drop_modules = scripts/drop-ghosttykit-modules.sh "$(DERIVED_DATA)"
 drop_test_modules = scripts/drop-ghosttykit-modules.sh "$(TEST_DERIVED_DATA)"
@@ -180,6 +183,7 @@ test: test-ci test-package test-helper-sandbox test-app ## Run CI gating, packag
 # the unified log quarantines the main test process, and a quarantined process reads nothing back.
 .PHONY: test-package
 test-package: ghostty ## Run the package tests with swift test, each test under TEST_TIME_LIMIT seconds, then the log store tests in a process of their own. A test past the limit keeps its evidence in .build/test-hangs
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --skip LogStoreTests --skip BrowserInspectorSmokeTests
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
@@ -195,6 +199,7 @@ package_shard_0_targets := ^(BrowserAppletTests|BrowserInspectorTests|ExecDriver
 .PHONY: test-package-shard
 test-package-shard: ghostty ## Run one half of the package tests, e.g. make test-package-shard SHARD=0. Together the two halves run what test-package runs
 	if [[ "$(SHARD)" != 0 && "$(SHARD)" != 1 ]]; then echo "Error: SHARD must be 0 or 1" >&2; exit 1; fi
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	if [[ "$(SHARD)" == 0 ]]; then \
 		cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 			swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter '$(package_shard_0_targets)' --skip LogStoreTests --skip BrowserInspectorSmokeTests; \
@@ -210,6 +215,7 @@ test-package-shard: ghostty ## Run one half of the package tests, e.g. make test
 .PHONY: test-package-select
 test-package-select: ghostty ## Run only the named package tests, e.g. make test-package-select PACKAGE_TESTS='LayoutStoreTests'
 	$(if $(strip $(value PACKAGE_TESTS)),,$(error PACKAGE_TESTS is empty. Name the tests to run, or use make test-package for all of them))
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(foreach t,$(value PACKAGE_TESTS),--filter $(call shell_quote,$(t)))
 
@@ -220,6 +226,7 @@ test-package-select: ghostty ## Run only the named package tests, e.g. make test
 # in a sandbox cannot start WebKit.
 .PHONY: test-webkit-smoke
 test-webkit-smoke: ghostty ## Run the WebKit smoke tests against real web views and rewrite this build's entry in the compatibility record (commit the result)
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_WEBKIT_RECORD="$(WEBKIT_RECORD)" $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter BrowserInspectorSmokeTests
 
@@ -234,6 +241,7 @@ log_store_filter = ^($(subst $(space),|,$(log_store_targets)))\..*LogStoreTests
 .PHONY: test-package-planned
 test-package-planned: ghostty ## Run the named package test targets as CI runs them, e.g. make test-package-planned PACKAGE_TARGETS='AtomicFileTests ThemeTests'
 	$(if $(strip $(PACKAGE_TARGETS)),,$(error PACKAGE_TARGETS is empty. Name the test targets to run, or use make test-package for all of them))
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	cd $(PACKAGE_DIR) && $(keep_test_hangs) ../../scripts/run-swift-tests.sh $(TEST_TIME_LIMIT) \
 		swift test --scratch-path ../../$(SWIFTPM_SCRATCH) $(swiftpm_ci_flags) --filter '$(planned_filter)' --skip LogStoreTests --skip BrowserInspectorSmokeTests
 	if [[ -n "$(log_store_targets)" ]]; then \
@@ -259,6 +267,7 @@ test-helper-sandbox: build ## Run each helper's sandbox probe and samples, the l
 	test -x "$(abspath $(DERIVED_DATA))/Build/Products/$(CONFIGURATION)/uniterm.app/Contents/Helpers/ChildGuard"
 	test -x "$(abspath $(DERIVED_DATA))/Build/Products/$(CONFIGURATION)/uniterm.app/Contents/Helpers/LookupHelper"
 	scripts/check-sandbox-off.sh "$(abspath $(DERIVED_DATA))/Build/Products/$(CONFIGURATION)/uniterm.app"
+	$(call drop_objects,$(SWIFTPM_SCRATCH))
 	cd $(PACKAGE_DIR) && \
 		UNITERM_IMAGE_HELPER="$(abspath $(DERIVED_DATA))/Build/Products/$(CONFIGURATION)/uniterm.app/Contents/Helpers/ImageDecoder" \
 		UNITERM_DOCUMENT_HELPER="$(abspath $(DERIVED_DATA))/Build/Products/$(CONFIGURATION)/uniterm.app/Contents/Helpers/DocumentDecoder" \
@@ -270,6 +279,7 @@ test-helper-sandbox: build ## Run each helper's sandbox probe and samples, the l
 
 .PHONY: fuzz
 fuzz: ghostty ## Fuzz the table, GeoJSON reader, GeoJSON patcher, wire, list wire, exec frame, lookup wire, controller, policy, declaration, form spec, and PDF readers under ASan. Slow, so make ci skips it
+	$(call drop_objects,$(FUZZ_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_FUZZ_ITERATIONS=$(FUZZ_ITERATIONS) \
 		swift test --sanitize=address --scratch-path ../../$(FUZZ_SCRATCH) \
 		--filter TableFuzzTests --filter GeoJSONFuzzTests --filter GeoJSONPatcherFuzzTests --filter ImageWireFuzzTests \
@@ -284,6 +294,7 @@ fuzz: ghostty ## Fuzz the table, GeoJSON reader, GeoJSON patcher, wire, list wir
 MAP_COST_MIB ?= 1,4,8,16,20,24,28,32
 .PHONY: map-cost
 map-cost: ghostty ## Measure the map's decoder and edit costs in an optimized build. Prints numbers and asserts almost nothing
+	$(call drop_objects,$(MAP_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_MAP_COST=1 UNITERM_MAP_COST_MIB=$(MAP_COST_MIB) \
 		swift test -Xswiftc -O --scratch-path ../../$(MAP_COST_SCRATCH) \
 		--filter MapEditCostTests
@@ -294,6 +305,7 @@ map-cost: ghostty ## Measure the map's decoder and edit costs in an optimized bu
 # so the helper is optimized too.
 .PHONY: page-draw-cost
 page-draw-cost: ghostty ## Measure the time to show a page of a large PDF in an optimized build. Prints numbers, asserts every page loads
+	$(call drop_objects,$(MAP_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_PAGE_DRAW_COST=1 \
 		swift test -Xswiftc -O --scratch-path ../../$(MAP_COST_SCRATCH) \
 		--filter PageDrawCostTests
@@ -306,6 +318,7 @@ page-draw-cost: ghostty ## Measure the time to show a page of a large PDF in an 
 # with -O. Each run is one process, so run it again for more samples.
 .PHONY: palette-cost
 palette-cost: ghostty ## Measure the palette's main-thread send and apply, the worker's time, and the applet's report at 1,000 and 10,000 tabs in an optimized build. Prints numbers, asserts counts
+	$(call drop_objects,$(MAP_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_PALETTE_COST=1 \
 		swift test -Xswiftc -O --scratch-path ../../$(MAP_COST_SCRATCH) \
 		--filter PaletteCostTests
@@ -317,6 +330,7 @@ palette-cost: ghostty ## Measure the palette's main-thread send and apply, the w
 # package tests with -O, so the helper is optimized too.
 .PHONY: folder-listing-cost
 folder-listing-cost: ghostty ## Measure the time to list large folders in an optimized build. Prints numbers, asserts counts
+	$(call drop_objects,$(MAP_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_FOLDER_LISTING_COST=1 \
 		swift test -Xswiftc -O --scratch-path ../../$(MAP_COST_SCRATCH) \
 		--filter FolderListingCostTests
@@ -329,6 +343,7 @@ folder-listing-cost: ghostty ## Measure the time to list large folders in an opt
 # was optimized, and asserts counts only.
 .PHONY: canvas-layout-cost
 canvas-layout-cost: ghostty ## Measure the diagram module's layered layout of 200 nodes and 300 edges in a build that optimizes Swift and C. Prints numbers, asserts counts
+	$(call drop_objects,$(CANVAS_LAYOUT_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_CANVAS_LAYOUT_COST=1 \
 		swift test -Xswiftc -O -Xcc -O2 --scratch-path ../../$(CANVAS_LAYOUT_COST_SCRATCH) \
 		--filter CanvasLayoutCostTests
@@ -340,6 +355,7 @@ canvas-layout-cost: ghostty ## Measure the diagram module's layered layout of 20
 DATA_FOOTPRINT_MIB ?= 8,32,128,512
 .PHONY: data-footprint
 data-footprint: ghostty ## Measure the process footprint of loaded data files against the bytes their leases were charged, in an optimized build. Prints numbers, asserts counts
+	$(call drop_objects,$(MAP_COST_SCRATCH))
 	cd $(PACKAGE_DIR) && UNITERM_DATA_FOOTPRINT=1 UNITERM_DATA_FOOTPRINT_MIB=$(DATA_FOOTPRINT_MIB) \
 		swift test -Xswiftc -O --scratch-path ../../$(MAP_COST_SCRATCH) \
 		--filter DataFootprintTests

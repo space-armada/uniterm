@@ -359,13 +359,93 @@ final class FileReplacementTests: XCTestCase {
       if becomesReadable {
         try assertKept(result, appeared: false, url, holds: "locked")
       } else {
-        // The system refuses the replacement too. Its own error reaches the caller, which would
-        // otherwise ask about a change that never happened, over and over.
+        // The system refuses the replacement too. The caller hears that the file may not be written,
+        // and not of a change that never happened, which it would ask about over and over.
         guard case .failure(let error) = result else { return XCTFail("replaced a locked file") }
 
-        XCTAssertFalse(error is FileReplacement.TargetChanged, "\(error)")
+        XCTAssertTrue(error is FileReplacement.NotWritable, "\(error)")
       }
     }
+  }
+
+  // MARK: A file the user may not write
+
+  private static func changeAccessList(_ arguments: [String], _ url: URL) throws {
+    let chmod = try Process.run(
+      URL(fileURLWithPath: "/bin/chmod"), arguments: arguments + [url.path])
+
+    chmod.waitUntilExit()
+    XCTAssertEqual(chmod.terminationStatus, 0, "chmod \(arguments)")
+  }
+
+  /// Saves over `url`, which holds "old", and returns the refusal. The file must be left whole.
+  private func refusal(over url: URL, _ message: String) throws -> (any Error)? {
+    let result = FileReplacement.writeSynchronously(
+      Data("new".utf8), to: url, over: .bytes(Data("old".utf8)))
+
+    XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "old", message)
+
+    guard case .failure(let error) = result else {
+      XCTFail("\(message): the write passed")
+      return nil
+    }
+
+    return error
+  }
+
+  /// Catches a refusal that gets the system's words, which name the folder although it is the file
+  /// that may not be written.
+  func testAFileTheUserMayNotWriteIsRefusedAsSuch() throws {
+    let readOnly = try file("read-only.txt", "old")
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: readOnly.path)
+
+    let denied = try file("denied.txt", "old")
+    try Self.changeAccessList(["+a", "\(NSUserName()) deny write"], denied)
+    addTeardownBlock { try Self.changeAccessList(["-N"], denied) }
+
+    let locked = try file("uchg.txt", "old")
+    XCTAssertEqual(chflags(locked.path, UInt32(UF_IMMUTABLE)), 0)
+    addTeardownBlock { XCTAssertEqual(chflags(locked.path, 0), 0) }
+
+    for url in [readOnly, denied, locked] {
+      let name = url.lastPathComponent
+      let error = try refusal(over: url, name)
+
+      XCTAssertTrue(error is FileReplacement.NotWritable, "\(name): \(String(describing: error))")
+      XCTAssertEqual(try leftovers(), [], name)
+    }
+  }
+
+  /// Catches a file that may be written, and only not deleted, being said to refuse writes.
+  func testAFileThatOnlyDeniesDeleteIsNotSaidToRefuseWrites() throws {
+    let url = try file("kept.txt", "old")
+    try Self.changeAccessList(["+a", "\(NSUserName()) deny delete"], url)
+
+    // The failed replacement can leave its staged file, which takes the access list with it.
+    let folder = try XCTUnwrap(folder)
+    addTeardownBlock { try Self.changeAccessList(["-R", "-N"], folder) }
+
+    let error = try refusal(over: url, "deny delete")
+
+    XCTAssertFalse(error is FileReplacement.NotWritable, "\(String(describing: error))")
+  }
+
+  /// Catches a failure that is not about permission being reworded because the file a link leads to
+  /// may not be written.
+  func testALinkToAReadOnlyFileKeepsItsOwnError() throws {
+    let target = try file("target.txt", "old")
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: target.path)
+
+    let link = folder.appendingPathComponent("link.txt")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+    let error = try refusal(over: link, "link")
+
+    XCTAssertEqual(
+      (error as? CocoaError)?.code, .fileNoSuchFile, "\(String(describing: error))")
+    XCTAssertEqual(
+      try FileManager.default.destinationOfSymbolicLink(atPath: link.path), target.path)
+    XCTAssertEqual(try leftovers(), [])
   }
 
   /// Catches a file written again after the comparison, while the caller's check ran.

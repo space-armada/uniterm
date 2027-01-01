@@ -7,10 +7,9 @@ to 1102), and [UTERM-018](../proposals/UTERM-018-open-in-nearest-capable-pane.md
 [ADR-19](../adr/ADR-19-exact-file-names.md) P1, lines 22 to 24, has uniterm act on the exact name it was given.
 **Reach:** a user who Command-clicks a printed absolute path that holds an emoji, a symbol such as `°` or `→`, a comma,
 an apostrophe, or parentheses after a space, such as in `ls "$PWD"/*` or a tool's output.
-**Estimate:** medium, a Ghostty patch and an integration test. Open design calls: whether to leave, refuse, or widen;
-which characters a wider pattern takes, U+FFFD among them; and for a refusal, when it applies and what it says. A
-second reading on 2026-12-30 added two for a wider pattern: closing punctuation after a path, and joined emoji. See
-"Critique 2026-12-30".
+**Estimate:** medium, a Ghostty patch with its tests, a change to `TerminalLinks.swift`, and an integration test. Open
+design calls: whether U+FFFD is taken and what a click on it does, and how a click treats the joiner and tag characters
+inside an emoji. See "Sweep triage on 2026-12-31".
 
 ## Observed
 
@@ -126,3 +125,93 @@ is a patch to Ghostty's link pattern.
 Still open: whether U+FFFD is among the symbols taken, which
 [paths repaired before uniterm sees them](20261224-paths-repaired-before-uniterm-sees-them-can-open-another-file.md)
 bears on.
+
+## Sweep triage on 2026-12-31: needs design
+
+No Ghostty build and no test run. The pinned `url.zig` was fetched and its pattern was run in Ruby's Onigmo, without
+one variable-length lookbehind of the bare relative branch. Ghostty uses Oniguruma. The pin and the patches still leave
+`url.zig` alone, so the real-surface rows under "Observed" stand. Every cut in that table showed again in the probe.
+
+### Settled by "Decided 2026-12-31"
+
+- The pattern is widened. There is no refusal of cut links in general.
+- Closing punctuation stays out, since it is neither an emoji nor a symbol.
+- A comma, an apostrophe, U+2019 as in `Bob’s.txt`, a dash, and `Copy (2)` stay cut. So does a name that ends in a
+  symbol or an emoji, such as `/tmp/50°`.
+- Box-drawing characters are symbols, so the words take one inside a path. The end rule keeps a closing table border
+  out. `/tmp/x.txt│next`, with no spaces, becomes one link. Worth confirming when the calls below are asked.
+
+### Open design calls
+
+U+FFFD. It is a symbol by Unicode's category, and the Decided section holds it open.
+[ADR-19](../adr/ADR-19-exact-file-names.md) does not settle it: nothing records whether C1 covers a byte the linked
+libghostty replaced.
+
+- Recommended: take it anywhere in a path, the end included, and refuse a click on a plain path that holds it, saying
+  why. No wrong file opens. A file really named with U+FFFD stays unopenable by click. It needs an exception to the end
+  rule, or the byte FF row above still cuts.
+- Leave it out. Both rows with U+FFFD or the byte FF keep opening the shorter name.
+- Take it and open. A name with a bad byte then opens the file really named with U+FFFD, which is the text case of
+  [paths repaired before uniterm sees
+  them](20261224-paths-repaired-before-uniterm-sees-them-can-open-another-file.md).
+- Take it and ask before opening. The user has to judge which file is meant.
+
+Joined emoji. The pattern must take U+200D, and the tag characters of a subdivision flag, to take such an emoji.
+`isShowable` then refuses the link as `.format`, so the click needs a rule.
+
+- Recommended: allow them only inside a well-formed emoji sequence, and refuse them anywhere else. The printed file
+  opens. A sequence the font cannot join draws as separate emoji, which looks like a name without the joiner.
+- Keep the refusal. No wrong file opens, and no such name opens by click.
+- Leave the joiner out of the pattern. The link keeps naming another path.
+
+### Judged without a call
+
+- A segment after a space takes a symbol only when it also holds a character the pattern takes today. Otherwise
+  `/tmp/build ✓ done` and `/tmp/a → b`, which link the first path alone today, become one link.
+- A printed `file:` link takes the same characters. `file:///tmp/a` + an emoji + `.txt` is cut to `file:///tmp/a` today,
+  by the scheme branch. Web addresses stay as they are.
+- The variation selector U+FE0F is part of an emoji and is taken with it. Ruby's `\w` does not match it.
+
+### Files a fix touches
+
+A new patch in `ThirdParty/ghostty-patches` for `src/config/url.zig` with its tests,
+`Packages/UnitermKit/Sources/TerminalApplet/TerminalLinks.swift`, `TerminalLinkTargetTests.swift`, and
+`TerminalSessionIntegrationTests.swift`.
+
+## Critique 2026-12-31
+
+A second reading of the code and the specs upheld the report. It ran sketches of a wider pattern in Ruby, whose regex
+engine is not Ghostty's, and no Ghostty build. The two open calls above stand. It added two more, so four questions go
+to the user together.
+
+1. U+FFFD. Taking it at the end of a link is an exception to the 2026-12-31 answer's own words, "never takes one at
+   the end of a link". Without the exception the byte FF row still opens the shorter name. The refusal in
+   `TerminalLinks.swift` lands with the pattern change or before it, since a pattern that takes U+FFFD with no refusal
+   makes the text case of `20261224-paths-repaired-before-uniterm-sees-them-can-open-another-file.md` reachable.
+2. The joiner and tag characters. `isShowable` serves web addresses and OSC 8 `file:` links too, so the rule goes on
+   the path side, and the question says that OSC 8 `file:` links get it. It relaxes UTERM-015's refusal of "characters
+   that could show as another path", and the comment at `TerminalLinks.swift`, lines 155-157. Leaving the joiner out
+   of the pattern goes against the answer, since a joined emoji is an emoji.
+3. A segment after a space that holds only symbols. The answer takes a symbol "inside a path", and the triage's rule
+   leaves some out, so it is a choice and not a detail. With the rule, `/tmp/My 🎉 Party/x.jpg` still links as
+   `/tmp/My`, which is this bug. Without it, `/tmp/build ✓ done`, `/tmp/a → b`, and `/tmp/dir │ next` each become one
+   wrong link, where the first path is exact today. The rule breaks no link that is exact today. It is also partial:
+   `/tmp/build ✓done` and `/tmp/dir│ next` still become one link.
+4. Box-drawing characters. The answer's words cover them, so `/tmp/x.txt│next`, which links exactly today, would
+   become one link. The 2026-12-30 triage recommended leaving them out. This confirms the answer and does not reopen
+   it.
+
+Which characters are symbols. The answer does not limit symbols to those outside ASCII. A pattern that takes every
+symbol, the ASCII `<`, `>`, `|`, `^`, and backtick included, breaks links that are exact today:
+`<path>/tmp/x.txt</path>` becomes `/tmp/x.txt</path`, and `cat </tmp/in.txt>/tmp/out.txt` becomes one link. Symbols
+outside ASCII keep those exact. The patch's tests pin that.
+
+Also for the fix.
+
+- The end rule treats U+FE0F, U+200D, U+20E3, skin tones, and tag characters as part of the emoji, so no link ends
+  partway through one. Ghostty's engine may differ from Ruby's on what a word character is, so the patch's tests
+  cover each one in the middle and at the end of a path.
+- `file:` shares its character set with the web schemes in `url.zig`, so the patch splits that branch.
+- `/tmp/a.txt→/tmp/b.txt` becomes one link. That follows from the answer.
+- Commas, apostrophes, and `Copy (2)` stay cut, three of the five kinds the Reach line names. The user settled the
+  comma and the apostrophe. Parentheses are named only in an option. The Reach line narrows when the bug closes.

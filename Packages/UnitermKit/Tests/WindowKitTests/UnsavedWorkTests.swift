@@ -15,6 +15,12 @@ final class UnsavedWorkTests: XCTestCase {
   private var windows: WindowSet?
   private var asked: [UnsavedQuestion] = []
   private var answer = UnsavedAnswer.cancel
+
+  /// Runs once, while the next unsaved question is up.
+  private var whileAsked: (() throws -> Void)?
+
+  private var whileConfirming: (() -> Void)?
+  private var confirmsQuit = true
   private let log = AppletLog()
   private var made: [FakeApplet] { log.made }
 
@@ -33,10 +39,22 @@ final class UnsavedWorkTests: XCTestCase {
     let log = log
 
     let set = WindowSet(
-      confirmer: { _, _ in true },
+      confirmer: { [unowned self] _, _ in
+        whileConfirming?()
+        return confirmsQuit
+      },
       unsavedConfirmer: { [unowned self] question, _ in
-        asked.append(question)
-        return answer
+        answerQuestion(question)
+      },
+      makePoppedController: { identifier, pane, applet in
+        try MainWindowController(
+          appearance: appearance, settings: store, identifier: identifier, startingWith: applet,
+          preservingPane: pane, directories: .testing()
+        ) { _, _ in
+          let applet = FakeApplet()
+          log.made.append(applet)
+          return applet
+        }
       },
       makeController: { identifier, _ in
         try MainWindowController(
@@ -52,13 +70,22 @@ final class UnsavedWorkTests: XCTestCase {
     return set
   }
 
+  private func answerQuestion(_ question: UnsavedQuestion) -> UnsavedAnswer {
+    asked.append(question)
+
+    let during = whileAsked
+    whileAsked = nil
+    XCTAssertNoThrow(try during?())
+
+    return answer
+  }
+
   /// Opens a window with two panes, the second holding unsaved work.
   private func twoPanes() throws -> MainWindowController {
     let set = makeWindows()
     let controller = try set.open()
     controller.unsavedConfirmer = { [unowned self] question, _ in
-      asked.append(question)
-      return answer
+      answerQuestion(question)
     }
     controller.openPane(.terminalShell, axis: .row)
     made[1].holdUnsaved("places.geojson")
@@ -194,6 +221,146 @@ final class UnsavedWorkTests: XCTestCase {
     let saved = await set.shouldQuit()
     XCTAssertTrue(saved)
     XCTAssertEqual(made[1].saves, 2)
+  }
+
+  /// Catches a quit that leaves a pane a program opens in another window open to its edits until
+  /// the next question, which those edits then bring on.
+  func testAPaneAddedToAnotherWindowDuringAQuitQuestionIsSettlingAtOnce() async throws {
+    let set = makeWindows()
+    try set.open()
+    let other = try set.open()
+    made[0].holdUnsaved("a.geojson")
+
+    var during: [Bool]?
+    whileAsked = { [unowned self] in
+      other.openPane(.terminalShell, axis: .row)
+      during = made.count == 3 ? made[2].settlingTold : nil
+    }
+
+    answer = .discard
+    let quit = await set.shouldQuit()
+
+    XCTAssertTrue(quit)
+    XCTAssertEqual(during, [true])
+    XCTAssertEqual(made[2].settlingTold, [true, false])
+  }
+
+  /// Catches a window opened while a quit asks, whose pane is bound before the set holds the
+  /// window.
+  func testAWindowOpenedDuringAQuitQuestionIsSettlingAtOnce() async throws {
+    let set = makeWindows()
+    try set.open()
+    made[0].holdUnsaved("a.geojson")
+
+    var during: [Bool]?
+    whileAsked = { [unowned self] in
+      try set.open()
+      during = made.last?.settlingTold
+    }
+
+    answer = .discard
+    let quit = await set.shouldQuit()
+
+    XCTAssertTrue(quit)
+    XCTAssertEqual(made.count, 2)
+    XCTAssertEqual(during, [true])
+    XCTAssertEqual(made[1].settlingTold, [true, false])
+  }
+
+  /// Catches a window close whose saves run with no sheet, where a pane opened meanwhile is not
+  /// held. A pane in another window is not part of that close and is never told.
+  func testAPaneAddedWhileAWindowClosesSavesIsSettlingAtOnce() async throws {
+    let controller = try twoPanes()
+    let other = try XCTUnwrap(windows).open()
+    let window = try XCTUnwrap(controller.window)
+
+    var during: [Bool]?
+    made[1].saveHold = { [unowned self] _ in
+      controller.openPane(.terminalShell, axis: .row)
+      other.openPane(.terminalShell, axis: .row)
+      during = made.count == 5 ? made[3].settlingTold : nil
+    }
+
+    answer = .save
+    XCTAssertFalse(controller.windowShouldClose(window))
+    await finishClosing(controller)
+
+    XCTAssertEqual(during, [true])
+    XCTAssertEqual(made[3].settlingTold, [true, false])
+    XCTAssertEqual(made[4].settlingTold, [])
+  }
+
+  /// Catches a pane held by a question that is no longer up: one added while the running-programs
+  /// confirm is up, between the two looks at the unsaved work.
+  func testAPaneAddedDuringACancelledConfirmIsNotLeftSettling() async throws {
+    let controller = try twoPanes()
+    made[0].isRunningSomething = true
+    controller.confirmer = { [unowned self] _, _ in
+      controller.openPane(.terminalShell, axis: .row)
+      XCTAssertEqual(made.last?.settlingTold, [])
+      return false
+    }
+    let window = try XCTUnwrap(controller.window)
+
+    answer = .discard
+    XCTAssertFalse(controller.windowShouldClose(window))
+    await finishClosing(controller)
+
+    XCTAssertEqual(made.count, 3)
+    XCTAssertEqual(made[2].settlingTold, [])
+
+    confirmsQuit = false
+    whileConfirming = { [unowned self] in
+      controller.openPane(.terminalShell, axis: .row)
+      XCTAssertEqual(made.last?.settlingTold, [])
+    }
+
+    let quit = await windows?.shouldQuit()
+
+    XCTAssertEqual(quit, false)
+    XCTAssertEqual(made.count, 4)
+    XCTAssertEqual(made[3].settlingTold, [])
+  }
+
+  /// Catches a hold counted by window, where a pane popped out during a quit is told twice or is
+  /// released from the wrong window. The one opened during the question is popped out too.
+  func testAPanePoppedOutDuringAQuitQuestionIsReleasedOnce() async throws {
+    let controller = try twoPanes()
+    let set = try XCTUnwrap(windows)
+
+    whileAsked = { [unowned self] in
+      let second = try XCTUnwrap(controller.paneIDs.last)
+      controller.popOutPane(second)
+      let third = try XCTUnwrap(controller.openPane(.terminalShell, axis: .row))
+      controller.popOutPane(third)
+      XCTAssertEqual(set.controllers.count, 3)
+      XCTAssertEqual(made.count, 3)
+    }
+
+    answer = .discard
+    let quit = await set.shouldQuit()
+
+    XCTAssertTrue(quit)
+    XCTAssertEqual(made.map(\.settlingTold), Array(repeating: [true, false], count: 3))
+  }
+
+  /// Catches a pane that is gone by the answer and is left settling.
+  func testAPaneOpenedAndClosedDuringAQuitQuestionIsReleased() async throws {
+    let controller = try twoPanes()
+
+    whileAsked = { [unowned self] in
+      controller.openPane(.terminalShell, axis: .row)
+      controller.dispatch(.close)
+      XCTAssertEqual(made.last?.closed, true)
+      XCTAssertEqual(controller.paneIDs.count, 2)
+    }
+
+    answer = .discard
+    let quit = await windows?.shouldQuit()
+
+    XCTAssertEqual(quit, true)
+    XCTAssertEqual(made.count, 3)
+    XCTAssertEqual(made[2].settlingTold, [true, false])
   }
 
   /// Catches a quit that asks about unsaved work when there is none.

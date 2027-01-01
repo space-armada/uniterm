@@ -7,11 +7,10 @@ write names the file and keeps the earlier one (`spec/proposals/UTERM-054-screen
 doc comment at `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift:3-4`).
 **Reach:** a person who keeps a link in a save folder, types or picks its name in the save panel, and presses Replace.
 Reproduced that way in the app on 2026-12-29, under "Repro".
-**Estimate:** medium; two open design decisions: whether a save over a link writes the file it leads to, replaces the
-link, or stays refused; and, when the link is followed, whether a link to a missing name creates that file or is
-refused. No user answer, ADR, or Decision Log entry settles either for a save through a save panel. A second reading
-on 2026-12-30 added a third: when the link is replaced, whether a link to a folder is replaced too. See "Critique
-2026-12-30".
+**Estimate:** medium; needs-design. The behavior is settled under "Decided 2026-12-31". A second reading found five
+pieces the triage missed: what `seen(at:)` records for a link to a missing name, links that appear after the look,
+where the owner check runs, a shared home for the folder resolution, and a link that cannot be read. It also left one
+choice open, how to read a link's owner on a network volume. See "Critique 2026-12-31".
 
 ## Observed
 
@@ -135,3 +134,66 @@ a link planted in a shared folder cannot aim a save elsewhere. A link to a folde
 
 No design call is left open here. A map's own Save follows every link today, since "Find a map's save file by reading
 links, never by its reported name". Whether it takes the same ownership check was not asked.
+
+## Triage 2026-12-31
+
+Still a bug. A host script built from the current `AtomicFile` and `PathNames` sources wrote over `seen(at:)` of a link
+to a file, to a folder, and to a missing name. All three failed with Cocoa error 4.
+
+These follow from the decision and have one answer each:
+
+- Every link in a chain is checked, not only the first. Otherwise a user's link to another user's link still aims the
+  save. Only links at the file's name are checked. Folder links earlier in the path are followed as they are today, and
+  several of the system's own belong to root.
+- A link that root owns belongs to another user, so it is refused.
+- The check and the follow happen in `FileReplacement`, which every save panel caller uses. A map's own Save passes a
+  path whose links are already followed, so it behaves as it does today.
+- What `seen(at:)` records covers where the links lead. A link pointed elsewhere after the Replace question is a changed
+  target, even when nothing is at the new place.
+- The folder of the followed path is resolved by the file system before the temporary file is placed beside the target,
+  as `MapOnDisk.writtenURL` does, since a `..` in a link's text must not be dropped as text.
+- A link into a folder that is not there fails with a true message. No folder is made.
+- `testALinkToAFolderLeavesTheFolderAndTheLink` keeps requiring the refusal. Its `isFolder` assertion and comment change
+  if the stamp follows the link.
+
+The fix touches `AtomicFile/FileReplacement.swift`, `AtomicFile/LinkFollowing.swift`, and `Tests/AtomicFileTests`. A
+test cannot make a link that another user owns, so the owner to compare with has to be passed in.
+
+## Critique 2026-12-31
+
+A second reading of the code upheld the report and the ten decisions in "Triage 2026-12-31". It ran no save. It found
+the pieces below, which the triage did not name. Each has one answer except the last, so the fix was not built in the
+sweep that found them.
+
+- A link to a missing name must not look like a free name. `Expected.nothing` carries no location, and `.file(stamp)`
+  treats a missing target as a name to take, at `FileReplacement.swift`, lines 289 and 319. Map Save As skips a second
+  question when the look returns `.nothing`, near `MapViewerApplet.swift`, line 2438. So a link retargeted to a missing
+  name after the panel closes would either be followed with no question, or be refused in a loop with no limit. What
+  `seen(at:)` returns must record the link and where it leads, even when the target is missing. `.nothing` means no
+  entry at the name. A Save As test covers it.
+- `.nothing` and `.bytes` keep refusing a link that appears after the look, as today. A write follows a link only when
+  its expectation recorded one. A map's own Save passes a followed path with those expectations, so it stays as it is
+  only under this rule.
+- The owner check runs before the temporary file is made, and again under the lock. The temporary file sits beside
+  the target, so a check only under the lock would first place the contents in a folder another user chose. The
+  followed path used for the temporary file, the lock, and the replacement is one value.
+- The folder resolution in `MapOnDisk.writtenURL` moves into `AtomicFile`, and the map calls it there, since
+  `AtomicFile` cannot call the map viewer. This adds `MapViewerApplet/MapDiskRead.swift` to the files.
+- A link that cannot be read gets its own refusal. A link of mode 0 fails `open(O_SYMLINK)` and `readlink` with
+  `EACCES`, and `followingLinks` treats it as the end of the chain, so the save would still show the false "doesn't
+  exist" message.
+- A link into a missing folder needs an explicit check. Foundation's own error there names the temporary file.
+- Open choice: some network volumes may refuse to open a link that `readlink` can read. Not checked on SMB or NFS.
+  The options are a fallback of `lstat`, `readlink`, `lstat` with an unchanged identity and change time, or a test on
+  a share first.
+
+Left as it is, and worth saying in the fix's note: a folder link earlier in the path is followed without an owner
+check, as a path typed in the panel is today. On a volume that reports every file as the user's own, owners cannot be
+told apart.
+
+Text in `FileReplacement.swift` that the fix makes false: line 23, "A link to a folder is a link and not a folder";
+line 90, "a link as itself"; line 118, "A link to a folder is not one"; and the doc comments on `seen(at:)` and on
+both `writeSynchronously` functions.
+
+Not asked, and not part of this fix: after a Save As over a link, a map's later plain Saves take the map's own path,
+which has no owner check.

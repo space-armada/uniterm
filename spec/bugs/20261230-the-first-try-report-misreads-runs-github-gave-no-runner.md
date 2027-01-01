@@ -7,11 +7,12 @@
 Branches", line 264, waits for first tries to pass reliably.
 **Reach:** whoever runs `make ci-first-try-report` when `make ci-waiting-evidence` says the next measurement is due,
 and whoever reads the report it feeds. GitHub's hosted macOS pool produces the runs behind items 1 to 3, and GetMac
-jobs come from the `ci/getmac` label or attempt 5, per `.github/workflows/ci.yml` line 497. Any test that passes its
+jobs come from the `ci/getmac` label or attempt 5, per `.github/workflows/ci.yml` line 206. Any test that passes its
 time allowance or ends its process produces item 4. See "Triage on 2026-12-31".
-**Estimate:** medium, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`. One open design
-decision: how the report shows a first try that no job that ran and failed decides. See "Fix", and "Critique
-2026-12-31", which finds that only item 1's display waits on that decision.
+**Estimate:** medium, in `scripts/ci-first-try-report.py` and its fixture in `scripts/test-ci.sh`; needs-design. A second
+reading disputed one choice, naming the running test for any job that was cut off, which blames an innocent test and
+changes what the nightly job records. One branch also waits on a fact from GitHub. See "Estimate on 2026-12-31" and
+"Critique 2026-12-31".
 
 Items 1 to 3 share a cause: the report misreads a run in which GitHub supplied no runner. Item 4 does not share it. It
 is filed here because one reader fixes all four in the same script.
@@ -205,3 +206,95 @@ cancelled by a push. The rate of real failures prints beside them. A run that on
 first try or a proven flake.
 
 No design call is left open here.
+
+## Estimate on 2026-12-31
+
+Still reproduces. A fake `gh` answered with two runs. A run whose only lost job got no runner printed as a failed first
+try and a proven flake. A run whose `swiftpm` got no runner was dropped. A GetMac job was left out of the macOS minutes,
+and the lost job was counted in them. `failing_tests` still returns nothing for the two saved logs. GitHub was not
+called.
+
+The fix is judged against the script after
+[the package section](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md) is removed. All four
+items' parts survive that removal, since none is in the removed code. The two fixes meet in two places: the loop over
+failed jobs, which fills `package_logs`, and the `report:` fixture. `scripts/ci-nightly.py`, `scripts/ci-select.py`, and
+`scripts/check-helper-launches.py` load this script. Only the nightly job uses `failing_tests`.
+
+How each choice that "Decided 2026-12-31" does not name is settled:
+
+- The rate of real failures is taken over the first tries that could be judged: passed, or ran and failed with every job
+  on a runner. It was 6 of 12. The share over all runs is already the percentage on the "ran and failed" row. "Critique
+  2026-12-31" shows that dropping only the runs with no failure is biased.
+- A run goes in the first row that fits: ran and failed, then no runner, then cancelled by a push. This matches the
+  fourth measurement's table.
+- A first try that fits none of the four rows, such as one cancelled by hand, is counted on a line of its own, printed
+  only when it is not zero. Putting it in one of the four would report something that did not happen.
+- A run whose test jobs never started on any attempt is left out, with its count printed.
+- A job that no runner took, or that a push cancelled before it got one, used no machine. It stays out of the minute
+  totals. A rerun in which only `ci` got a runner stays out of the rerun timings. First start to green stays elapsed
+  time.
+- A test counts as started and never finished when its name has a start line and no passed, failed, or skipped line.
+  Matching by count is wrong: in job 156585186766, `testThreeTabsSaveTheListAndOneTabSavesTheSingleForm` started twice,
+  across a restart, and passed once.
+- That name is used for any job that was cut off, a time limit included, as under "Fix". The nightly job then records
+  the test where it records the job's name today.
+
+One fact to check first when building, with the sandbox off: the annotation text of a job cancelled at its time limit.
+Job 155433294907, the `changes` job of run 50380972893, is one. A push also cancels a job that has a runner and steps,
+so the report has to match the time limit's own message, and nothing in the repo records it. Run 48966876233, which the critique
+also cites, is no example: the saved listing shows its `app (0)` job ending `failure`, at a step's time limit.
+
+The `report:` fixture needs a route for `check-runs/<job>/annotations`, jobs answered per attempt, and `runner_id` and
+`steps` on its jobs.
+
+## Critique 2026-12-31
+
+A second reading of the script and the saved answers upheld the report. It did not call GitHub. It disputed one of
+the eight choices in "Estimate on 2026-12-31", so the fix was not built in the sweep that found it.
+
+The disputed choice: naming the test that was running for any job that was cut off, a time limit included. The "Fix"
+section says that only for a process that died. The wider rule names an innocent test. Saved log 150608673608 is run
+48966876233, `app (0)`, which ended as a failure with "The action 'Shard 0 of 3' has timed out after 38 minutes". Its
+one test that started and did not finish is `ImageViewerUITests/testTheImageViewerMenuStepsAndTogglesTheSlideshow`.
+The shard ran out of time on a cold GhosttyKit build, and the test did nothing wrong.
+
+It also goes against text on record. `spec/flaky-tests.md`, in the entry for a UI shard cut off by its 38-minute step,
+says "a step timeout names no test, so it has no Count line". `scripts/ci-nightly.py`, line 239, has a section for
+"Jobs that failed with no test named, or did not finish". In the nightly job the wider rule is worse than in the
+report: lines 319-322 add the job's name only when no test is named, so the shard's name would leave the issue, and
+line 328 would carry the innocent test forward until a fix or a flaky-test entry clears it.
+
+The narrower rule the critique gives:
+
+- Name the tests in xcodebuild's `Failing tests:` list.
+- Name the unfinished test only when its process died or it passed the limit for one test. Logs 158311343386, a WebKit
+  crash, and 156058072964, past the 120 s package limit, are such cases.
+- Name no test when a whole step, shard, or job was cut off or cancelled. The nightly job then still records the job's
+  name. Two of the texts are in the repo: "has timed out after N minutes" in the saved log, and "reached its deadline"
+  at `scripts/run-ui-tests.sh`, line 307. A cancelled job is told by its conclusion, which `failing_tests` does not
+  receive today.
+
+For a crash the nightly job then lists the test in place of the job, which is what item 4 expects. It needs a nightly
+fixture for a crash and one for a cut-off shard, since every nightly case shares one `log.txt` today.
+
+One branch waits on a fact from GitHub: the annotation text of a job that hit its time limit, which tells it from a
+push that cancelled it. A fixture written around a guessed message proves only the guess. Little depends on it. Of 21
+saved jobs cancelled with a runner and steps, only 155433294907 is known to have hit a job limit, and its run changed
+only a bug file. One read-only call settles it. Without that call the branch is left out, such a run shows on the
+line for a first try in none of the four rows, and that part stays open.
+
+The other choices stand, with these requirements.
+
+- The rate of real failures is 6 of 12, as "Decided 2026-12-31" and the critique it answers say. Its line states its
+  denominator, such as "of the 12 first tries where every job got a runner", or 8 failures in a row and 6 in the rate
+  look like a mistake. The old "first try failed" percentages do not compare with it.
+- The line for a first try in none of the four rows also takes a run where only `ci` itself failed with no other job
+  unpassed. Such a run must not land in "passed".
+- The count of runs left out says "its test jobs never started", not "no runner", and does not mix in runs that
+  changed only documents.
+- Skipped counts as finished, which agrees with `20261228-a-skipped-test-resets-a-flaky-test-streak.md`. Tests match
+  by name.
+- Lines 303, 310, 311, and 385-396 change together, so that "proven flake" and "passed on a rerun" cover only first
+  tries that ran and failed. Line 338 needs a guard against a total of zero.
+- The best check of the whole fix is the fourth window again, which should print 6, 49, 8, and 3 of 66, and 6 of 12.
+  It needs GitHub.

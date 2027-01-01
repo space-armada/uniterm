@@ -1,8 +1,10 @@
 # "Power", "permission", and "capability" name one thing in the messages a script author sees
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large; it changes script-facing text across several modules. Open: whether the names an author types follow
-the words. The word for a power and the word for a build feature have a recorded choice whose maker is not confirmed.
+**Estimate:** large; needs-design. It changes wording alone, with no typed name, key, wire, or saved format, but it
+crosses nine modules and no test can prove that every string was caught. One decision is open: the word for the
+powers that `--allow` grants, where "power" alone would make several messages false. The exact REPL title is settled
+with it. See "Triage 2026-12-31" and "Critique 2026-12-31".
 **Observed:** 2026-12-24
 **Purpose:** the refusals and help text tell a script author what a program must declare and what the user must allow,
 in one word per thing (`spec/adr/ADR-17-interface-consistency.md`, P3, lines 38-40; `docs/interface-guidelines.md`,
@@ -221,3 +223,83 @@ program declares, and "permission" for the user's approval of it. `declare-permi
 their names, as the user chose on 2026-11-13. The REPL's menu item is retitled.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+Still reproduces. `ControllersWindowTests`, `ScriptInputKindTests`, `ScriptInputFileTests`, `ControllerRunTests`,
+`ScriptLintCommandTests`, and `ControllerDescriptorTests` passed in the VM, 125 tests. Some of them assert the wrong
+words, such as "needs the input-file permission", "no --allow capabilities", and "--allow net is not a capability".
+
+The estimate drops from large to medium. The larger size rested on renaming typed names, which "Decided 2026-12-31"
+rules out. The sweep still crosses modules.
+
+What the recorded decisions settle for the fix:
+
+- Every typed or program-read name stays. That covers `{:kind :capability}`, `restart-with-capabilities`, the
+  `permission-missing` and `unsupported-capability` error kinds, and the REPL's `capabilities` inspection key. Prose
+  about a `:capability` entry calls it a power and still quotes the kind as typed.
+- The third call under "Fix" applied only if "capability" won the first. It did not, so a browser feature keeps the word.
+- The menu item becomes "Restart REPL with Powers…", and the sheet and the "Helper capabilities" label follow.
+- `docs/scripting.md` follows the messages.
+
+Files the fix touches, under `Packages/UnitermKit/Sources/` unless a path says otherwise:
+
+- `AppletKit/ControlDispatcher.swift`
+- `BrowserApplet/BrowserApplet+Remote.swift`, `BrowserApplet/BrowserEventHub.swift`
+- `CJanet/uniterm_janet.c`
+- `ControllerPackage/ControllerPermissionReader.swift`, `ControllerPackage/PackageManifest.swift`, and the refusals in
+  `ControllerPackage/DeclaredFile.swift`
+- `ControllerTrust/ControllerPolicy.swift`, `ControllerTrust/ControllerPolicyFile.swift`
+- `ReplApplet/ReplApplet.swift`, `ReplApplet/ReplCommands.swift`
+- `ScriptHost/ScriptMenuBarCalls.swift`, `ScriptHost/ScriptDirect.swift`, `ScriptHost/ScriptFiles.swift`
+- `ScriptRuntime/ScriptCapabilities.swift`, `ScriptRuntime/ScriptReplMain.swift`, `ScriptRuntime/ScriptHelperMain.swift`,
+  `ScriptRuntime/ScriptLintCommand.swift`
+- `WindowKit/WindowScripting.swift`, `WindowKit/ControllerReviewText.swift`, `WindowKit/LayoutRequest.swift`,
+  `WindowKit/PendingRequestsWindowController.swift`
+- `docs/scripting.md`, `docs/repl.md`
+- The tests listed under "Critique 2026-12-30", with `UITests/ReplCapabilityUITests.swift`
+
+## Critique 2026-12-31
+
+A second reading of the code and the docs upheld the report. It ran no test. It raised the size to large, and found
+one decision the triage missed.
+
+The open decision. "A Janet sandbox entry is a power" does not say how a message tells those powers from the others,
+such as `pane-control`. Today "capability" carries that difference. A plain swap to "power" makes these false:
+
+- `ControllerPackage/ControllerPermissionReader.swift`, line 232: "only a Janet entry declares powers". A native entry
+  declares powers too. Line 236, "a power needs a name", is wrong for every other kind.
+- `ScriptRuntime/ScriptLintCommand.swift`, line 20: "A declared power is never reported as unused". Only the
+  `capability` kind is exempt.
+- `ScriptRuntime/ScriptCapabilities.swift`, line 19: "--allow does not know the power "pane-control"".
+- `ScriptRuntime/ScriptHelperMain.swift`, line 97: "Each --allow must name a power the declaration lists" invites
+  `--allow pane-control`, which is refused.
+
+The critique's recommendation is "Janet power" wherever the subset matters, after the qualifier already in
+`ControllerTrust/ControllerPolicy.swift`, line 513, and `ScriptHost/ScriptDirect.swift`, line 118. The REPL's title
+is settled with it, since each retitle drops a user's App Shortcuts remap. "Restart REPL with Powers…" is the triage's
+wording, not the user's.
+
+Files the list above leaves out.
+
+- `CJanet/uniterm_janet_declaration.c`, line 439, and `ScriptRuntime/ControllerCommands.swift`, line 35, whose
+  `[--allow CAPABILITY]` matches the placeholders in `ScriptHelperMain.swift` and `ScriptReplMain.swift`.
+- Tests that assert the old wording: `ScriptHostTests/DeclaredFileRunTests.swift`, line 612;
+  `ScriptHostTests/PackageProtocolTests.swift`, line 342; `ControllerPackageTests/DeclaredFileTests.swift`, lines 301
+  and 360; `ScriptRuntimeTests/DeclaredScriptTests.swift`, lines 378 and 424; `ScriptRuntimeTests/ScriptLintTests.swift`,
+  line 892; and the shared fixture `ControllerTestSupport/ControllerFixtures.swift`, line 89.
+  `ScriptHostTests/FakeWindowAPI.swift`, line 621, copies the refusal text and would keep the old wording without
+  failing.
+
+Strings that may already be right, since they can name the user's approval. A blanket replace would bring the
+opposite mistake: `BrowserApplet/BrowserEventHub.swift`, line 280; `uniterm_janet.c`, lines 3067 and 3156; and the
+"permission ... ended" messages in `WindowKit/MainWindowController+Exec.swift`, line 1101, `ScriptHost/ScriptHost.swift`,
+line 731, `ScriptHost/ScriptConsent.swift`, line 1429, and `WindowKit/MainWindowController+DriverCapture.swift`,
+line 248.
+
+`docs/scripting.md` needs reading hit by hit. Lines 441, 1224, 1253, 1262, 1273, 1274, and 1287 use "permission" for a
+power. Lines 1276-1280 and 1512-1519 use "capability" as the glossary allows. The vendored `janet.c` says "capability"
+in its `sandbox` docstring and error, and stays as a known exception.
+
+No doc calls message text stable, and nothing in the sources or `examples/` matches on these messages. The error kinds
+are the contract, and they stay. New assertions pin the full new phrase.

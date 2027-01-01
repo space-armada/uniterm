@@ -176,6 +176,17 @@ final class FormValidationTests: XCTestCase {
     }
   }
 
+  /// Catches a limit of one that is named in the plural.
+  func testALengthLimitOfOneNamesOneCharacter() throws {
+    for (type, text) in [("string", "ab"), ("text", "ab"), ("email", "a@b"), ("url", "a:b")] {
+      let single = try question(type, #""maxLength": 1"#)
+      let pair = try question(type, #""maxLength": 2"#)
+
+      XCTAssertEqual(message(single, .text(text)), "Use at most 1 character.", type)
+      XCTAssertEqual(message(pair, .text(text + "c")), "Use at most 2 characters.", type)
+    }
+  }
+
   /// A button that does not validate submits whatever the fields hold. Catches a cut or malformed
   /// address that reaches the script, and a whole one that is dropped for its length keys.
   func testPastAButtonThatDoesNotValidateAnUnreadableAddressIsNull() throws {

@@ -518,7 +518,8 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     findRow.update(hasMatch: session?.matches.isEmpty == false)
 
     self.filter = filter
-    filterField.count = filterCount(filter)
+    filterField.widestCount = filterCount(filter, shown: session?.snapshot.rowCount ?? 0)
+    filterField.count = filterCount(filter, shown: session?.visibleCount ?? 0)
 
     self.sort = sort
     syncColumns()
@@ -528,13 +529,15 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     updateEdgeJumps()
   }
 
-  /// The count inside the filter field, such as "5 of 250 rows", while a filter hides rows. Empty
+  /// The filter field's count, such as "5 of 250 rows", while a filter hides rows. Empty
   /// with no filter, where the status bar already gives the count. After a load that stopped
   /// early, it reads "of the first N rows", as the status bar does.
-  private func filterCount(_ filter: String) -> String {
+  ///
+  /// `shown` is the rows the filter keeps, or every loaded row for the longest the count can be.
+  private func filterCount(_ filter: String, shown: Int) -> String {
     guard let session, !filter.isEmpty else { return "" }
 
-    let shown = session.visibleCount.formatted()
+    let shown = shown.formatted()
     let loaded = DataViewerNotices.rowCount(session.snapshot.rowCount)
     let cut = session.phase == .stoppedAtBudget || session.phase == .stoppedLowMemory
 

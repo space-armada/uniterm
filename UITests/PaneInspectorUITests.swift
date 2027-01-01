@@ -288,10 +288,7 @@ final class PaneInspectorUITests: UnitermUITestCase {
     let window = mainWindow(in: app)
     _ = waitForTerminal(in: app)
 
-    window.buttons[XCUIIdentifierFullScreenWindow].click()
-    XCTAssertTrue(
-      pollUntil(timeout: 20) { window.frame.size.width >= (NSScreen.main?.frame.width ?? 1) - 2 },
-      "the window never went full screen")
+    enterFullScreen(window)
 
     app.typeKey("i", modifierFlags: [.command, .option, .control])
 
@@ -719,10 +716,7 @@ final class PaneInspectorUITests: UnitermUITestCase {
     let window = mainWindow(in: app)
     _ = waitForTerminal(in: app)
 
-    window.buttons[XCUIIdentifierFullScreenWindow].click()
-    XCTAssertTrue(
-      pollUntil(timeout: 20) { window.frame.size.width >= (NSScreen.main?.frame.width ?? 1) - 2 },
-      "the window never went full screen")
+    enterFullScreen(window)
 
     app.typeKey("i", modifierFlags: [.command, .option, .control])
     XCTAssertTrue(panel(in: app).appears(timeout: 10))

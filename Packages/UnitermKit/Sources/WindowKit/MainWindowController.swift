@@ -365,6 +365,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// The question the window is asking now, if any. A second question is not stacked on it.
   private(set) var pendingGuard: Task<Void, Never>?
 
+  /// The settlement of a close of this window while it runs, which a pane made meanwhile joins.
+  private var closeSettlement: UnsavedSettlement?
+
   /// Shows the wait for saves under way. Tests replace it.
   var saveWaitConfirmer: SaveWaitConfirmer = CloseDialog.presentSaveWait
 
@@ -1030,6 +1033,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     let host = PaneStatusHost(pane: pane, applet: applet, window: self)
     hosts[ObjectIdentifier(applet)] = HostEntry(applet: applet, host: host)
     applet.host = host
+    closeSettlement?.settleNewParties()
+    windowSet?.settleNewQuitParties()
     applet.controlDidChange(paneControls.control(of: pane))
     applet.authorityDidChange(paneAuthority(for: pane, applet: applet))
     applet.shareResults(resultBudget)
@@ -1892,6 +1897,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     // whose applet exits right after is still asked about.
     let runningAtClose = hasWorkToSettle ? nil : runningTabLabels
 
+    closeSettlement = settlement
     pendingGuard = Task { @MainActor [weak self] in
       var mayClose = await settlement.run()
 
@@ -1910,6 +1916,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
         if mayClose { mayClose = await settlement.run() }
       }
 
+      closeSettlement = nil
       pendingGuard = nil
 
       if mayClose { window?.close() }

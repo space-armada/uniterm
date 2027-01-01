@@ -5,11 +5,11 @@
 saved through `FileReplacement.writeSynchronously`
 **Validation:** seen once on the host, with one save. Not run in the app, in a package test, or on macOS 26.6.2
 **Purpose:** a save that fails leaves nothing behind and the old file whole, per the doc comment in
-`Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift`, lines 202-203: "A failure removes the temporary file
+`Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift`, lines 210-211: "A failure removes the temporary file
 and leaves the old file as it was."
-**Reach:** unproven; find an ordinary way a file comes to hold an access list entry that denies delete, such as an
-inherited entry from a shared folder or a file server, and save over such a file from the app. The person needs to be
-allowed to write the file and its folder otherwise
+**Reach:** unproven. No default of macOS was found that gives a file such an entry. A folder whose entry is inherited by
+its files does, and someone has to set that up. No source read shows a person who saves into one. See "Triage
+2026-12-31"
 
 ## Observed
 
@@ -21,8 +21,8 @@ Each failed save would likely leave another such file. Only one save was run.
 
 ## Cause
 
-`replaceItemAt`, at line 258 of `FileReplacement.swift`, copies the old file's access list onto the staged file before
-it swaps the two, and then fails. The `catch` at line 266 removes the staged file with `try? manager.removeItem`. The
+`replaceItemAt`, at line 267 of `FileReplacement.swift`, copies the old file's access list onto the staged file before
+it swaps the two, and then fails. The `catch` at line 278 removes the staged file with `try? manager.removeItem`. The
 copied entry now denies that removal too, and the `try?` drops the failure.
 
 A plain `rename(2)` over such a file is refused as well, with errno 13.
@@ -46,3 +46,47 @@ could not remove.
 [A save can leave the path empty for a moment](20261228-a-save-can-leave-the-path-empty-for-a-moment.md) considers
 copying the old file's metadata to the staged file and replacing with `rename(2)`. That copy would carry the same entry,
 so that fix has to cover this case too. This was inferred and not run.
+
+## Triage 2026-12-31
+
+The bug reproduces. It is not shown that anyone meets it, so no fix is sized or written.
+
+### Repro
+
+A host program built from the `AtomicFile` and `PathNames` sources of the working tree, on macOS 27.0 (26A425). Those
+sources had no uncommitted change.
+
+| Case | Save | Staged file left |
+|---|---|---|
+| File with `everyone deny delete`, saved twice | refused both times, Cocoa error 513 | two, one a save |
+| New file in a folder with `deny delete,file_inherit` | refused, Cocoa error 513, errno 13 | yes |
+| File made inside such a folder, so it inherited the entry | refused, Cocoa error 513 | yes |
+| File with no entry of its own in such a folder | saved | no |
+| File with `deny write,delete`, mode 444, `uchg`, or `uappnd` | refused, `NotWritable` | no |
+
+So the save of a new file leaves one too, through `renamex_np` and not `replaceItemAt`. The staged file inherits the
+entry when it is made. Any failure after that in such a folder, a cancelled export among them, would likely leave it.
+That last step was inferred and not run.
+
+### Reach
+
+- `~/Desktop`, `~/Documents`, `~/Downloads`, and `~/Public` carry `group:everyone deny delete` with no inheritance
+  flag, so their files do not get it.
+- `/Users/Shared`, `/Applications`, `/Library`, and `/Users` carry no access list.
+- A web search returned titles of user forum threads about keeping users from deleting files in a shared folder. The
+  threads tried could not be fetched, so they show nothing about a person who saves into one.
+- A file server that lets a user create and not delete was not tried. The refusal would then be the server's, and
+  clearing the staged file's access list on the Mac may not help.
+
+What would settle it is a person's own report, or the user's word, of saving into a folder or share that does not allow
+delete.
+
+### The planned change to `rename(2)`
+
+It does not remove this bug. "Decided 2026-12-31" in
+[A save can leave the path empty for a moment](20261228-a-save-can-leave-the-path-empty-for-a-moment.md) copies the old
+file's metadata to the staged file, the access list with it. On the host, after `copyfile` with `COPYFILE_METADATA`,
+the rename failed with errno 13 and so did the removal of the staged file. Without the copy, the rename failed and the
+removal worked. The "Critique 2026-12-31" there changes which extended attributes are copied, not the access list.
+
+A new file already goes through a rename, so that case does not change either.

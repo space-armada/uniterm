@@ -54,10 +54,11 @@ for _name in ("build-ghostty.sh",):
 for _name in (
     "run-swift-tests.sh", "run-ui-tests.sh", "run-ui-test-selection.sh", "shard-ui-tests.sh",
     "list-ui-test-classes.sh", "ui-test-runner.sh", "run-ui-tests-in-vm.sh", "ui-test-vm-guest.sh",
-    "ui-test-vm-pool.sh", "ui-test-vm-provision.sh", "ui-test-vm-clean-builds.sh", "ui-test-setup.sh",
+    "ui-test-vm-pool.sh", "ui-test-vm-provision.sh", "ui-test-vm-clean-builds.sh", "ui-test-vm-crash-reports.sh",
+    "ui-test-setup.sh",
     "run-in-desktop-session.sh", "ui-run-record.py", "ui-run-reaches.py", "report-crash-reports.py",
-    "collect-ui-test-log.sh", "drop-ghosttykit-modules.sh", "getmac-unlock-desktop.sh",
-    "getmac-lock-flags.c",
+    "collect-ui-test-log.sh", "drop-ghosttykit-modules.sh", "drop-ghostty-objects.sh",
+    "getmac-unlock-desktop.sh", "getmac-lock-flags.c",
 ):
     EVERYTHING[f"scripts/{_name}"] = "a script that runs the tests"
 for _name in ("ci-select.py", "swiftsrc.py", "ci-first-try-report.py", "ui-test-class-times.txt",

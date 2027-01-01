@@ -8,9 +8,11 @@
 **Reach:** a person who saves over an existing file, such as a map Save in place, a screenshot, saved tabs, or a canvas
 export, while another program opens that file. A program that reloads the file when it changes opens it right at the
 save. No real program was seen to hit it.
-**Estimate:** small; two open design decisions: how to replace the file, and what a replace by `rename(2)` does with a
-file the user cannot write and with a link, both of which `replaceItemAt` refuses today. See "Triage on 2026-12-30" and
-"Critique 2026-12-30".
+**Estimate:** small; needs-design. "Decided 2026-12-31" settles the call, and the drive checks it asked for are done.
+A second reading found three things the plan leaves out: which attributes the new file takes from the old one, what
+the write check does when `access` fails for another reason, and a regression test that fails every time. The first
+reads the user's "other metadata" more narrowly, so it is the user's to settle. The gap stays on an SMB share, with
+either call. See "Triage 2026-12-31" and "Critique 2026-12-31".
 **Observed:** 2026-12-28, while fixing [three saves to one path](20261222-three-saves-to-one-path-at-once-can-fail-one-of-them.md)
 
 ## Observed
@@ -157,3 +159,115 @@ uniterm's own. A link follows the user's answer in
 checked before it is built.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+Still a bug. A host program built from the `AtomicFile` sources at `HEAD` saved for 30 seconds beside 7 threads running
+`lstat`, on macOS 27.0. The path was absent 5 times in 775 saves. With `copyfile` and `rename(2)` it was never absent.
+No test covers it.
+
+### The drive checks
+
+ExFAT, on a disk image on the host: the path was never absent, with either call. The metadata copy and the rename
+worked.
+
+SMB, in a test VM on macOS 26.6.2, with a temporary package test in a scratch clone. The server and the mount were the
+same machine.
+
+- `lstat` never found the path absent. `open` did, with both calls: 19 and 36 times in 156 and 159 saves with
+  `replaceItemAt`, and 29 and 17 times in 153 and 138 saves with `rename(2)`. With no saves it never did. So the fix
+  does not close the gap on a share, and does not widen it. The cause was not traced, and no remedy was tried.
+- `access(path, W_OK)` agreed with an `open` for writing. It allowed the user's own 644 file and a server user's 666
+  file, and refused with `EACCES` another user's 644 and 444 files. This answers the check left open in
+  [the refused save](20261228-a-save-is-refused-for-a-file-the-user-cannot-write-in-a-writable-folder.md). For a file
+  just made on the server, the mount could answer `ENOENT` for a moment.
+- A plain `rename(2)` replaced the 444 file and another user's 644 file. The check has to refuse them first.
+- Both calls kept an extra attribute, and both lost the hidden flag and the server file's access list.
+
+### What the fix has to do
+
+Each of these has one answer under the decision. Probed on the host.
+
+- Check `access(path, W_OK)` before anything is copied, and refuse `EACCES` and `EPERM` with `NotWritable`. A locked or
+  append-only file answers `EPERM`. Copying its flags onto the staged file leaves a file that cannot be renamed or
+  removed.
+- Keep refusing a link, as today.
+  [Saving over a link](20261224-saving-over-a-link-fails-as-if-the-file-were-missing.md) changes that. `rename(2)` alone
+  would replace the link with a file.
+- A failed metadata copy fails the save. It failed for a file whose access list denies `readattr`, `readextattr`, or
+  `readsecurity`, and for a mode 200 file. `replaceItemAt` refuses each of them today.
+- Set the modification time before the access list goes on, or the list can forbid it. With `deny writeattr`,
+  `utimes` after a whole copy failed with errno 13, and the file kept its old time.
+- Give the new file the old one's access list and no more. In a folder with an inherited entry, `copyfile` added that
+  entry to a file that did not have it.
+- Copy before the last `isStill` look, as "Critique 2026-12-30" says.
+
+A rename with a copy keeps the hidden flag, the resource fork, and the Finder information, which `replaceItemAt` drops.
+It kept a group other than the folder's. A file that denies delete stays refused, and its staged file is still left, as
+[filed](20261230-a-failed-save-over-a-file-that-denies-delete-leaves-its-staged-file.md).
+
+Not checked: a compressed file, a file of a group the user is not in, a document identifier, and an SMB server that is
+not macOS.
+
+The fix touches `AtomicFile/FileReplacement.swift`, `Tests/AtomicFileTests/FileReplacementTests.swift`, and the lines in
+UTERM-016 and UTERM-054 that name `replaceItemAt`. The gap on a share stays open after it.
+
+## Critique 2026-12-31
+
+A second reading upheld the report, and saw the gap again on this Mac: with the flush skipped and 7 `lstat` threads,
+the path was absent 4 times in 24,000 saves. With 1 thread it was never absent in 24,000. The evidence that `rename`
+is clean is the earlier runs, 0 in 770,657 and 0 in 266,198. The "0 in 200" above shows little, since about 1.3
+absences were expected at the rate beside it. Its probes are in the sweep's scratch folder and are not kept.
+
+Three things the plan in "Triage 2026-12-31" leaves out.
+
+Which attributes the new file takes. `replaceItemAt` drops the attributes the system ties to the old contents. A
+plain copy of all metadata carries them onto the new contents:
+
+| On the old file | `replaceItemAt` today | A copy of all metadata |
+|---|---|---|
+| `com.apple.TextEncoding` | dropped | kept |
+| An attribute flagged as tied to the contents, or as never kept | dropped | kept |
+| The resource fork and Finder information | dropped | kept |
+| `com.apple.quarantine` | dropped | kept |
+| An ordinary attribute | kept | kept |
+
+A file written as UTF-16 through Foundation carries the encoding tag. Replaced with UTF-8 text, it reads back as
+"café https://example.com" after `replaceItemAt`, and as garbled text after the copy, through
+`String(contentsOf:usedEncoding:)`. In uniterm that takes an export or a Save As over such a file. It is a defect
+today's code does not have. So the resource fork and Finder information being kept, which the section above lists as
+a gain, is not one. The critique's recommendation: after the copy, remove from the staged file each attribute for
+which `xattr_preserve_for_intent(name, XATTR_OPERATION_INTENT_SAVE)` returns 0, before the access list goes on. That
+keeps what `replaceItemAt` keeps today, and leaves the hidden flag as the one difference. It reads "other metadata"
+in the user's answer more narrowly than the triage did, so it goes to the user.
+
+The write check. Refusing only `EACCES` and `EPERM` lets some files through. In the SMB run's log, for another user's
+644 and 444 files, `access` answered errno 2, an open for writing answered errno 13, and the copy and the rename then
+replaced the other user's file. That is what the 2026-12-31 answer forbids. Whether the `lstat` in `compare` hides it
+inside `FileReplacement` was not ruled out. The recommendation: replace only when `access` answers 0. `EACCES` and
+`EPERM` give `NotWritable`. Any other error fails the save with that error and keeps the old file. The link check
+comes before `access`, which follows links.
+
+The regression test. A loop of `lstat` calls can pass on broken code and costs about 20 seconds for 99 percent
+confidence. A seam exists: `writeSynchronously` takes `overClaim:`. With the replacement of an existing file routed
+through it, a test passes its own closure and asserts that it is called exactly once, that the target still holds the
+old bytes at that moment, that the staged file already holds the new bytes and the old mode, and that an `EIO` from
+the closure fails the save with the old file kept and nothing left over. It fails every time on today's code, which
+never calls the closure. It pins the fix, not the race. The counts above are the evidence for the race.
+
+For whoever builds it.
+
+- `rename(2)` of a file over a folder fails with `EISDIR`, which becomes `FolderThere`. That closes the gap the comment
+  at `FileReplacement.swift`, lines 22-24, calls "not covered".
+- A pipe, a socket, or a device agreed to in the save panel is refused before the copy with `NotAFile`. Otherwise
+  `access` answers 0 and the copy fails with errno 45.
+- A rename can report failure after it moved the file. `move` handles that at lines 436-437, and the new rename shares
+  the check.
+- Text the fix makes false: the comment at lines 319-323, "A save that works is never refused here, since this is
+  asked only after one failed", and the comment on the test of a link to a folder, "The system refuses".
+- Tests to add: an attribute tied to the contents is dropped, an ordinary attribute and the hidden flag are kept, and
+  the modification time is the save's.
+- Records. UTERM-054, lines 83-86, is decision text in an `implemented` proposal. It takes the marker "Changed by the
+  user on 2026-12-31; see Decision Log." and a Decision Log entry of that date. UTERM-016, line 176, is an As built
+  line that was true when it shipped, and stays.
+- The gap on an SMB share needs a home of its own once this file closes.

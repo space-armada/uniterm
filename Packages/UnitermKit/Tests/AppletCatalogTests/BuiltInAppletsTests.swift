@@ -253,7 +253,7 @@ final class BuiltInAppletsTests: XCTestCase {
     let router = FileRouter(declarations: BuiltInApplets.declarations)
 
     XCTAssertEqual(
-      router.candidates(forType: "public.folder").map(\.typeID),
+      router.candidates(forType: "public.folder", targetExtension: "").map(\.typeID),
       ["terminal", "image-viewer", "file-explorer"])
 
     let saved = FileRouter(

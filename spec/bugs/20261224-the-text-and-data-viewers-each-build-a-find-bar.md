@@ -2,10 +2,9 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-24
-**Estimate:** medium; open decisions, none settled by a cited answer from the user: whether the data viewer gains Use
-Selection for Find, what it takes there, and whether the shared bar drops the data viewer's tinted strip. A second
-reading on 2026-12-30 added one: what gives way when the shared bar does not fit a narrow pane. See "Critique
-2026-12-30"
+**Estimate:** medium; needs-design. One decision is open: the name VoiceOver reads for Done, which the two bars give
+differently today. The fix also sets the narrow shape of both bars, so it lands with, or after, the two narrow-pane
+bugs. See "Decided 2026-12-31", "Triage after the decisions", and "Critique 2026-12-31"
 **Purpose:** a built-in applet uses the standard find bar and adds to it, rather than building its own
 (`spec/adr/ADR-17-interface-consistency.md` lines 35-37, accepted; `docs/interface-guidelines.md` line 73)
 **Reach:** anyone who presses Cmd-F in a text viewer and in a data viewer; both declare Find…
@@ -169,3 +168,89 @@ The user answered two questions on 2026-12-31.
 The narrow shape of the bar follows the user's answer in
 [the data viewer's find field vanishes in a narrow pane](20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md):
 a second line for the count and the buttons. No design call is left open here.
+
+## Triage after the decisions, 2026-12-31
+
+Still a bug. `FindBarView` (`TextViewerApplet/FindBarView.swift` line 10) and `FindStrip`
+(`DataViewerApplet/FilterFindChrome.swift` line 356) are still two classes with separate code. Traced in the code. The
+app was not run, and no test fails on this yet. The current tree builds in the VM, and
+`testTheFindStripStepsAndCloses` and the text viewer's `FindTests`, 17 tests, pass there.
+
+The four calls listed earlier are answered: no Cmd-E and so no source for it, and the tint and caption stay, under
+"Decided 2026-12-31". The narrow shape is the second line, under "Decided 2026-12-31" in
+[the narrow data viewer bug](20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md).
+
+The rest each have one answer:
+
+- The shared bar lives in `AppletKit`, beside `NoticeBar`, which both viewers already depend on.
+- A viewer passes its placeholder, its accessibility identifiers, and, if it wants them, a caption and a tint. The
+  identifiers stay as they are, the nested table's `-nested` suffix included, so the tests keep finding the controls.
+- The text viewer keeps `trailingReserve`, which holds Done clear of the control badge.
+- Where the two differ in small ways, both take the better one: the button tooltips and Done's VoiceOver label that
+  `FindStrip` has.
+
+Order with the narrow pane: `FindBarView` requires a field 160 points wide, and `FindStrip` requires none. So the data
+viewer must not move onto the shared bar without the second line. Either the narrow data viewer fix lands first and
+its layout moves into the shared bar, or one change does both. The same shape then covers
+[the text viewer's bar](20261231-the-text-viewers-find-bar-does-not-fit-a-narrow-pane.md).
+
+The fix touches:
+
+- A new file for the bar in `Sources/AppletKit/`.
+- `TextViewerApplet/FindBarView.swift` (removed), `TextViewerView.swift`, `TextViewerPane.swift`, and
+  `TextViewerApplet.swift`.
+- `DataViewerApplet/FilterFindChrome.swift` and `DataViewerView.swift`.
+- Tests: a new one for the shared bar, `DataViewerViewTests.testTheFindStripStepsAndCloses`, the colors tests near
+  line 494 of that file, and `TextViewerRemoteWindowTests.testTheFindBarsDoneButtonClearsTheHostsBadge`.
+
+No command changes, so `BuiltInCommandsTests` and `scripts/ui-test-map.txt` need no edit. The map's `AppletKit`,
+`TextViewerApplet`, and `DataViewerApplet` entries already name the UI classes, `TextViewerUITests`,
+`DataViewerUITests`, `ScreenshotReviewUITests`, and `ShortcutOwnershipUITests` among them.
+
+## Critique 2026-12-31
+
+A second reading of the code and the docs upheld the report. It ran no app and no test. The two bars already share
+their keys, their opening and closing, their wrap, and when the chevrons are live, so the merge forces no choice
+there. Each viewer builds its own count text.
+
+Open decision. The two bars name Done differently for VoiceOver. One name must win, and the triage gave no reason for
+"Close the find bar" over the visible "Done". The longer name may stop Voice Control's "Click Done". That was not
+checked.
+
+The narrow shape. This fix cannot be built without the second line, since `FindBarView` requires a 160-point field and
+`FindStrip` requires none. The data viewer's shape is decided in
+`20261230-the-data-viewers-find-field-vanishes-in-a-narrow-pane.md`. The text viewer's own bug,
+`20261231-the-text-viewers-find-bar-does-not-fit-a-narrow-pane.md`, records no answer from the user. ADR-17 P1 and P2
+give it the shared bar's shape. One change that closes all three bugs is cleaner than a layout built in `FindStrip`
+and then moved.
+
+Details for whoever builds it, each with one answer.
+
+- `trailingReserve` cannot stay as it is. The control badge is 20 points square in the pane's top corner, at
+  `WindowKit/PaneFrameView.swift`, line 357 and lines 940-943. In the two-line shape Done moves below it, and the
+  field's trailing end takes the corner. The reserve applies to whichever line is on top, and counts toward the width
+  that brings the second line. The badge test uses a 700-point pane, so it needs a narrow case.
+- The required 160-point field width goes, or yields, in the narrow shape. A 200-point pane with one badge leaves
+  about 148 points for the field.
+- The bar switches on its own width, not the pane's. The contents sidebar is a fixed 240 points, so a 500-point text
+  pane with the sidebar open leaves the bar about 256.
+- The switch changes constraints only. `FilterRow`'s doc comment says that moving the field takes the keyboard from it
+  during a resize.
+- The tint is four colors: the background, the border, the caption, and a count color readable on the strip, at
+  `DataViewerView.swift`, line 621. `FilterFindColors` can stay in `DataViewerApplet`.
+- Each viewer keeps its own insets and spacing. The badge test pins the text viewer's 10-point margin.
+- Identifiers stay as they are, uneven as they are: in a nested table the caption and chevrons carry no `-nested`
+  suffix, and the close buttons end in `-close` and `-done`.
+- The shared bar exposes its caption and three buttons to `DataViewerAppletTests`, and the text viewer keeps the
+  property name `content.findBar`.
+- `docs/interface-guidelines.md` names the shared class and its home in the find line, with the narrow shape.
+
+Regression test. "Two classes exist" cannot fail as a behavior test. The narrow layout can: model a test on
+`testTheFilterFieldKeepsItsRoomInANarrowPane`, and run it for both viewers. Cover the caption, a long count, the open
+sidebar, the badge, and keyboard focus across a resize.
+
+Check when built: a pane 100 points high may have no rows left once the bar has two lines. Nobody has measured it.
+
+Cost of the check. With a new file in `AppletKit`, `make test-changed` selects 29 of 52 UI classes, about 55 minutes,
+and 22 package targets, about 36 minutes. The classes that check the changed behavior are `TextViewerUITests`,
+`DataViewerUITests`, `ScreenshotReviewUITests`, and `ShortcutOwnershipUITests`, about 8.5 minutes.

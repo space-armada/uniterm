@@ -47,8 +47,12 @@ public struct UnsavedParty {
 ///
 /// Every party is settling from the first question until the run ends, and is told so, whether or
 /// not it holds unsaved work yet. A program's edits to what a party acts on are refused meanwhile,
-/// so a program cannot bring the question back by editing, in a listed tab or in a clean one. A
-/// party that appears during the run is told at the next question.
+/// so a program cannot bring the question back by editing, in a listed tab or in a clean one.
+///
+/// The host calls `settleNewParties` when a party appears, so one that arrives while the question is
+/// up, or while the saves it chose are running, is told at once. The settlement keeps the list of
+/// who was told and releases each one when the run ends. A count kept by the host would not do,
+/// since a party can move between windows during a quit.
 @MainActor
 public final class UnsavedSettlement {
   private struct Entry: Hashable {
@@ -121,6 +125,9 @@ public final class UnsavedSettlement {
 
   /// The parties told they are settling, which the end of the run takes back.
   private var settling: [UnsavedParty] = []
+
+  /// True from a run's first question until that run ends. A party is told only meanwhile.
+  private var isHolding = false
   private var stopped: [String] = []
   private var stops = 0
 
@@ -184,17 +191,32 @@ public final class UnsavedSettlement {
     parties().flatMap { party in party.saving().map { (party, $0) } }
   }
 
-  /// Tells every party not yet told that it is settling.
-  private func beginSettling() {
-    let told = Set(settling.map(\.id))
+  /// Tells the parties that have appeared since the last one was told. It does nothing before a
+  /// run's first question or after the run, when nothing would release them.
+  public func settleNewParties() {
+    guard isHolding else { return }
 
-    for party in parties() where !told.contains(party.id) {
+    tellNewParties()
+  }
+
+  private func beginSettling() {
+    isHolding = true
+    tellNewParties()
+  }
+
+  private func tellNewParties() {
+    var told = Set(settling.map(\.id))
+
+    // A pane on its way to another window can be listed by both.
+    for party in parties() where told.insert(party.id).inserted {
       party.settling(true)
       settling.append(party)
     }
   }
 
   private func endSettling() {
+    isHolding = false
+
     for party in settling { party.settling(false) }
 
     settling = []

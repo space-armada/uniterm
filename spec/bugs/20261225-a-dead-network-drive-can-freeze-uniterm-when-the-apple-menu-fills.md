@@ -5,6 +5,7 @@
 it as a limit. See "Triage 2026-12-29" and "Triage 2026-12-30". A second reading on 2026-12-30 added one: where an
 acceptance is recorded. It also found the cause less certain than stated. See "Critique 2026-12-30".
 **Observed:** 2026-12-25
+**Triaged:** 2026-12-31 (not reproducible without a dead share; see "Investigation Notes 2026-12-31")
 **Purpose:** the app keeps answering while outside work is slow or stuck: "The main thread never waits on work whose
 duration uniterm does not bound" (`spec/adr/ADR-08-ui-responsiveness.md:14`).
 **Reach:** a user with a mounted network drive whose server stopped answering, who rests the pointer on Recent Items in
@@ -152,3 +153,18 @@ drive's lock. A run with no stuck helper shows whether macOS's read waits by its
 read or accepts it waits on that result.
 
 The test has not been run yet.
+
+## Investigation Notes 2026-12-31
+
+An unattended triage traced the code and records, and ran nothing. No share was mounted or frozen, and nothing was
+built. The freeze needs a mounted share whose server stops answering, so it was not reproduced. The test decided above
+has still not been run.
+
+- `Packages/UnitermKit/Sources/WindowKit/Menu/CommandMenu.swift` still gives the app menu to AppKit, at lines 95 and
+  117. A search of the Swift, C, shell, and Python sources found no code or test for Recent Items in the Apple menu, and
+  no saved script for the frozen-share steps.
+- On SMB, a lookup helper that uniterm ends stays until the server answers. See "Checks with frozen servers" in
+  `spec/reports/20261224-uterm-089-m1-m9-lookup-helper.md`. So leaving out step 3 of "Repro" is what gives the run with
+  no stuck helper. Nothing else of uniterm's may touch the share after the freeze either, such as an open pane.
+- A run that does not freeze settles the question only if it also shows that AppKit's read reached the share. A read
+  that never went there, or that was answered from a cache, looks the same from outside.

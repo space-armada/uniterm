@@ -1,6 +1,7 @@
 # A respelled `@rpath` load lets a packaged library's own loads go unchecked
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** every library a native controller loads is a system library or a packaged file, and so is each one that a
 packaged library names, per "Verified artifact and run binding" in
 `spec/proposals/UTERM-004-control-and-trust.md`, lines 586 to 593, and the doc comment on `MachOLoadCheck`.
@@ -11,9 +12,8 @@ with what that approval grants, though the approved version does not cover its b
 change it later with no new review. The author gains no new power over the Mac, since the same proposal accepts that a
 native entry can `dlopen` anything. An author could also meet this by accident: a case difference in an install name or
 a search path leaves a packaged library's outside dependency unrefused. No package like that is known.
-**Estimate:** medium; `MachOLoadCheck.swift`, maybe `SnapshotWriter.swift`, and `MachOLoadCheckTests.swift`. Two open
-design decisions, under "Fix": the empty name, and how a candidate is matched to a listed file. A second reading on
-2026-12-31 added a rival option for the second, and a consequence of the recommended one. See "Critique 2026-12-31".
+**Estimate:** small; `MachOLoadCheck.swift` and `MachOLoadCheckTests.swift`. No open design decisions, since
+"Decided 2026-12-31" settles both calls under "Fix". See "Estimate after the decision".
 
 ## Observed
 
@@ -148,3 +148,67 @@ letter outside ASCII, and a difference of case. It needs no lookup on disk. A pa
 today is refused.
 
 No design call is left open here.
+
+## Estimate after the decision
+
+Triaged on 2026-12-31 against the decision above. The trust boundary in "Reach" is the user's approval of a package.
+What crosses it is the package's load commands, written by its author.
+
+`MachOLoadCheck.swift` with `PathNames.swift` was compiled again on the host, from the current source, with a small
+caller. Everything it loaded sat in a scratch folder or in the system. The check passed `sub//lib.dylib`,
+`//sub/lib.dylib`, `Sub/lib.dylib`, the long s, `LIB` in the search path, and the two packaged search paths, and each
+binary then ran the outside library. It refused the exact spelling, for `outside/evil.dylib`. It also refused `./` and
+`sub/../` after `@rpath`, which dyld loads, because no candidate that holds a `.` or `..` can match today.
+
+The fix is in `MachOLoadCheck` alone. `SnapshotWriter.finish` already passes every listed path.
+
+- The rule applies to a packaged candidate, which is the form the chosen option under "Critique 2026-12-31" names. A
+  direct `@loader_path` load and a search path are folded by `normalized` before a candidate exists, and the folded file
+  is checked. So `@loader_path/.` and a trailing slash in a search path stay accepted.
+- A packaged candidate with a letter outside ASCII is refused, since the text cannot say what it names.
+- Any other candidate that is no listed path, and equals one after dropping empty names, folding `.` and `..`, and
+  lowering ASCII case, is refused. One that names no listed file stays allowed, which a system library beside a packaged
+  search path needs. Listed paths are ASCII and unique by case, per `checkPath` and `readFiles` in
+  `ControllerDescriptor.swift`.
+
+The tests are the two under "Fix", with a row for each spelling in the decision, in `MachOLoadCheckTests.swift`.
+
+## Correction 2026-12-31
+
+"Critique 2026-12-31" above says that one library reached through two chains of search paths showed no further gap.
+That is wrong. A scratch build on 2026-12-31, with every load path spelled exactly, passed the check while dyld loaded
+a library from outside the package. It is a separate fault in the same function, filed as
+`20261231-a-library-reached-through-two-chains-of-search-paths-is-checked-with-only-the-first.md`. The fix for the
+spelling does not close it.
+
+## Fix note 2026-12-31
+
+`MachOLoadCheck` now matches a load to the packaged files by exact spelling, from the text alone. It judges each path
+inside the package that a load resolves to, one for each search path of an `@rpath` load:
+
+- One with a character outside ASCII is refused, whether it names a listed file or not.
+- One that is no listed path, and equals one after dropping empty names, folding `.` and `..`, and lowering ASCII case,
+  is refused. The message names the listed file.
+- One that names no listed file is left out, as before.
+
+A search path by itself is not refused for its spelling. A direct `@loader_path` or `@executable_path` load and a search
+path are folded before a candidate exists, so `@loader_path/./x` and a search path with a trailing slash stay accepted.
+An unused search path with a character outside ASCII stays accepted too. It is refused once an `@rpath` load resolves
+through it, a load of a system library included.
+
+A package's author sees these loads refused that passed before: a respelled or non-ASCII packaged candidate beside a
+system path or beside another candidate that is listed. That includes a case difference that works today.
+
+This does not make every packaged library checked. A library reached through two chains of search paths is still checked
+with only the first chain's, which is filed as
+`20261231-a-library-reached-through-two-chains-of-search-paths-is-checked-with-only-the-first.md`.
+
+Files, under `Packages/UnitermKit/`: `Sources/ControllerPackage/MachOLoadCheck.swift` and
+`Tests/ControllerPackageTests/MachOLoadCheckTests.swift`. `spec/proposals/UTERM-092-split-paths-by-bytes.md` carries the
+change to what it shipped.
+
+The tests build images from load commands alone, so they pin the rule over the text and not what dyld does. The runs on
+the host above are the evidence for dyld, and they were not repeated on the fixed check. Every new refusal row in
+`testAPackagedFileSpelledAnotherWayIsRefused` and `testAPackagedCandidateOutsideASCIIIsRefused` failed before the fix.
+`testADotOrDotDotAfterRpathStaysRefused` passed before and after, so it pins and does not show the bug.
+

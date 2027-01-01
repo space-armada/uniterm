@@ -1,8 +1,9 @@
 # Three sets of buttons refuse keyboard focus, so Tab cannot reach them
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large; open design decisions: how Tab reaches a pane's buttons at all, whether the browser's toolbar
-buttons may keep refusing focus, the profile command's title and place, and what becomes of `PaneActionButton`
+**Estimate:** medium for the two commands decided on 2026-12-31; open design decisions: the profile command's title,
+and its place in the menu. How Tab reaches a pane's buttons is UTERM-094's to design. Traced 2026-12-31: neither
+command exists yet.
 **Observed:** 2026-12-24
 **Purpose:** a button is reachable by Tab under keyboard navigation, and one that refuses focus has a menu command
 (`docs/interface-guidelines.md`, "Keyboard Focus", lines 34-46). "Cancel" stops a pending capture
@@ -219,3 +220,23 @@ which ends the lockout. A proposal then designs how Tab reaches a pane's buttons
 
 Still open for the two commands: the profile command's title and its place in the menu. The proposal is
 [UTERM-094](../proposals/UTERM-094-reach-a-panes-buttons-with-tab.md).
+
+## Critique 2026-12-31
+
+A second reading of the code upheld the report for the two missing commands. It ran nothing. It found no decision
+beyond the two that are open, the profile command's title and its menu place. The two answers are linked, so they are
+asked together.
+
+- For the Browser menu: Toggle Content Blocking, Back, and Forward are there. For the View menu: Reload is there, and
+  so is the text viewer's Show Contents. In the View menu the applet is no longer named by the menu, which gives "Show
+  Browser Profile" some weight there.
+- Cancel Screenshot is dimmed, not absent, when no capture is pending. "A command that does not apply is disabled and
+  never absent", per the doc comment above `testTheFileMenuOffersTheScreenshotCommandsForATerminal` in
+  `UITests/TerminalUITests.swift`.
+- Cancel Screenshot is its own command, not one built with `screenshot(...)`, whose availability is "the applet can
+  capture". It needs a pending-capture check on the command context.
+- The command ends a program's capture as well as the user's, as the button does.
+- `Tests/AppletCatalogTests/BrowserCommandsTests.swift` is the place to pin the profile command's title and menu.
+- The two commands are independent, and can land as two changes.
+- Once they land, this file says that the lockout is fixed and that Tab's reach has moved to UTERM-094. Its Repro
+  describes Tab skipping the buttons, which the commands do not change.

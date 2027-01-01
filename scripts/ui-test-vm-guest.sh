@@ -70,6 +70,16 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
+# Unlike the cleanups above, a failure here fails the run. With an old report left in the folder, macOS may
+# write none for a crash in this run, and the run would pass over it. The move stays next to the marker, so
+# a report is either moved or newer than the marker.
+reports="$HOME/Library/Logs/DiagnosticReports"
+if ! /bin/bash scripts/ui-test-vm-crash-reports.sh set-aside "$reports" "$HOME/uniterm-old-crash-reports"; then
+  echo "error: the VM's old crash reports are still in $reports. Move them out, then run again." >&2
+  touch "$shared/out/finished"
+  exit 1
+fi
+
 marker="$(mktemp)"
 status=0
 make "$@" </dev/null || status=$?
@@ -88,15 +98,9 @@ if [[ -d "$derived/Logs/Test" ]]; then
   find "$derived/Logs/Test" -maxdepth 1 -name '*.xcresult' -exec rm -rf {} +
 fi
 
-reports="$HOME/Library/Logs/DiagnosticReports"
-if [[ -d "$reports" ]]; then
-  # A report lands a few seconds after its crash.
-  sleep 5
-  find "$reports" -type f -name '*.ips' -newer "$marker" | while IFS= read -r report; do
-    mkdir -p "$shared/out/results/crash-reports"
-    cp "$report" "$shared/out/results/crash-reports/"
-  done
-fi
+# A report lands a few seconds after its crash.
+sleep 5
+/bin/bash scripts/ui-test-vm-crash-reports.sh collect "$reports" "$marker" "$shared/out/results/crash-reports"
 
 rm -f "$marker"
 touch "$shared/out/finished"

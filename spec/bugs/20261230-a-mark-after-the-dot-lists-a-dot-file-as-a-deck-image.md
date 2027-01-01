@@ -3,10 +3,10 @@
 **Status:** open
 **Purpose:** a folder deck skips names that start with a dot, such as AppleDouble files, per `docs/scripting.md` lines
 947 to 949 and the doc comment on `InputFile.isImageName`.
-**Reach:** a user who runs a declared script on a folder that holds a hidden image named `.`, then a combining mark or a
-zero-width joiner, such as `.<U+0301>x.png`. Only a person or a program that names a file that way makes one. An
-AppleDouble file starts with `._`, so it is still skipped. The same user meets the other half with an image whose name
-ends in U+0600 or U+06DD before its extension. Both names are rare. The triage found no program that makes one unasked.
+**Reach:** unproven. It takes a user who runs a declared script on a folder that holds a hidden image named `.`, then a
+combining mark or a zero-width joiner, such as `.<U+0301>x.png`, or an image whose name ends in U+0600 or U+06DD before
+its extension. Nobody has been shown to have such a file. An AppleDouble file starts with `._`, so it is still skipped.
+One untested route could make the first kind, a download from a web page. See "Triage, 2026-12-31".
 
 ## Observed
 
@@ -92,3 +92,28 @@ own. One test for every site is a medium change or more. It spans three modules,
 `PathNames`, per line 236 of `Package.swift`, and the list of sites above leaves out `ScreenshotNaming.swift`.
 
 Not run: the deck's listing and the PDF path. Both were read in the code.
+
+## Triage, 2026-12-31
+
+The behavior still reproduces, but the reach is unproven, so there is no estimate and no fix. The bug stays open.
+
+A probe on the host compiled `isImageName`, `isPDFName`, and the extension table as they are in the source. It created
+the files and read their names back with `readdir`. `.<mark>x.png` passed with U+0301, U+200D, and U+FE0F.
+`x<U+0600>.png` and `x<U+06DD>.png` were refused. `._<U+0301>x.png` and `.x.png` were refused. `isPDFName` answered false
+for `x<U+0600>.pdf` and `x<U+06DD>.pdf`.
+
+The paths to such a name:
+
+- A person or a tool names a file that way. No example is known.
+- A folder from someone else, such as an archive, holds one. Its maker gains one slide that Finder does not show, and
+  could as easily add a visible one.
+- A page suggests such a download name, the download keeps the leading dot, and the user runs a deck on the Downloads
+  folder. No real download has been run, and whether WebKit cleans the name first is not checked. The fix for
+  [the download bug](20261230-a-download-named-with-a-dot-and-a-combining-mark-stays-hidden.md) would close this route.
+
+This is not UTERM-092's work. That proposal is implemented, and it covers how a path is split at the slash byte, not how
+a name's leading dot or ending is tested.
+
+The check that would settle the reach is a real download of such a name, then a deck run on the folder.
+
+Not run: the deck's listing and the PDF input path, which need a VM. Both were read in the code.

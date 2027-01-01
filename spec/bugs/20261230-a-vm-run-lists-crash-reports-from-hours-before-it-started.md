@@ -1,8 +1,9 @@
 # A VM run lists crash reports from hours before it started
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** small to medium; two open design decisions: which time says a report is the run's own, and how a run
-learns of a crash that macOS gave no report.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
+**Estimate:** small to medium; no open design decisions, see "Decided 2026-12-31". The check of how macOS counts
+its limit comes first, in the VM.
 **Purpose:** a VM run copies back the crash reports written since it started, so that a crash of uniterm fails the run
 and a crash of another process is read and judged, per "UI Runs and Other Apps" and "Where UI Tests Run" in
 `CLAUDE.md`, and the marker in `scripts/ui-test-vm-guest.sh:69-99`.
@@ -46,9 +47,34 @@ The birth time stayed with the first write, and `captureTime` inside each file i
 The VM's log shows one trigger. At 05:38:07 `ReportCrash` handled an `xctest` crash and logged
 `client log create type 309 result FAILED: Log limit exceeded`. No report was written for that crash, and the older
 `xctest` report changed in that second. A second `xctest` crash at 05:38:16 matches the other one. So past its limit
-macOS writes no report for a new crash. That explains the later runs that listed no report of their own. How macOS
-counts the limit, and what it changes in the old file, were not read. The `ImageDecoderHelper` change at 05:51:02 came
-in the same second as a new report for that process, so the limit does not explain every change.
+macOS writes no report for a repeat of a known crash signature. That explains the later runs that listed no report of
+their own. What macOS changes in the old file was not read. The `ImageDecoderHelper` change at 05:51:02 came in the
+same second as a new report for that process, so the limit does not explain every change.
+
+Read in the log of the host, on macOS 27.0, and not in the VM:
+
+- The limit is 25 reports for each process name and report type. `Retired` does not count.
+- The count is not read from the folder again at each crash. A new helper process, as after a boot, counts the files
+  that are left.
+- Past 25, a crash with a new signature can replace a duplicate, and repeats of a known signature are dropped.
+
+## Check of the limit
+
+Run in `uniterm-ui2`, macOS 26.6.2, on 2026-12-31, by aborting ad hoc signed copies of `sleep` named `xctest` and
+`ImageDecoderHelper`.
+
+| Boot and state                             | Abort                     | Log of `osanalyticshelper`                     |
+|--------------------------------------------|---------------------------|------------------------------------------------|
+| First, 24 active `xctest` reports          | `xctest`                  | Saved, "25 of max 25"                          |
+| First, 25 active                           | `xctest`                  | "not saved because the limit of 25 logs has been reached" |
+| First, after moving every active report    | `xctest`                  | Saved, "1 of max 25"                           |
+| Second, fresh, after the same move         | `xctest`, twice           | Saved, "1 of max 25" and "2 of max 25"         |
+
+So moving the reports out clears the limit. In this VM it did so even without a new boot, with the same helper process,
+which differs from what the host's log suggested.
+
+The moved reports went to `~/uniterm-limit-check-kept` in the VM, and were moved back after each boot's check. No report
+was deleted. The check's own six reports stay in the VM's reports folder.
 
 ## Repro
 
@@ -128,3 +154,36 @@ not reached and a new crash gets a report. The run then picks its reports by cre
 is checked first, in the VM.
 
 No design call is left open here.
+
+## Triage 2026-12-31
+
+The selection still reads the modification time, at `scripts/ui-test-vm-guest.sh:95`, and nothing moves old reports.
+No fixture in `scripts/test-ci.sh` covers the selection. Reproduced on the host with `/usr/bin/find` on scratch files:
+a file born before the marker and touched after it is listed by `-newer`, and not by `-newerBm`. No VM was started, so
+how macOS counts its limit is still not checked. If the check shows that moving the reports does not clear the limit,
+the reason for the decision is wrong, and the question goes back to the user.
+
+The fix touches:
+
+- `scripts/ui-test-vm-guest.sh`, to move the old reports before the marker and to select by birth time.
+- A new helper script for those two steps, as `scripts/ui-test-vm-clean-builds.sh` is one. The guest's paths are fixed,
+  so a fixture cannot run it whole. The new script also goes in the list at `scripts/ci-select.py:54-61`.
+- `scripts/test-ci.sh`, with a fixture in the part that runs only on macOS, since it rests on birth times.
+- `README.md`, where it says what a VM run does to keep its reports and its disk.
+
+The moved reports are kept, in a folder outside `DiagnosticReports`, subfolders included. A move that fails fails the
+run, as an unreadable report does at `scripts/run-ui-tests-in-vm.sh`, since the run could then miss a crash.
+
+## Fix note 2026-12-31
+
+A `test-package-select` run in `uniterm-ui` printed where it moved the old reports and ran its test. A `test-ci` run
+there then listed only the three `xctest` reports of its own stand-in aborts.
+
+`scripts/ui-test-vm-crash-reports.sh` is new. Before `make`, `scripts/ui-test-vm-guest.sh` has it move the reports at the
+top of the VM's reports folder into a new folder under `~/uniterm-old-crash-reports`, and after `make` it copies the
+reports created since the marker. `scripts/test-ci.sh` holds the fixture, `scripts/ci-select.py` lists the script, and
+`README.md` says what a run does.
+
+A VM run now lists only the reports of crashes since it started, prints where it moved the old ones, and fails before
+`make` when one cannot be moved. `reports_since` in `scripts/report-crash-reports.py` and `.github/workflows/ci.yml`
+still select by modification time.

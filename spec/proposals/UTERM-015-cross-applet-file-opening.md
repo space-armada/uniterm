@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Created:** 2026-11-03
-**Updated:** 2026-12-24
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -165,6 +165,7 @@ per-type choice the user saves overrides the rank.
   no extension has no extension types. Amended 2026-11-08; see Decision Log.
 - An "Open With" choice in uniterm lists every applet that declares the file's type. It can save the choice for the
   file's exact type, and the user can clear a saved choice.
+  Changed by the user on 2026-12-31; see Decision Log.
 - A saved choice matches the file's exact resolved type only, never types that conform to it. A choice for `.json`
   therefore never moves `.geojson` away from the map. When it names an applet type that no longer exists, or one that
   no longer declares the type, that open falls back to the rank, and the saved choice is kept for when it returns.
@@ -518,6 +519,7 @@ a libghostty that cannot mark rows, one remote session turns off clicks in that 
   Superseded in part by UTERM-018; see Decision Log.
 - The "Open With" choice lists every applet that declares the file's type, can save the choice for the file's exact
   type, and lets the user clear it
+  Changed by the user on 2026-12-31; see Decision Log.
 - A saved choice for one type never routes a type that conforms to it, and a saved choice naming a missing applet, or
   one that no longer declares the type, falls back to the rank for that open
 - No script or controller can write a saved choice
@@ -1507,6 +1509,11 @@ Amended 2026-11-03 and 2026-11-04; see Decision Log. Moved from M2. This milesto
   the same rank fail a test. The rule is now one owner per type. Any number of applets may claim an owned type as
   alternates, so File Explorer can offer folders beside the image viewer. Two owners still fail, and so do two alternates
   of a type that no applet owns.
+- 2026-12-31: Changed by the user. When no applet declares the file's own type, "Open With" lists the applets for the
+  types of its extension, as opening the file does, and "Always use" works there. Opening such a file uses the choice
+  saved for its exact type, when that applet can open the extension. A choice saved for the extension's type still
+  decides nothing. The answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261228-open-with-refuses-a-file-that-open-accepts.md`.
 
 ## References
 

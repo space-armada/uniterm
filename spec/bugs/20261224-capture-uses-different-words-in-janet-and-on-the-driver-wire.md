@@ -1,11 +1,9 @@
 # Capture uses different words in Janet and on the driver wire
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large, since it renames message types and a value in the driver wire, a published interface. Three
-design calls are named: the word for the selected tab's content, the names that read and free a capture, and whether
-`of` has a default. "Chosen fix" records a choice for each, dated 2026-12-24. It cites no answer from the user, no ADR,
-and no Decision Log, so who made it is not confirmed. A second reading on 2026-12-30 added two calls: whether `capture`
-may gain a default for `of` under its present name, and how the value `content` is retired. See "Critique 2026-12-30".
+**Estimate:** large, since it renames two message types and a value in the driver wire, a published interface. No design
+call is left open. "Decided 2026-12-31" settles the words and the default of `of`. It and UTERM-063 settle how the value
+`content` is retired. See "Triage 2026-12-31".
 **Purpose:** a script and a driver use the same words for the same thing, so whoever learns capture in one can use it in
 the other. `docs/interface-guidelines.md` lines 112 and 117, and `spec/adr/ADR-17-interface-consistency.md` lines
 38-41 (P3, accepted).
@@ -155,3 +153,80 @@ The user answered two questions on 2026-12-31.
 
 Still open: how the value `content` is retired, since the exec wire's retired-name table holds a message type and a
 key and no value.
+
+## Triage 2026-12-31
+
+Still reproduces. Ran in the VM: `ExecCaptureFramesTests` and `ScriptCaptureJanetTests`, 13 tests with no failures.
+`testBadValuesAreMalformedAndEndNothingElse` asserts that `"of":"tab"` and a missing `of` are refused, so its pass shows
+both still are.
+
+**How `content` is retired.** It is true that `ExecRetiredName`, at `ExecDriver/ExecProtocol.swift` lines 92-100, holds
+a message type and a key, and no value. The call is nonetheless settled by two records:
+
+- "Decided 2026-12-31" above says the old words are refused by name, and `content` is one of them. The present refusal
+  lists only the values that work, so it cannot stand in.
+- `spec/proposals/UTERM-063-outside-wires-stay-at-version-0.md`, lines 162-169, with its Decision Log entry of
+  2026-11-26, autonomous: a retired enumerated value is not reused, each wire keeps a table of retired names, and a test
+  sends each one and checks that it is refused by name.
+
+So the table learns to hold a value. `ScriptRetiredNames.targets` in `ScriptWire/ScriptRetired.swift` is the ScriptWire
+table's entry for a retired value form. The exec refusal names `content` as retired.
+
+**Landing with the key rename.** "Decided 2026-12-31" in
+[the pane-id bug](20261224-some-messages-say-pane-and-window-where-the-rest-say-pane-id.md) says the `capture` frame
+changes with this bug. The two land together. A test of the retired value must send the new keys, since an old key is
+refused first.
+
+**What the fix touches.** Paths are under `Packages/UnitermKit/` unless they start at the root.
+
+- `Sources/ExecDriver/ExecProtocol.swift`: the three retired names and the value field, the decode of `capture`,
+  `read-capture`, and `discard-capture`, the default of `of`, `heldCommands`, and the wire rule in the type's comment.
+- `Sources/ExecDriver/ExecCaptureWire.swift` and `ExecDriverChannel.swift`, where the held read is matched by name.
+- `Sources/WindowKit/MainWindowController+DriverCapture.swift`, including the "content or full-page capture" error.
+- `Tests/ExecDriverTests/ExecCaptureFramesTests.swift` and `ExecStrictDecodeTests.swift`. The latter's loop over the
+  shipped table must send a retired value.
+- `Tests/WindowKitTests/ExecDriverCaptureTests.swift` and `Tests/ExecTestSupport/Fixtures/driver.pl`. In the fixture,
+  only the frames change. `command("read-result", ...)` is the browser's and canvas's command and keeps its name.
+- `docs/scripting.md`, under "Driver captures" and the text on held reads.
+- `spec/proposals/UTERM-063-outside-wires-stay-at-version-0.md`: the line that a refused omission may gain a meaning,
+  and a Decision Log entry. The exec names recorded in UTERM-054 and UTERM-055 are amended too.
+
+## Critique 2026-12-31
+
+A second reading of the code, the specs, and the history upheld the report. It ran no test. The bug is held back from
+an unattended fix by its size alone, since it changes a published wire.
+
+How `content` is retired. The "Still open" line above stays as written, since it was recorded with the user's answers.
+Two records, read together, select the first of its options, a table that can hold a value. The user's answer says the
+old words are "refused by name", and today's refusal never names `content`. UTERM-063, lines 163-169, lists an
+enumerated value among the names that get retired, with a table of retired names and a test that sends each one. That
+entry is from an autonomous review, and its first rule speaks of a changed meaning where this is a rename. So the
+reading is the sweep's, and it is the user's to confirm. `ScriptRetiredNames.targets` is a pattern, not a decision.
+
+"No `of` means the tab" does not reinterpret an older driver. A missing `of` has been refused since the capture frames
+landed, so it has no old meaning.
+
+The form of the records. UTERM-054, UTERM-055, and UTERM-063 are `implemented`, so their text is frozen and is not
+rewritten. Each changed decision takes the marker "Changed by the user on 2026-12-31; see Decision Log." and a
+Decision Log entry of that date that says "Changed by the user". In UTERM-063 the marker goes on "A changed meaning is
+refused, never reinterpreted", the new sentence goes in the log entry, and the live rule goes in the `ExecProtocol`
+comment. In UTERM-055 the places are line 57, lines 161-163, lines 199-212, and the milestone checks at lines 319 and
+333-335. UTERM-054 names no exec word outside its old log entry.
+
+Traps for whoever builds it.
+
+- The default applies only when the key is absent. `"of":null` and `"of":7` are refused today and stay refused.
+- `content` throws `.unrecognized`, not `.malformed`. Only the first carries the rebuild advice.
+- The loop over the retired table in `ExecStrictDecodeTests` needs a full frame for a value entry, with `id` and
+  `pane-id`, since the decoder checks those before `of`.
+- `testNoRetiredTypeIsLive` lists its live types by hand, and lacks `capture`, `read-result`, `discard`, and
+  `request-read`. It guards nothing here until they are added.
+- `testAReadResultIsAHeldRead` would pass with `read-capture` left out of `heldCommands`, since `read-result` stays
+  for the browser and the canvas. It asserts `read-capture`, and the held read at `ExecDriverChannel.swift`, line 596,
+  changes with it.
+- The docs test at `ExecCaptureFramesTests.swift`, line 149, looks for the old frame names in `docs/scripting.md`.
+- `MainWindowController+DriverCapture.swift`, lines 108 and 118, and `captureNotAPane` tell authors to use `tab` and
+  `pane` as keys.
+- `driver.pl` has capture frames at lines 491-497, 515, 538-539, and 899. Its applet commands keep `read-result`.
+- `UITests/ExecPaneUITests.swift`, line 847, runs the fixture's `layout-capture` mode, so the change reaches that
+  class.

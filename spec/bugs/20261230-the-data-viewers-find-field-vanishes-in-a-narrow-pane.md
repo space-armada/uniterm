@@ -2,8 +2,10 @@
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
-**Estimate:** small; one open design decision, what gives way in a narrow pane. See "Critique 2026-12-31" for
-corrections to the figures and to the options
+**Estimate:** small; needs-design. One decision is open: what a short pane gives up once the strip has two lines, since
+either the filter field or the Done button and the chevrons are lost to a pointer there. The width at which the strip
+changes shape also needs its number. It can be fixed in `FindStrip` without waiting for the shared find bar. See
+"Triage after the decision, 2026-12-31" and "Critique 2026-12-31"
 **Purpose:** find takes a query and steps through its matches, per
 `spec/proposals/UTERM-009-data-viewer-applet.md:415`. A field with no width cannot show the query.
 **Reach:** anyone who presses Cmd-F in a data viewer in a narrow split pane. A pane may be 200 points wide.
@@ -119,3 +121,96 @@ The user answered on 2026-12-31: in a narrow pane the count and the buttons move
 the filter did. A count that is still too long is cut short, with its whole text kept for VoiceOver.
 
 No design call is left open here. The same shape serves the text viewer once the two share a bar.
+
+## Triage after the decision, 2026-12-31
+
+Still a bug. `FindStrip` (`Packages/UnitermKit/Sources/DataViewerApplet/FilterFindChrome.swift` line 356) still has one
+shape, and the count still cannot compress (`DataViewerApplet/DataViewerView.swift` line 190). Traced in the code. The
+reproductions above stand. Nothing was built or run this time, since both test VMs were busy.
+
+Fix it now, in `FindStrip`. The shared find bar still has an open call, the name VoiceOver reads for Done, and this bug
+needs none of it. The layout later moves into the shared bar.
+
+How the recorded decision is built. Each point has one answer:
+
+- A fixed bar width picks the shape, as under "Critique 2026-12-31". It holds the caption, a field of at least 160 points
+  (the figure at `TextViewerApplet/FindBarView.swift` line 83), an ordinary long count, and the buttons. So a count is
+  not cut on one line when a second line would show it whole.
+- The caption stays beside the field, and only the count and the buttons move, as the decision says.
+- The switch changes constraints only, so the field keeps the keyboard during a resize, as `FilterRow` does. That
+  replaces the strip's `NSStackView`.
+- The count yields before the field and the buttons. VoiceOver reads its whole string as before, and a tooltip shows it
+  to everyone else, as the file name's does.
+- `docs/interface-guidelines.md` gets the narrow shape in its find line.
+
+A limit to expect. In a pane both about 200 points wide and 100 high, the second line falls below the pane's bottom edge.
+The table has no rows there today either. The scroll view's top and bottom constraints must still hold at that size.
+Return, Escape, and Cmd-G keep working. This is from the figures above and was not measured.
+
+Files: `DataViewerApplet/FilterFindChrome.swift`, `DataViewerApplet/DataViewerView.swift`,
+`Tests/DataViewerAppletTests/DataViewerViewTests.swift`, and `docs/interface-guidelines.md`. The regression test follows
+`testTheFilterFieldKeepsItsRoomInANarrowPane`, with find open and a long count.
+
+## Critique 2026-12-31
+
+A second reading upheld the report. It compiled the current `FilterRow` and `FindStrip` with a prototype of the
+two-line strip, and ran them on this Mac in a window off screen. The app was not run. With the count "1 of 2 matches
+in 2 of 3 rows", 151 points wide, the find field is 0 wide at applet widths 196, 256, and 300, 21 at 346, and 71 at
+396. An applet is 4 points narrower than its pane, and the strip 16 narrower than the applet.
+
+One decision is open, so the fix was not built in the sweep that found it: what a short pane gives up. "Triage after
+the decision, 2026-12-31" says the second line falls below the pane's bottom edge. With the scroll view's constraints
+as they are, it does not. The filter row gives way instead. In an applet 300 wide and 96 high, which is a pane 100
+high:
+
+| Shape | Filter field | Done |
+|---|---|---|
+| Today | 19 high, with Open pushed 7 points above the top | visible |
+| Two lines, the scroll view's constraints as they are | 0 high | visible |
+| Two lines, the scroll view's bottom at a low priority | whole, 24 high | below the edge, out of a pointer's reach |
+
+A priority of 999 was not enough. Only a low one gave the third row. It applies wherever the filter has a line of its
+own, which is below an applet width of 346 to 380 with "sales.csv", and in panes under about 124 points high. At 300
+wide Done works today, so either outcome is a loss for a pointer user that the 2026-12-31 answer was not shown. The
+table is not empty there today: the probe leaves it 28 points.
+
+The options, in the critique's order.
+
+1. The header keeps its shape, and the scroll view's bottom yields at a low priority. It follows the answer as
+   written. The query stays visible, Return, Shift-Return, Cmd-G, and Escape still work, and Edit > Find still steps
+   by pointer. Done and the chevrons cannot be clicked in such a pane. It also ends today's squeezed filter field.
+2. One line stays when the pane is too short. At 300 wide that leaves about 126 points for the field and the count
+   together, so Done stays and the count is mostly cut. It cannot work at 200, and it narrows the answer.
+3. The constraints stay as they are, and the filter field disappears with no notice. The critique rejects it.
+
+The width at which the strip takes two lines needs a number. One line needs about 318 points plus the count:
+
+| Count | Count's width | Strip needed | Pane |
+|---|---|---|---|
+| 1 of 1 match | 63 | 381 | 401 |
+| 1 of 2 matches in 2 of 3 rows | 151 | 469 | 489 |
+| 1 of 12,345 matches in the first 250,000 rows | 238 | 556 | 576 |
+| 999,999 of 1,000,000+ matches in 249,999 of the first 250,000 rows | 362 | 680 | 700 |
+
+The recommendation is a strip of about 556 points, the third row, which is the long count this file already uses. It
+stays below 624, the strip's width in the 640-point popover of a nested table, so nested tables keep one line. A
+longer count is still cut just above the threshold. A pane of 500 to 575 points then shows two lines even for
+"1 of 1 match", at a cost of about 32 points of table height.
+
+For whoever builds it.
+
+- No hysteresis is needed. The strip's trailing edge is pinned to the header, so its width does not depend on its
+  shape.
+- The wide shape keeps its height of 24 points. Constraints that apply the stack's 4-point insets literally make it
+  32.
+- The count is cut at the tail, so "1 of 12,345" survives.
+- The test opens find in a pane that is already narrow, and also resizes with find open, since a hidden strip has no
+  width yet and the shape changes in `updateConstraints`. It asserts that the find field keeps the keyboard across
+  the resize, and has a case 96 high for whichever outcome is chosen.
+- A strip past the edge may draw over what is below the pane. No `clipsToBounds` was found in the pane or the data
+  viewer. Not run.
+- The find line of `docs/interface-guidelines.md` is line 74. It is worded as the find bar's rule, not as a claim that
+  both viewers do it today.
+- The filter count's line, in `20261230-the-filters-row-count-hides-typed-text-in-a-narrow-pane.md`, adds about 18
+  points to the header, so panes under about 142 points high would overflow with both. The low priority on the scroll
+  view's bottom serves both fixes. They share a file, and land one after the other.

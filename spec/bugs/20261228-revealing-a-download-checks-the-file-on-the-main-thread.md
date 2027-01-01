@@ -1,9 +1,9 @@
 # Reveal Latest Download can hang uniterm when the download's drive stops answering
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** small to medium; open design decision: what the user sees while the drive has not answered, or when the
-file could not be checked. A second reading on 2026-12-30 added two: whether a late answer may still bring Finder
-forward, and where the notice shows, which may raise the size. See "Critique 2026-12-30"
+**Estimate:** medium. Open design decisions: the route from the applet to the window's notice, what a late answer
+does once the user has moved on, the notice's words for a reveal, and what to do if the reveal call itself waits. See
+"Triage 2026-12-31"
 **Purpose:** Reveal Latest Download shows the newest finished download in Finder, and says when that file was moved or
 deleted, per `spec/proposals/UTERM-005-browser-applet.md` "Downloads" (line 270) and its M6 text (lines 1029-1031).
 **Reach:** a user whose `~/Downloads` is a link to a network share or another drive, or who links it elsewhere after a
@@ -128,3 +128,74 @@ forward once the user has moved on.
 
 Still to settle when it is built: how the browser applet reaches the window's waiting notice, and whether the call that
 reveals the file in Finder itself waits on a dead drive.
+
+## Triage 2026-12-31
+
+The check in `revealLatestDownload` is unchanged. The package test run for `testRevealLatestDownload` passed in the
+test VM: one test, on the local disk. No stuck drive was run, so the freeze stays traced.
+
+The decision above settles that a notice with Cancel shows after half a second, that an unchecked file gets Try Again,
+and that a late answer does not bring Finder forward once the user has moved on. These stay open.
+
+1. **How the reveal reaches the window's notice.** The banner, the half-second wait, the drive's name, Cancel, Try
+   Again, and the record of whether the user moved on are all in WindowKit (`RoutedOpener+Wait.swift`, `OpenWaits`,
+   `OpenWaitBanner`). `BrowserApplet` does not depend on WindowKit.
+   - Recommended: the applet asks its host to reveal a file. `AppletHost` gets one required method, and the window does
+     the `info` lookup, the wait, the moved-on check, and the reveal. A later applet that reveals a file gets the same
+     behavior.
+   - The applet does the lookup, and `AppletHost` gets a general route that starts, ends, and fails a wait. The applet
+     must then also be told whether the user moved on, so each caller can get that wrong.
+   - A notice in the browser pane instead. It does not follow "as for a waiting file open", and the pane has no record
+     of whether the user moved on.
+2. **What a late answer does once the user has moved on.** The file was found, and Finder is not brought forward.
+   - Recommended: the banner holds the file with a "Show in Finder" button and a Dismiss, as a late Open With chooser
+     waits behind a button (`docs/interface-guidelines.md`, "A late file's Open With chooser").
+   - Drop the reveal silently. The user cannot tell whether the command did anything.
+   - A status message only. The user has to run the command again.
+3. **Words.** `OpenWaits.waitingText` says "Still opening" and `readyText` says "is ready to open". Both are wrong for
+   a reveal, and the banner counts its files together with files that wait to open. Its "could not be checked" line
+   fits as it is. The new words need the user, and so does whether a reveal shares a row with opens.
+4. **If `activateFileViewerSelecting` waits on a dead drive.** Not checked. Settle it first when the fix is built, such
+   as by tracing in a VM whether the call reads the file on the calling thread. When it does wait, the helper's lookup
+   does not finish the fix, and what replaces the call is a further decision.
+
+Also for the build: guideline "The user has moved on" counts keys and keyboard focus. Whether a switch to another app
+with no key press counts was not checked.
+
+A fix touches `AppletKit/Applet.swift` and every `AppletHost` implementer, `WindowKit/PaneStatusHost.swift`,
+`RoutedOpener+Wait.swift`, `OpenWaits.swift`, `OpenWaitBanner.swift`, `BrowserApplet.swift`, `BrowserDownloadTests.swift`,
+tests of the window's wait, and `docs/interface-guidelines.md`. With the recommended route, the lookup lives in the
+window, so `BrowserServices.swift`, `Package.swift`, and `App/AppDelegate.swift` may not change for it.
+
+## Critique 2026-12-31
+
+A second reading of the code and the specs upheld the report. It ran nothing, and the freeze is still traced, not
+seen. The four open decisions in "Triage 2026-12-31" stand. It added these.
+
+- Reach, two limits the line leaves out. The latest download is kept in memory, so it must have finished in that pane
+  since the pane opened. `~/Downloads` carries a "deny delete" access list, so replacing it with a link takes a
+  deliberate step. Neither makes the bug unreachable.
+- A missed decision: whether switching to another app counts as moving on. `isUntouched`, in
+  `WindowKit/RoutedOpener+Wait.swift`, compares the window that was last key in uniterm, the focused pane, the first
+  responder, and the time since a key press. That window stays the same when uniterm loses focus. So a user who runs
+  the command and clicks into another app, with no key press, gets Finder brought forward over that app when the
+  drive answers, against the 2026-12-31 answer. The critique's recommendation is that a late reveal also requires
+  uniterm to be the active app. Open with it: whether that goes into the shared check, which changes waiting opens
+  too, or into the reveal alone.
+- Whether `activateFileViewerSelecting` itself waits on a dead drive comes first, not last. If it does, the lookup
+  only narrows the freeze, and what replaces the call could change which side owns the reveal. A trace in the VM
+  settles it and needs no answer from the user.
+- A lookup can also be refused, which is neither present, missing, nor unchecked. Today any failure says "moved or
+  deleted", a permission error included. Only `ENOENT`, `ENOTDIR`, and `ELOOP` mean missing, as
+  `HelperFileLooker.refusal` already tells them apart. What the others show belongs with the banner's words.
+- Under the first route the window owns the banner, so a row with Try Again or Show in Finder can outlive the pane.
+  Whether such a row leaves with the pane is part of that route.
+- The banner's words. Its accessibility label is fixed as "Opening files". Cancel cancels every waiting row, so a
+  reveal that shares the row with waiting opens is cancelled with them.
+- For whoever builds it: use the pool's lookup with links followed, as `WindowKit/HelperFileLooker.swift`, line 87,
+  does. The raw `info` on the wire refuses a link anywhere on the path, so it would fail for the linked
+  `~/Downloads` this bug is about. A held lookup answer in a test shows that the command returns before the answer
+  comes; no dead drive is needed.
+- Size. The recommended route adds a required method to the public `AppletHost` protocol and crosses AppletKit,
+  WindowKit, and BrowserApplet, so it may be large by the skill's rule. With several open decisions the outcome is the
+  same.

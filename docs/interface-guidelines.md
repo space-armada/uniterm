@@ -21,8 +21,9 @@ the reference for the map.
 | Reload | Cmd-R |
 | Default Zoom, in the map | Cmd-0 |
 
-A map has no actual size. In the map, Cmd-0 is Default Zoom, as in Apple Maps. Zoom to Fit Pins is the map's Zoom to
-Fit, and takes Cmd-9.
+A map has no actual size. In the map, Cmd-0 belongs to Default Zoom, as in Apple Maps. Zoom to Fit Pins is the map's
+Zoom to Fit, and takes Cmd-9. The map has no Default Zoom command and the canvas has no Actual Size command, so Cmd-0
+is unused in both.
 
 - An action keeps its key in every applet that has it. A key means one action across applets. The one exception is
   where an applet's Apple reference gives the key another action, as Cmd-0 is in the map.
@@ -71,6 +72,11 @@ An applet that needs something the app already has uses the shared one. It adds 
 - New Tab, Select Next Tab, Select Previous Tab, and Select Tab 1 to 9 come from the shared tab commands in
   `AppletKit/ViewerTabCommands.swift`. An applet does not declare its own copies.
 - Find uses one find bar, with the titles Find…, Find Next, and Find Previous on Cmd-F, Cmd-G, and Shift-Cmd-G.
+  Where the bar cannot hold the field and the longest count on one line, the count and the buttons go on a line under
+  the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip keep the whole of it.
+- A filter shows its row count inside its field. Where the field cannot hold the longest count and a short word, the
+  count goes on a line under the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip
+  keep the whole of it.
 - A view whose folder or file could not be checked says so, gives the reason, and offers Try Again. It never shows the
   place as empty or gone. The button's action is also a Reload command in the View menu.
 - A check that uniterm makes by itself never starts a program. It may say that the folder answers again, and the

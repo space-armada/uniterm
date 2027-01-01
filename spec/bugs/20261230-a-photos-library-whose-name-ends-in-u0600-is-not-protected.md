@@ -3,10 +3,11 @@
 **Status:** open
 **Purpose:** a read scope never covers a Photos library by containing it, wherever the library sits, per the doc
 comments in `Packages/UnitermKit/Sources/SourceAccess/ProtectedLocations.swift` at lines 3 to 8 and 26.
-**Reach:** unproven. It takes a library whose name ends in U+0600 or a like sign, and a program's read scope on a folder
-that holds it, such as `~/Pictures`. Only a person who types such a name, or a program that renames the library, makes
-one. Nobody is shown to do either. A program gains nothing by the rename that it would not get by removing the
-`.photoslibrary` ending, which the check, going by name, also misses. See Triage.
+**Reach:** unproven. It takes the user's own library named with U+0600 or a like sign before `.photoslibrary`, and a
+program's read scope on a folder that holds it, such as `~/Pictures`. The default name Photos gives a library ends in
+no such sign in any of its 44 languages. Only a person who types one, or a program that renames the library, makes it.
+Nobody is shown to do either. A program that can rename it gains nothing over removing the `.photoslibrary` ending,
+which the check, going by name, also misses. See "Triage, 2026-12-31".
 
 ## Observed
 
@@ -74,3 +75,35 @@ The check that would show reach: a library with such a name that Photos or a pro
 No decision settles the design call. UTERM-092, line 337, records as undecided an ADR candidate that a check on a path
 judges the names the kernel acts on. The sibling
 [dot file in a deck](20261230-a-mark-after-the-dot-lists-a-dot-file-as-a-deck-image.md) holds the same call.
+
+## Triage, 2026-12-31
+
+The behavior reproduces in the production code, and the reach is still unproven. There is no estimate and no fix. The
+bug stays open.
+
+A probe on the host compiled `SourceAccess` and the modules under it, unchanged, with `swiftc`. It made the folders in a
+scratch home and read their names back from the disk:
+
+| Library name before `.photoslibrary` | `place` finds it | `ReadScope.contains` on a file inside, scope on `Pictures` |
+|--------------------------------------|------------------|------------------------------------------------------------|
+| `Photos Library`                     | yes              | false                                                      |
+| the Arabic default name              | yes              | false                                                      |
+| `x` and U+0600                       | no               | true                                                       |
+| `x` and U+06DD                       | no               | true                                                       |
+
+`protectedLabels` named nothing for a scope on the U+0600 library itself. For a scope on `Pictures` it said the Photos
+library is left out. `place` is also what the deck's input files, the linked folders, and the controller's directory
+check ask, so the answer is the same there.
+
+The default names were read from `IPXDefaultLibraryName` in `IPXMain.loctable` inside Photos.app. None ends in a format
+character or U+0D4E. Whether Photos accepts such a sign in a name a person types was not tried.
+
+Who gains: the protected thing is the user's own photos. A folder from someone else that carries such a name holds only
+what its maker put there. A controller with a scope on `~/Pictures` would read such a library without naming it, but it
+cannot give the library that name. No real library was created, renamed, or opened.
+
+Not run: a scoped open through the lookup helper, which needs a VM. The outcome does not depend on it, since
+`ScopedOpen.allows` asks `place`.
+
+The check that would settle the reach is unchanged: a library with such a name that Photos or a program makes without
+being asked to, or a report of one.

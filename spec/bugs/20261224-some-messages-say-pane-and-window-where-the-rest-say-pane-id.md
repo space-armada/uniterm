@@ -1,9 +1,10 @@
 # Some messages name a place `pane` and `window` where the rest say `pane-id` and `window-id`
 
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
-**Estimate:** large, since it renames keys in the script interface and the driver wire. Open design calls: which name
-wins, what happens to the losing name, and whether the four places change together. A second reading on 2026-12-30
-added one: whether a message uniterm sends carries only the long key, or both for a time. See "Critique 2026-12-30".
+**Estimate:** large, since it renames keys in the script interface and the driver wire, which are published interfaces.
+No design call of this bug is open. "Decided 2026-12-31" settles the winning name, the losing name, what uniterm
+sends, and that the four places change together. The `capture` frame changes with the capture wording bug, which still
+has one open call: how the value `content` is retired. See "Triage 2026-12-31".
 **Purpose:** one thing keeps one name in the interfaces scripts and drivers use, per `spec/adr/ADR-17-interface-consistency.md`
 P3, lines 38-41, and `docs/interface-guidelines.md`, lines 113-114.
 **Reach:** authors of Janet scripts that read a command event or call `open-file`, and authors of exec drivers that read an
@@ -190,3 +191,57 @@ script that reads `:pane` gets nil until it is updated.
 
 No design call is left open here. The `capture` frame changes with
 [the capture wording bug](20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire.md).
+
+## Triage 2026-12-31
+
+Still reproduces. The four places read as "Cause" says. Ran in the VM: `ScriptCommandEventTests`,
+`ScriptCommandsJanetTests`, `ExecCommandFramesTests`, and `ExecCaptureFramesTests`, 51 tests with no failures. Some of
+them assert the short names, so their passing shows the names are unchanged. `open-file` was traced only, at
+`CJanet/uniterm_janet.c`, line 1318.
+
+What remains is how to build the decision, and each point follows an existing rule or pattern:
+
+- `pane` and `tab` of `capture` join `ExecRetired` in `ExecDriver/ExecProtocol.swift`, so the refusal names them.
+- `open-file` with `:pane` is refused in the shim with a message that names `:pane-id`, as a layout refuses `:pane`.
+- The proposal entries that record the short names, listed under "Triage 2026-12-30", are amended with the decision.
+
+`driver.pl` does read the invocation's `pane`, at lines 188-189, which "Critique 2026-12-30" left unchecked. It also
+writes and rewrites the capture keys at lines 148-152 and 491-496.
+
+Replies and events from applets with tabs are not a fifth place. The applets name the tab as `tab`, and
+`referencingPlaces` in `WindowKit/MainWindowController+Find.swift` replaces it with the three long keys before a program
+reads it.
+
+## Critique 2026-12-31
+
+A second reading of the code and the specs upheld the report. It ran no test. It found no open design call. The bug is
+held back from an unattended fix only by its size: it changes a script interface and a wire across the script host, the
+C shim, and the exec driver. The work is mechanical, with no migration, and `ExecProtocol.version` stays 0.
+
+Corrections to "Triage 2026-12-31".
+
+- The four proposals are `implemented`, so their text is frozen and is not rewritten. Each takes the marker "Changed
+  by the user on 2026-12-31; see Decision Log." and a Decision Log entry of that date that says "Changed by the user".
+  The places are UTERM-026, the decision at line 347; UTERM-028, the decision at line 236; and UTERM-055, "The frames'
+  fields" at line 199, with its milestone checks at lines 333 and 361. UTERM-018, lines 738-739, is an As built note
+  that was true of what shipped, so its text stays.
+- `open-file` follows the shim's own pattern for a retired key, at `CJanet/uniterm_janet.c`, lines 1160-1164, not a
+  layout's refusal, which is in Swift.
+- The rename of `pane` and `tab` in `capture` does not wait on how the value `content` is retired. They are separate
+  keys. That call belongs to `20261224-capture-uses-different-words-in-janet-and-on-the-driver-wire.md`.
+
+Files and lines the lists above leave out.
+
+- `WindowKit/MainWindowController+DriverCapture.swift`, lines 108, 118, and 304: its errors tell a driver's author to
+  use `tab` and `pane`. A driver that follows them after the rename is refused and ended. The refusal at
+  `ExecDriver/ExecProtocol.swift`, lines 482-484, and the field names at lines 491-493 change with them.
+- `ScriptRuntimeTests/ScriptCommandsJanetTests.swift`, lines 286-287: both checks pass and prove nothing after the
+  rename, so both move to the long keys. Line 68 is the fake host's event.
+- `ScriptRuntimeTests/PresenterExampleTests.swift`, lines 90 and 104, build events with `"pane"`.
+- `ScriptHostTests/ScriptCommandEventTests.swift`, line 617, and `ExecDriverTests/ExecCaptureFramesTests.swift`,
+  lines 55 and 76-79.
+- `docs/scripting.md`, lines 264 and 1065.
+- `ExecTestSupport/Fixtures/driver.pl`, lines 147-153, becomes redundant and is deleted, not renamed.
+
+Tests to add: `open-file` with `:pane` is refused with text that names `:pane-id`; a command event and an `invocation`
+each carry the long key and lack the short one. The shipped examples read neither short key and need no change.

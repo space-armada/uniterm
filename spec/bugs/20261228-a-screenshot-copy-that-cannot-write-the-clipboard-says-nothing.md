@@ -3,12 +3,16 @@
 **Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** Copy Screenshot puts a PNG of the pane or tab on the general pasteboard, and a status message says it did,
 per `spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83` and `:1219`
-**Reach:** a user who runs Copy Screenshot while another program writes the clipboard between uniterm's `clearContents`
-and `setData`. Apple documents that `setData(_:forType:)` answers false when pasteboard ownership changed. The window
-is narrow, and nobody has seen it happen
-**Estimate:** small; two decisions the triage did not judge: which clipboard count the held and pending copies move to
-after a failed write, and which message a write that lost the clipboard to another program gets. The critic gives one
-answer for each. See "Critique 2026-12-30"
+**Reach:** a user who runs Copy Screenshot while a second writer, such as a `pbcopy` in a pane, another app, or a
+clipboard synced from another device, takes the clipboard between uniterm's `clearContents` and `setData`. Two writers
+at once is normal use. The window is narrow, and nobody has seen it happen without forcing the timing. No path is shown
+to a false answer with the clipboard count unchanged
+**Estimate:** small; needs-design. The mechanism named under "Decided 2026-12-31", the count the clear returned, does
+not tell another program's write apart in about half of the failed writes measured, and would let a held Copy
+overwrite what the other program copied. The correction goes back to the user, since the answer names that mechanism.
+See "Critique 2026-12-31".
+**Pending override:** use the count before the clear plus one, in place of the count the clear returned. It keeps every
+outcome the user chose on 2026-12-31. See "Critique 2026-12-31".
 
 ## Observed
 
@@ -93,3 +97,68 @@ could not be copied. A waiting copy never overwrites what the other program copi
 to the count the clear returned.
 
 No design call is left open here.
+
+## Triage, 2026-12-31
+
+The bug is still in the code. `write(_:)` at `ScreenshotService.swift:333-353` returns from a false write with no
+callback, and reads the count again for `moveTurns`. A two-process probe on a uniquely named pasteboard had the second
+process write after the first cleared it. The first write answered false, the count went from 1 to 2, and the other
+text stayed, for PNG data and for a string. uniterm was not built or run.
+
+The decision above settles the count and the message for each cause. What it does not name has one answer each:
+
+- The cause is read from the count. `setData` returns only a Bool, so a count that differs from the one
+  `clearContents` returned is the sign that another program took the clipboard.
+- The new warning reads "The screenshot of “NAME” could not be copied.", after `TerminalApplet.swift:2085`. It leaves out
+  "Nothing was copied.", since an earlier held Copy can still write.
+
+The files are the four under "Fix" above. The tests need two fakes: one that answers false and leaves the count, and one
+that writes text to the test pasteboard and answers false, with a held Copy that must leave that text.
+
+[Three clipboard writes say they copied when the write failed](20261230-three-clipboard-writes-say-they-copied-when-the-write-failed.md)
+is the same fault in other code. This fix does not touch its three places.
+
+## Critique 2026-12-31
+
+A second reading upheld the report. It ran two processes against a pasteboard with a name of its own, at random times
+with no forced order. The general clipboard was not touched, and uniterm was not run. With a rival writing about 40
+times a second, 70 of about 2,700 writes failed. With no rival, none of 1,422 did. "Traced, never seen" still holds for
+the app.
+
+The mechanism under "Decided 2026-12-31" rests on a premise that is false. It assumes that `clearContents()` returns
+uniterm's own count, so that a rival always shows as a later count. When the rival clears before the call returns, the
+returned count already holds the rival's change. Of the 70 failures, with the count read before the clear:
+
+| PNG size | The clear returned one more, and the count then moved | The clear returned two more, and the count then stayed |
+|---|---|---|
+| 0.5 MB | 21 | 16 |
+| 14 MB | 17 | 16 |
+
+In all 70 the pasteboard held the rival's text and no PNG. In the second column, 32 of the 70, the plan as decided
+does two wrong things. It says "could not be copied" when another program took the clipboard. And it moves a held or
+pending Copy to the rival's count, so that Copy passes the check at `ScreenshotService.swift`, line 336, and
+overwrites what the other program copied, which the 2026-12-31 answer says must never happen. The second is traced
+from the counts, and not run in uniterm.
+
+The correction. uniterm's own clear moves the count by exactly one, as in all 1,422 runs with no rival. So the count
+to use is the count before the clear plus one. Another program took the clipboard when the count after the failure
+is not that. The held and pending copies always move to that count, which a rival's count never matches. The
+outcomes the user chose stay as they are. Only the mechanism the answer names changes, so it is the user's to confirm.
+
+The tests planned in "Triage, 2026-12-31" cannot catch this, since `writePNG` runs after the clear has returned. A
+small seam for the clear lets a fake clear, write the rival's text, and return the new count. With a Copy held, the
+text stays, the "taken by another program" warning is posted, and the "could not be copied" one is not.
+
+Other points.
+
+- No write was seen to fail with no rival, so the "could not be copied" branch has no observed reach. It stays, since
+  the user asked for it and it leaves no silent path. The Reach line's last sentence needs correcting: the count can
+  look unchanged against the returned count, and that is still a rival.
+- A program's capture and a script's copy do not share this path. The only caller of `deliverCopy` is
+  `MainWindowController+Screenshots.swift`, line 77.
+- No helper is shared with `20261230-three-clipboard-writes-say-they-copied-when-the-write-failed.md` in this fix,
+  since its messages are open design calls. That bug needs a note that the returned count cannot name a rival. The
+  two files also judge the same reach differently, reached here and unproven there.
+- Beside this bug: `GhosttySurfaceView.swift`, lines 891-894, also clears, writes a string, and drops the answer, and
+  the sibling bug's three places do not include it. `TerminalCommandCopier.swift`, lines 139-141, reports any false
+  write as "could not be copied", even when another program took the clipboard.

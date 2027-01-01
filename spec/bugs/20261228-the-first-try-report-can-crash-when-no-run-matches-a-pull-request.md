@@ -1,7 +1,7 @@
 # The first-try report can crash when no run matches a pull request
 
-**Status:** open
-**Validation:** traced through the code, and run on 2026-12-30 against fake GitHub answers, as under Repro
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** estimate how much package test time a run of only the reachable test targets would skip, per the comment at
 line 398 of `scripts/ci-first-try-report.py` and "Package test selection" in
 [UTERM-088](../proposals/UTERM-088-ci-runs-the-tests-a-change-can-reach.md), line 78, which starts from what the report
@@ -50,3 +50,21 @@ Print the line only when a pull request matched. The fixtures in `scripts/test-c
 The user chose on 2026-12-31 to retire the report's package section, in
 [the first-try report measures package tests from half a job](20261228-the-first-try-report-measures-package-tests-from-half-a-job.md).
 The crash is in that section, so retiring it removes this fault too.
+
+## Triage on 2026-12-31
+
+Not reachable. The fault is still in the code. A fake `gh`, with one run of a deleted fork, a 1,000 second package log,
+and no pull requests, ended the report in `StatisticsError` at line 462 of `scripts/ci-first-try-report.py`.
+
+The list is empty only when every run in the window matches no pull request. The saved pull request lists show 318 of
+342 from one fork, and every one outside it is #320 or older. Nothing shows that the fork is being deleted, so the reach
+stays none.
+
+The note above holds. The crash line is inside the last block of `main`, which "Estimate on 2026-12-31" in the package
+section's bug removes. That fix is not built.
+
+## Fix note, 2026-12-31
+
+The report's package section, which held the crashing line, is retired from `scripts/ci-first-try-report.py`. The
+Repro's answers, a run of a deleted fork, a failed `package (0)` job with a 1000 s test, and no pull requests, now end
+the report with exit status 0. The report prints no package test seconds, and names `python3 scripts/ci-select.py replay`.

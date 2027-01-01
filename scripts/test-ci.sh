@@ -2749,6 +2749,233 @@ expect_modules "make test-app-shard-here" \
   test-app-shard-here SHARD=0 SHARDS=1
 echo "PASS: every Xcode build starts without the compiled GhosttyKit modules"
 
+# SwiftPM can keep its build when the link to the Ghostty artifact moves, and test the library the
+# link named before. So every recipe that runs `swift test` first deletes the objects of the two
+# targets that import Ghostty, in the scratch folder it builds in.
+#
+# This fixture runs the recipes from a copy of the Makefile and scripts, and proves the objects are
+# gone when the first `swift test` of each recipe starts. It does not reproduce SwiftPM's miss. The
+# next one does, where XCTest is installed.
+objects="$scratch/objects"
+object_products="$objects/app/DerivedData/Build/Products"
+object_app="$object_products/Debug/uniterm.app/Contents/Helpers"
+mkdir -p "$objects/bin" "$objects/app/scripts" "$objects/app/Packages/UnitermKit/Tests/ATests" "$object_app"
+cp "$root/Makefile" "$objects/app/"
+cp -R "$root/scripts/." "$objects/app/scripts/"
+: >"$objects/app/Packages/UnitermKit/Tests/ATests/ALogStoreTests.swift"
+printf '#!/bin/sh\n' >"$objects/app/scripts/check-pane-command-folder.sh"
+printf '#!/bin/sh\n' >"$objects/app/scripts/check-sandbox-off.sh"
+for helper in ImageDecoder DocumentDecoder ListConverter uniterm ChildGuard LookupHelper; do
+  printf '#!/bin/sh\n' >"$object_app/$helper"
+  chmod +x "$object_app/$helper"
+done
+
+# Records what it finds in the scratch folder it was given, then leaves objects as a build does, so a
+# second delete in one recipe would show.
+cat >"$objects/bin/swift" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+while (($#)) && [[ "$1" != --scratch-path ]]; do shift; done
+debug="$2/arm64-apple-macosx/debug"
+state() {
+  if [[ -e "$debug/$1" ]]; then echo present; else echo gone; fi
+}
+echo "surface=$(state TerminalSurface.build/a.swift.o) tests=$(state TerminalSurfaceTests.build/b.swift.o)" \
+  "map=$(state TerminalSurface.build/output-file-map.json) other=$(state Theme.build/c.swift.o)" >>"$OBJECT_LOG"
+for file in TerminalSurface.build/a.swift.o TerminalSurfaceTests.build/b.swift.o; do
+  if [[ -d "$debug/${file%/*}" ]]; then : >"$debug/$file"; fi
+done
+EOF
+chmod +x "$objects/bin/swift"
+
+# Arguments: the folder names of the targets to plant under each scratch folder the Makefile names.
+plant_objects() {
+  local folder target
+  rm -rf "$objects/app/.build"
+  for folder in swiftpm swiftpm-fuzz swiftpm-release swiftpm-release-c; do
+    for target in "$@"; do
+      mkdir -p "$objects/app/.build/$folder/arm64-apple-macosx/debug/$target"
+      : >"$objects/app/.build/$folder/arm64-apple-macosx/debug/$target/output-file-map.json"
+    done
+  done
+}
+
+plant_object_files() {
+  local folder
+  plant_objects TerminalSurface.build TerminalSurfaceTests.build Theme.build
+  for folder in "$objects"/app/.build/*/arm64-apple-macosx/debug; do
+    : >"$folder/TerminalSurface.build/a.swift.o"
+    : >"$folder/TerminalSurfaceTests.build/b.swift.o"
+    : >"$folder/Theme.build/c.swift.o"
+  done
+}
+
+run_object_recipe() {
+  : >"$objects/log"
+  PATH="$objects/bin:$PATH" OBJECT_LOG="$objects/log" \
+    make -C "$objects/app" -o ghostty -o build DERIVED_DATA="$objects/app/DerivedData" "$@" >"$scratch/log" 2>&1
+}
+
+objects_fail() {
+  echo "FAIL: stale Ghostty objects: $1" >&2
+  cat "$objects/log" "$scratch/log" >&2
+  exit 1
+}
+
+fresh="surface=gone tests=gone map=present other=present"
+kept="surface=present tests=present map=present other=present"
+
+# Arguments: how many times the recipe runs swift test, and the make target with its arguments.
+expect_fresh_objects() {
+  local runs="$1" expected="$fresh"
+  shift
+  [[ "$runs" == 1 ]] || expected+=$'\n'"$kept"
+  plant_object_files
+  run_object_recipe "$@" || objects_fail "make $* failed"
+  [[ "$(cat "$objects/log")" == "$expected" ]] ||
+    objects_fail "make $*: expected:"$'\n'"$expected"$'\n'"and got:"
+}
+
+expect_fresh_objects 2 test-package
+expect_fresh_objects 1 test-package-shard SHARD=0
+expect_fresh_objects 2 test-package-shard SHARD=1
+expect_fresh_objects 1 test-package-select PACKAGE_TESTS=ATests
+expect_fresh_objects 2 test-package-planned PACKAGE_TARGETS=ATests
+expect_fresh_objects 1 test-helper-sandbox
+expect_fresh_objects 1 test-webkit-smoke
+for target in fuzz map-cost page-draw-cost palette-cost folder-listing-cost canvas-layout-cost data-footprint; do
+  expect_fresh_objects 1 "$target"
+done
+echo "PASS: every package test run starts without the objects of the targets that import Ghostty"
+
+rm -rf "$objects/app/.build"
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run with no scratch folder failed"
+mkdir -p "$objects/app/.build/swiftpm"
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run with an empty scratch folder failed"
+plant_objects TerminalSurface.build TerminalSurfaceTests.build
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run after one cut short failed"
+plant_objects TerminalSurface.build
+run_object_recipe test-package-select PACKAGE_TESTS=ATests || objects_fail "a run after a build of no tests failed"
+echo "PASS: a package test run passes where there are no objects to delete"
+
+# A layout the step does not know would leave the objects in place without a word.
+for layout in "Theme-t.build TerminalSurface-t.build" \
+  "TerminalSurface.build TerminalSurfaceTests.build TerminalSurface-t.build"; do
+  # shellcheck disable=SC2086 # the string holds several folder names
+  plant_objects $layout
+  if run_object_recipe test-package-select PACKAGE_TESTS=ATests; then
+    objects_fail "a build laid out as $layout was accepted"
+  fi
+  [[ ! -s "$objects/log" ]] || objects_fail "swift ran over a build laid out as $layout"
+  grep -q "build layout changed" "$scratch/log" || objects_fail "the error for $layout does not say why"
+done
+echo "PASS: a package test run stops at a build layout it cannot clear"
+
+# SwiftPM's miss itself, in a package of the two target names and two Ghostty stand-ins whose structs
+# differ in layout. The real recipe runs once against each, in one scratch folder.
+stale="$scratch/stale-link"
+if ! xcrun --find xctest >/dev/null 2>&1; then
+  echo "SKIP: the stale Ghostty link test needs XCTest"
+else
+  toy="$stale/app/Packages/UnitermKit"
+  mkdir -p "$stale/app/scripts" "$toy/Frameworks" "$toy/Sources/TerminalSurface" "$toy/Tests/TerminalSurfaceTests"
+  cp "$root/Makefile" "$stale/app/"
+  cp -R "$root/scripts/." "$stale/app/scripts/"
+  cat >"$stale/app/scripts/build-ghostty.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+ln -sfn "$TOY_ARTIFACT" Packages/UnitermKit/Frameworks/GhosttyKit.xcframework
+EOF
+  chmod +x "$stale/app/scripts/build-ghostty.sh"
+
+  # Arguments: an artifact name, the struct's members, and the tag its library stores.
+  toy_artifact() {
+    local framework="$stale/$1/GhosttyKit.xcframework" arch
+    arch="$(uname -m)"
+    mkdir -p "$framework/macos-$arch/Headers"
+    cat >"$framework/macos-$arch/Headers/gk.h" <<EOF
+typedef struct { $2 } gk_s;
+gk_s gk_make(void);
+const char *gk_name(void);
+EOF
+    echo 'module GhosttyKit { header "gk.h" export * }' >"$framework/macos-$arch/Headers/module.modulemap"
+    cat >"$stale/$1/gk.c" <<EOF
+#include "gk.h"
+gk_s gk_make(void) { gk_s s = {0}; s.tag = $3; return s; }
+const char *gk_name(void) { return "$1"; }
+EOF
+    xcrun clang -c -I "$framework/macos-$arch/Headers" "$stale/$1/gk.c" -o "$stale/$1/gk.o"
+    xcrun ar -crs "$framework/macos-$arch/libgk.a" "$stale/$1/gk.o"
+    cat >"$framework/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>AvailableLibraries</key><array><dict>
+<key>HeadersPath</key><string>Headers</string>
+<key>LibraryIdentifier</key><string>macos-$arch</string>
+<key>LibraryPath</key><string>libgk.a</string>
+<key>SupportedArchitectures</key><array><string>$arch</string></array>
+<key>SupportedPlatform</key><string>macos</string>
+</dict></array>
+<key>CFBundlePackageType</key><string>XFWK</string>
+<key>XCFrameworkFormatVersion</key><string>1.0</string>
+</dict></plist>
+EOF
+  }
+  toy_artifact first 'int tag;' 11
+  toy_artifact second 'int pad; int more; int tag;' 22
+
+  cat >"$toy/Package.swift" <<'EOF'
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+  name: "UnitermKit",
+  platforms: [.macOS("26.0")],
+  targets: [
+    .binaryTarget(name: "GhosttyKit", path: "Frameworks/GhosttyKit.xcframework"),
+    .target(name: "TerminalSurface", dependencies: ["GhosttyKit"]),
+    .testTarget(name: "TerminalSurfaceTests", dependencies: ["TerminalSurface", "GhosttyKit"]),
+  ])
+EOF
+  cat >"$toy/Sources/TerminalSurface/Library.swift" <<'EOF'
+internal import GhosttyKit
+
+public func library() -> String {
+  "\(String(cString: gk_name())) \(gk_make().tag)"
+}
+EOF
+  cat >"$toy/Tests/TerminalSurfaceTests/LibraryTests.swift" <<'EOF'
+import Foundation
+import GhosttyKit
+import TerminalSurface
+import XCTest
+
+final class LibraryTests: XCTestCase {
+  func testRunsTheNamedLibrary() {
+    let expected = ProcessInfo.processInfo.environment["TOY_EXPECTED"]
+
+    XCTAssertEqual(library(), expected)
+    XCTAssertEqual("\(String(cString: gk_name())) \(gk_make().tag)", expected)
+  }
+}
+EOF
+
+  # CI's prepared package cache is for the real package, and the toy has no resolved file to go with it.
+  # Arguments: an artifact name and what its library answers.
+  expect_library() {
+    if ! TOY_ARTIFACT="$stale/$1/GhosttyKit.xcframework" TOY_EXPECTED="$2" \
+      make -C "$stale/app" SWIFTPM_PREPARED_CACHE= test-package-select PACKAGE_TESTS=LibraryTests \
+      >"$scratch/log" 2>&1; then
+      echo "FAIL: a package test run after the Ghostty link moved does not run the $1 library" >&2
+      cat "$scratch/log" >&2
+      exit 1
+    fi
+  }
+  expect_library first 'first 11'
+  expect_library second 'second 22'
+  echo "PASS: a package test run links the Ghostty artifact the tree names"
+fi
+
 # The stop has no override. A UI run through make clears the record's folder variable in the
 # recipe's own text, so a value set in the environment or on the command line never reaches the
 # runner. Only these fixtures, which call the runner directly, use a scratch record.
@@ -2794,11 +3021,16 @@ printf '%s\n' "$@" >"$FAKE_SWIFT_ARGS"
 EOF
 chmod +x "$fake_swift/swift"
 
+# The fixtures below run real recipes in this checkout, which delete objects from the scratch folder
+# they are given. This one is never made, so the checkout's own objects stay.
+fixture_swiftpm=.build/test-ci-fixture
+
 expect_filters() {
   local name="$1" tests="$2" expected="$3" status=0
   : >"$scratch/swift-args"
   PATH="$fake_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
-    make -C "$root" -o ghostty test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
+    make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+    test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
   if [[ $status -ne 0 ]] || [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -- --filter)" != "$expected" ]]; then
     echo "FAIL: test-package-select: $name: exit $status, swift got:" >&2
     cat "$scratch/swift-args" "$scratch/log" >&2
@@ -2824,7 +3056,8 @@ chmod +x "$planned_swift/swift"
 run_planned() {
   : >"$scratch/swift-args"
   PATH="$planned_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
-    make -C "$root" -o ghostty test-package-planned PACKAGE_TARGETS="$1" >"$scratch/log" 2>&1
+    make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+    test-package-planned PACKAGE_TARGETS="$1" >"$scratch/log" 2>&1
 }
 
 planned_fail() {
@@ -3126,6 +3359,77 @@ if /bin/bash "$root/scripts/ui-test-vm-clean-builds.sh" "$builds" test-package >
   exit 1
 fi
 echo "PASS: the VM build cleanup deletes only unused one-off folders"
+
+# A VM run must list the reports of its own crashes and no others, and leave room under macOS's limit
+# for them.
+crashes="$scratch/vm-crashes"
+
+vm_reports() {
+  /bin/bash "$root/scripts/ui-test-vm-crash-reports.sh" "$@" >"$crashes/out" 2>&1
+}
+
+vm_reports_fail() {
+  echo "FAIL: the VM crash reports: $1:" >&2
+  cat "$crashes/out" >&2 2>/dev/null || true
+  find "$crashes" >&2
+  chmod -R u+w "$crashes"
+  exit 1
+}
+
+# APFS moves a file's creation time back with an earlier modification time, and a later touch moves only
+# the latter. That is an old report that macOS has changed since the run started.
+mkdir -p "$crashes/reports/Retired"
+for name in old.ips Retired/old.ips; do
+  : >"$crashes/reports/$name"
+  touch -t 202001010000 "$crashes/reports/$name"
+done
+: >"$crashes/marker"
+touch "$crashes/reports/old.ips" "$crashes/reports/Retired/old.ips"
+: >"$crashes/reports/new.ips"
+: >"$crashes/reports/Retired/retired-in-run.ips"
+[[ -n "$(find "$crashes/reports/old.ips" -newer "$crashes/marker")" &&
+  -z "$(find "$crashes/reports/old.ips" -newerBm "$crashes/marker")" ]] ||
+  vm_reports_fail "the fixture did not make a report that is old but changed"
+
+vm_reports collect "$crashes/reports" "$crashes/marker" "$crashes/collected" || vm_reports_fail "collect failed"
+collected="$(ls "$crashes/collected" | tr '\n' ' ')"
+[[ "$collected" == "new.ips retired-in-run.ips " ]] ||
+  vm_reports_fail "a run listed '$collected', not only the reports made since it started"
+
+# Two runs that keep a report of the same name must not overwrite one another's.
+rm "$crashes/reports/new.ips"
+echo first >"$crashes/reports/old.ips"
+: >"$crashes/reports/notes.txt"
+vm_reports set-aside "$crashes/reports" "$crashes/kept" || vm_reports_fail "setting reports aside failed"
+echo second >"$crashes/reports/old.ips"
+vm_reports set-aside "$crashes/reports" "$crashes/kept" || vm_reports_fail "setting reports aside again failed"
+left="$(cd "$crashes/reports" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
+[[ "$left" == "./Retired/old.ips ./Retired/retired-in-run.ips ./notes.txt " ]] ||
+  vm_reports_fail "setting reports aside left '$left'"
+kept="$(find "$crashes/kept" -name old.ips -exec cat {} + | sort | tr '\n' ' ')"
+[[ "$kept" == "first second " ]] || vm_reports_fail "the kept reports hold '$kept'"
+
+vm_reports set-aside "$crashes/missing" "$crashes/kept-none" || vm_reports_fail "a missing folder failed the move"
+vm_reports collect "$crashes/missing" "$crashes/marker" "$crashes/none" ||
+  vm_reports_fail "a missing folder failed the collection"
+[[ ! -e "$crashes/kept-none" && ! -e "$crashes/none" ]] || vm_reports_fail "a missing folder left something behind"
+
+# A report that macOS retires while the move is under way is gone, which is what the move is for.
+mkdir "$crashes/bin"
+printf '#!/bin/sh\nrm "$1"\nexit 1\n' >"$crashes/bin/mv"
+chmod +x "$crashes/bin/mv"
+: >"$crashes/reports/vanishing.ips"
+PATH="$crashes/bin:$PATH" vm_reports set-aside "$crashes/reports" "$crashes/kept" ||
+  vm_reports_fail "a report that vanished failed the move"
+
+: >"$crashes/reports/stuck.ips"
+chmod a-w "$crashes/reports"
+if vm_reports set-aside "$crashes/reports" "$crashes/kept"; then
+  vm_reports_fail "a report that could not move did not fail the move"
+fi
+chmod u+w "$crashes/reports"
+grep -qF "could not move 1 old crash reports" "$crashes/out" || vm_reports_fail "a failed move was not explained"
+echo "PASS: a VM run lists only its own crash reports, and moves the old ones out of the way"
 
 # Setup copies the first VM's files, so the stand-in needs them.
 mkdir -p "$pool/home/.tart/vms/uniterm-ui"
@@ -5055,10 +5359,8 @@ echo "PASS: the clean-run counter keeps each flaky entry's streak by the rule"
 # colored failing test under its own name. A name with an escape sequence in it, and a run
 # conclusion with one, must reach the output with no control character.
 #
-# GitHub names no pull request for the commit of one that is open or was closed without merging, so
-# the report matches runs to the list of pull requests. Pull request 1 was closed unmerged. Pull
-# requests 2 and 3 share a branch name, one after the other. Pull request 4 comes from a fork, and 5
-# from another fork under the name of 1's branch, with no run. The last run's fork is deleted.
+# The report reads no pull request, so the fake answers none of those reads. For the package tests a
+# narrower run would skip, it names the command that measures them instead of a section of its own.
 report="$scratch/report"
 mkdir -p "$report"
 report_gh="$report/gh"
@@ -5073,9 +5375,6 @@ case "$path" in
   actions/runs\?*) file=empty-runs.json ;;
   actions/runs/*/attempts/*/jobs\?*) run="${path#actions/runs/}"; file="jobs-${run%%/*}.json" ;;
   actions/jobs/*/logs) file=log.txt; is_log=1 ;;
-  commits/*/pulls) file=commit-pulls.json ;;
-  pulls\?state=all*page=1) file=pulls.json ;;
-  pulls/*/files\?*) file=files.json ;;
   *) exit 2 ;;
 esac
 [[ -f "$FAKE_REPORT/$file" ]] || exit 1
@@ -5085,37 +5384,20 @@ FAKE
 chmod +x "$report_gh"
 
 printf '{"workflow_runs":[]}' >"$report/empty-runs.json"
-printf '[]' >"$report/commit-pulls.json"
-printf '[]' >"$report/files.json"
 
 report_run() {
-  local id="$1" conclusion="$2" created="$3" branch="$4" repository="$5"
-  [[ "$repository" == null ]] || repository="{\"full_name\":\"$repository\"}"
-  printf '{"id":%s,"name":"ci","run_attempt":1,"conclusion":"%s","created_at":"%s","head_branch":"%s","head_sha":"sha%s","head_repository":%s}' \
-    "$id" "$conclusion" "$created" "$branch" "$id" "$repository"
-}
-
-report_pull() {
-  local number="$1" created="$2" closed="$3" branch="$4" repository="$5"
-  [[ "$closed" == null ]] || closed="\"$closed\""
-  printf '{"number":%s,"created_at":"%s","closed_at":%s,"merged_at":null,"head":{"ref":"%s","repo":{"full_name":"%s"}}}' \
-    "$number" "$created" "$closed" "$branch" "$repository"
+  local id="$1" conclusion="$2" created="$3" branch="$4"
+  printf '{"id":%s,"name":"ci","run_attempt":1,"conclusion":"%s","created_at":"%s","head_branch":"%s","head_sha":"sha%s"}' \
+    "$id" "$conclusion" "$created" "$branch" "$id"
 }
 
 printf '{"workflow_runs":[%s,%s,%s,%s,%s]}' \
-  "$(report_run 5 success 2026-12-14T00:00:00Z subset example/repo)" \
-  "$(report_run 1 failure 2026-12-10T00:00:00Z topic example/repo)" \
-  "$(report_run 2 'failure\\u001b[2J' 2026-12-11T00:00:00Z other example/repo)" \
-  "$(report_run 3 success 2026-12-12T00:00:00Z patch fork/repo)" \
-  "$(report_run 4 success 2026-12-13T00:00:00Z gone null)" \
+  "$(report_run 5 success 2026-12-14T00:00:00Z subset)" \
+  "$(report_run 1 failure 2026-12-10T00:00:00Z topic)" \
+  "$(report_run 2 'failure\\u001b[2J' 2026-12-11T00:00:00Z other)" \
+  "$(report_run 3 success 2026-12-12T00:00:00Z patch)" \
+  "$(report_run 4 success 2026-12-13T00:00:00Z gone)" \
   >"$report/runs.json"
-printf '[%s,%s,%s,%s,%s]' \
-  "$(report_pull 1 2026-12-09T00:00:00Z 2026-12-15T00:00:00Z topic example/repo)" \
-  "$(report_pull 2 2026-12-02T00:00:00Z 2026-12-03T00:00:00Z other example/repo)" \
-  "$(report_pull 3 2026-12-10T12:00:00Z null other example/repo)" \
-  "$(report_pull 4 2026-12-11T12:00:00Z null patch fork/repo)" \
-  "$(report_pull 5 2026-12-09T00:00:00Z null topic stranger/repo)" \
-  >"$report/pulls.json"
 printf '{"jobs":[{"id":11,"name":"app (0)","conclusion":"failure","started_at":"2026-12-10T00:00:00Z","completed_at":"2026-12-10T00:12:00Z","labels":["macos-26"]}]}' \
   >"$report/jobs-1.json"
 sed 's/"id":11/"id":21/' "$report/jobs-1.json" >"$report/jobs-2.json"
@@ -5137,15 +5419,19 @@ expect_report() {
 
   local expected
   for expected in "Failed jobs: 2, of which 0 have a log GitHub no longer serves" "Distinct failing tests: 2" \
-    "FooTests/testA" "BarTests/ev" "by the target graph, over 3 pull requests:" \
-    "pull request runs that match no pull request: 1" "Pull request runs that ran the test jobs: 4" \
-    "left out, since they ran a subset of the tests: 1"; do
+    "FooTests/testA" "BarTests/ev" "Pull request runs that ran the test jobs: 4" \
+    "left out, since they ran a subset of the tests: 1" "python3 scripts/ci-select.py replay"; do
     if ! grep -qF -- "$expected" "$report/out"; then
       echo "FAIL: report: $name: expected \"$expected\"" >&2
       cat "$report/out" >&2
       exit 1
     fi
   done
+  if grep -qF "Package test selection by the target graph" "$report/out"; then
+    echo "FAIL: report: $name: the retired package section printed" >&2
+    cat "$report/out" >&2
+    exit 1
+  fi
   if LC_ALL=C grep -q $'[\001-\010\013-\037\177]' "$report/out"; then
     echo "FAIL: report: $name: the output holds a control character" >&2
     cat -v "$report/out" >&2

@@ -13,17 +13,18 @@ extension MapViewerApplet {
   /// since Cmd-O belongs to the window's File > Open, which routes by type.
   ///
   /// The three styles sit in the View menu on Cmd-1 to Cmd-3. The map's tabs take Control-Tab and
-  /// the tab commands of the Window menu, with Select Tab 1 to 3 in the palette alone, since those
-  /// numbers belong to the styles. The terminal's tab keys are hidden while a map pane has focus.
+  /// the tab commands of the Window menu. Select Tab 1 to 3 and Select Last Tab have no key, so the
+  /// palette lists them. Their numbers belong to the styles and to Zoom to Fit Pins. The terminal's
+  /// tab keys are hidden while a map pane has focus.
   ///
-  /// Zoom In, Zoom Out, and Zoom to Fit Pins take the keys the terminal uses for its text size,
-  /// since each applet's keys apply only while its pane has focus.
+  /// Zoom In and Zoom Out take the keys those actions have in every applet. Zoom to Fit Pins is the
+  /// map's Zoom to Fit, so it takes Cmd-9. The map has no command on Cmd-0.
   ///
   /// A command shows no check mark for the current style, since the registry has no state for a
   /// command. The status bar names the style instead.
   public static let commandSet = AppletCommandSet(
     typeID: MapViewerDescription.typeID, menuTitle: "Map",
-    commands: AppletCommand.viewerTabCommands(keysOff: [1, 2, 3]) + [
+    commands: AppletCommand.viewerTabCommands(keysOff: [1, 2, 3, 9]) + [
       .openSource(),
       AppletCommand(
         name: "save", title: "Save", key: KeyChord("s"), home: .file, section: 1,
@@ -59,7 +60,7 @@ extension MapViewerApplet {
         $0.content.zoom(closerBy: 0.5)
       },
       .view(
-        name: "zoom-to-pins", title: "Zoom to Fit Pins", key: KeyChord("0"),
+        name: "zoom-to-pins", title: "Zoom to Fit Pins", key: KeyChord("9"),
         isAvailable: { $0.canFitPins }
       ) { $0.fitPins() },
       .view(

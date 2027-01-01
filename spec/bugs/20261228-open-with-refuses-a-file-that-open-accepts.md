@@ -1,13 +1,13 @@
 # Open With refuses a file that Open accepts
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** File > Open With lets the user pick which applet opens one file, and save that pick for the file's exact type
 (`spec/proposals/UTERM-015-cross-applet-file-opening.md:166`).
 **Reach:** a user who runs File > Open With (`Commands/StandardCommands.swift:64`) on a file that another installed app
 has typed outside every declared type. UTERM-015 records `README.md` typed as `com.unknown.md`
-(`spec/proposals/UTERM-015-cross-applet-file-opening.md:1214`).
-**Estimate:** medium; one open design decision, whether a saved choice applies to a file matched through its
-extension. The first option reverses a check that UTERM-073 records as accepted. See "Critique 2026-12-30"
+(`spec/proposals/UTERM-015-cross-applet-file-opening.md:1221`).
+**Estimate:** medium; no open design decisions. "Decided 2026-12-31" settles the saved choice. See "Triage 2026-12-31"
 
 ## Observed
 
@@ -103,3 +103,49 @@ the extension. This replaces the check at line 185 of UTERM-073, that such a sav
 opens.
 
 No design call is left open here. UTERM-073 and UTERM-015 need amendments.
+
+## Triage 2026-12-31
+
+Traced again, not run. The bug is still present. `candidates(forType:)` reads only the file's own type, and
+`decision` reads a saved choice only when that type matches. A Swift test cannot run on this Mac without the VM, and a
+reproduction needs a new test. The fix's regression test, run before the fix, is that reproduction.
+
+The fix:
+
+- `FileRouter.swift`: one helper gives the claims of the file's own type, or of its extension's types when the own type
+  has none. `decision`, `candidates`, and `savedAppletTypeID` use it. `decision` then reads the saved choice for the
+  exact type in both cases. A choice saved for an extension's type still decides nothing.
+- `RoutedOpener.swift`: the Open With path passes the extension from the look's facts, which is a link target's, as Open
+  does.
+- `OpenWith.swift`: the doc comment on `candidates` names the extension's types.
+- `FileRouterTests.swift`: `testASavedChoiceNeverDecidesAFileMatchedOnlyThroughItsExtension` splits. A choice for the
+  exact type now decides, and one for the extension's type still does not.
+- A test through `openWithChoice` in `RoutedOpenerTests.swift`, and the `candidates` calls in other tests.
+- UTERM-015: lines 166 and 519. UTERM-073: line 185, the "Leaves undone" note at line 95, the risk at line 162, and the
+  As built line at 199.
+
+The saved value keeps its shape, so no version or key changes. An entry already stored for such a type starts to take
+effect, as the decision says.
+
+## Fix note 2026-12-31
+
+Open With now lists the applets for a file that only its extension matches, and "Always use" saves a choice that Open
+then follows. That holds wherever the router is used, `uniterm open`, script opens, and Launch Services opens included.
+A choice saved for the extension's type still decides nothing. An entry already stored for such a file's exact type
+starts to take effect. An older build ignores it and leaves it on disk.
+
+Files changed:
+
+- `Packages/UnitermKit/Sources/FileRouting/FileRouter.swift`: opening and Open With share one fallback. `candidates`
+  and `savedAppletTypeID` now require the extension.
+- `Packages/UnitermKit/Sources/FileRouting/OpenWith.swift`: doc comments.
+- `Packages/UnitermKit/Sources/WindowKit/RoutedOpener.swift`: the Open With path passes the extension.
+- `Packages/UnitermKit/Tests/FileRoutingTests/FileRouterTests.swift`,
+  `Packages/UnitermKit/Tests/WindowKitTests/RoutedOpenerTests.swift`, and
+  `Packages/UnitermKit/Tests/AppletCatalogTests/BuiltInAppletsTests.swift`.
+- UTERM-015 and UTERM-073: change markers and Decision Log entries.
+
+Left undone, with its reach unproven: another app may give one type to two extensions, while the chosen applet claims
+the types of only one. For the other extension, the chooser then says "This version of uniterm does not use it"
+(`OpenWithChooser.swift`, `unusedChoiceLine`). That line is false there, since the choice still works for the first
+extension, and Clear Saved Choice would remove it. No real app is known to do this. The wording is unchanged.
