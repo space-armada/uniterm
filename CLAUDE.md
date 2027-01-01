@@ -46,15 +46,20 @@ is a correctness question, not a design question.
 
 ## Questions to the User
 
-- Ask only what blocks the work and only the user can answer. Use judgment for the rest, and say what was chosen in
-  one line.
+Real design questions go to the user. Everything below that bar is fixed without one.
+
+- A design question is a choice between behaviors a user would notice and could reasonably want either way: what a
+  feature does, what a control is called, how a contract changes. Ask these, as `decision-making.md` says.
+- These are not design questions, and are fixed where they are found: a typo, a misspelled name that passes where it
+  should fail, a message that names the wrong button, a stale line in a doc, a gap a test missed. So is any case that
+  "Path Correctness" above or another stated rule already answers.
+- A choice an agent made while building is not a question either. Mention it in one line only when it changes what a
+  user sees. Never list it as something to rule on.
 - Never ask the same thing twice. A choice the user left to judgment stays decided.
 - Write a question in plain words that stand alone. No function names, no internal terms, no reference to an earlier
-  report. A question the user cannot understand is not a question.
-- A choice an agent made while building is not a question. List it only when it changes what a user sees, and never
-  as a request to rule on it.
-- A contract that calls a behavior intended, a purpose nobody recorded, and a proposal's status are the session's to
-  settle from the project's rules. Do not pass them to the user.
+  report. When the user cannot tell what is being asked, the question was the fault.
+- A report lists what changed. It does not pad itself with small things found and left alone: fix them, or file
+  them, and keep them out of the user's way.
 
 ## Interface Guidelines
 
