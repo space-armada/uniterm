@@ -691,7 +691,7 @@ let package = Package(
         "DirectoryTestSupport", "Preferences", "ProcessInspection", "ProcessTestSupport",
         "StatusKit", "Theme", "HelperHost", "ListWire", "ListConverterHelper", "EasyListConversion",
         "BrowserTestSupport", "AppletTestSupport", "LogTestSupport", "LookupWire", "SourceAccess",
-        "RepoFiles",
+        "AtomicFile", "RepoFiles",
       ]),
     .testTarget(
       name: "BrowserInspectorTests",

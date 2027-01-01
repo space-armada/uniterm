@@ -185,10 +185,15 @@ extension BrowserApplet {
 
       case .failure(let error):
         let text =
-          error is FileReplacement.TargetChanged
-          ? "\(name) was not saved. \(error.localizedDescription) Save again."
-          : "\(name) could not be saved: \(error.localizedDescription) "
-            + "Any earlier file of that name is unchanged."
+          switch error {
+          case is FileReplacement.TargetChanged:
+            "\(name) was not saved. \(error.localizedDescription) Save again."
+          case is FileReplacement.NotFinished:
+            "\(name) could not be saved. \(error.localizedDescription)"
+          default:
+            "\(name) could not be saved: \(error.localizedDescription) "
+              + "Any earlier file of that name is unchanged."
+          }
 
         tellTabSave(route, .error, text)
 

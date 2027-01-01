@@ -1,7 +1,7 @@
 import Foundation
 
-/// Writes a file a person chose, so a crash or a failed write leaves the old file whole. The new
-/// file is flushed and measured before it takes the old one's place.
+/// Writes a file a person chose, so a crash or a failed write does not lose it. The new file is
+/// flushed and measured before it takes the old one's place.
 ///
 /// This differs from `AtomicFile.write`, which makes a private file for the app's own state. A
 /// person's file keeps its permissions and other metadata when it is replaced, as `carryMetadata`
@@ -22,6 +22,14 @@ import Foundation
 /// The new file takes the old one's place by one rename, so the name holds a whole file at every
 /// moment on a local drive. A rename asks no leave of the file it replaces, so the write first
 /// checks that the user may write it.
+///
+/// A failed save on a local drive leaves the old file as it was. On an SMB share macOS replaces a
+/// file in two or three steps, so another program can be told for a moment that the file does not
+/// exist, which nothing here can close. The old file can also be deleted before the rename fails.
+/// So a failed rename removes the new file only once the old one is seen to be at the name still.
+/// Otherwise the new file takes the name if it is free, or stays where it was staged, and the
+/// failure is `NotFinished`, which names it. A failed save so never loses both versions. A crash or
+/// a power cut between the share's steps is not covered.
 ///
 /// No write takes a folder's place, whatever it expected, since that would delete all the folder
 /// holds. One that another program puts at the name after the last look is refused by the rename.
@@ -55,6 +63,22 @@ public enum FileReplacement {
   public struct NotWritable: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
       "You may not write this file, so nothing was replaced. Choose another name."
+    }
+  }
+
+  /// A save whose rename failed when the old file could no longer be seen at the name, and whose
+  /// new file could not take the name either. The new file is not removed, since it may be the only
+  /// copy left.
+  public struct NotFinished: Error, LocalizedError, Equatable, Sendable {
+    /// Where the new file is.
+    public var kept: URL
+
+    /// What the system said of the rename.
+    public var reason: String
+
+    public var errorDescription: String? {
+      "The new contents are kept in the hidden file \u{201C}\(kept.path)\u{201D}. The save did not "
+        + "finish: \(reason)."
     }
   }
 
@@ -236,8 +260,8 @@ public enum FileReplacement {
   }
 
   /// Writes beside `url`, then renames the new file over it. A failure removes the temporary file and
-  /// leaves the old file as it was. For an expectation that recorded a link, both happen beside the
-  /// file the link leads to.
+  /// leaves the old file as it was, but for `NotFinished`. For an expectation that recorded a link,
+  /// both happen beside the file the link leads to.
   ///
   /// Two writes to one file at once take turns at the replacement. Of two that expected the same
   /// file, or nothing there, one writes and the other fails with `TargetChanged`. It blocks, so a
@@ -262,7 +286,8 @@ public enum FileReplacement {
     to url: URL, over expected: Expected, replacingIf mayReplace: () -> Bool,
     renaming rename: ExclusiveRename = exclusiveRename,
     renamingOver replace: ExclusiveRename = plainRename,
-    checkingWrite: (URL) -> Int32 = writeCheck, waiting: () -> Void = {},
+    checkingWrite: (URL) -> Int32 = writeCheck,
+    confirming opens: (URL) -> Bool = { openRegularFile($0) != nil }, waiting: () -> Void = {},
     flushing flush: (Int32) throws -> Void = { try flushToDrive($0) },
     links: LinkSystem = LinkSystem(),
     _ fill: (FileHandle) throws -> Void
@@ -311,7 +336,9 @@ public enum FileReplacement {
 
           // The last look comes after the copy, which catches a late change of what was copied.
           if try isStill(compared, expected, at: written) {
-            try swap(temporary, over: written, renaming: replace)
+            try swap(
+              temporary, over: written, comparedAs: compared, renaming: replace,
+              movingTo: rename, confirming: opens)
             return
           }
         }
@@ -321,7 +348,7 @@ public enum FileReplacement {
 
       return .success(())
     } catch {
-      if let staged { try? manager.removeItem(at: staged) }
+      if let staged, !(error is NotFinished) { try? manager.removeItem(at: staged) }
 
       return .failure(error)
     }
@@ -419,15 +446,31 @@ public enum FileReplacement {
   }
 
   /// Renames the finished file over the one it replaces.
+  ///
+  /// A failure is reported as it is only while the old file is still there. A share's client may
+  /// have deleted it first, and the finished file then takes the name only while it is free. When
+  /// it cannot, it stays, and `NotFinished` says where.
   private static func swap(
-    _ temporary: URL, over url: URL, renaming replace: ExclusiveRename
+    _ temporary: URL, over url: URL, comparedAs compared: Stamp,
+    renaming replace: ExclusiveRename, movingTo rename: ExclusiveRename,
+    confirming opens: (URL) -> Bool
   ) throws {
     let finished = Stamp(at: temporary)
     let failed = replace(temporary, url)
 
     guard failed != 0, !isAt(url, finished) else { return }
 
-    throw failed == EISDIR ? FolderThere() : posix(failed, at: url)
+    // A share's client can answer a look from what it holds, and an open asks the server. Any
+    // doubt keeps the new file.
+    if Stamp(at: url) == compared, opens(url) { throw posix(failed, at: url) }
+
+    do {
+      try move(temporary, toFree: url, renaming: rename, overClaim: replace)
+    } catch {
+      guard !isAt(url, finished) else { return }
+
+      throw NotFinished(kept: temporary, reason: String(cString: strerror(failed)))
+    }
   }
 
   /// True when the finished file is the one at the name. A rename can report a failure after it

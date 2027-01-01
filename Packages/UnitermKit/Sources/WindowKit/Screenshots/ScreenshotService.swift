@@ -418,7 +418,8 @@ public final class ScreenshotService {
   }
 
   /// Asks where to save, then writes the PNG off the main thread. A failed write raises an alert
-  /// that names the file, and the earlier file stays. So does a write that finds a file the panel
+  /// that names the file, and the earlier file stays, or the alert says where the new one was kept.
+  /// So does a write that finds a file the panel
   /// did not ask about. Returns the saved file, or nil when the user cancelled or the write failed.
   @discardableResult
   func save(
@@ -440,9 +441,12 @@ public final class ScreenshotService {
       return nil
 
     case .failure(let error):
+      let earlier =
+        error is FileReplacement.NotFinished ? "" : " Any earlier file of that name is unchanged."
+
       alertWriteFailure(
         "\u{201C}\(url.lastPathComponent)\u{201D} could not be saved.",
-        "\(error.localizedDescription) Any earlier file of that name is unchanged.", window)
+        error.localizedDescription + earlier, window)
 
       return nil
     }

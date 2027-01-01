@@ -17,6 +17,9 @@ public enum CanvasSVGError: Error, Equatable, Sendable {
   /// text says what was found.
   case targetChanged(String)
 
+  /// The save did not finish, and the new file was kept. The text says where.
+  case notFinished(String)
+
   /// A sentence tail a reply or a notice carries as it is. It names the bound.
   public var message: String {
     switch self {
@@ -30,7 +33,7 @@ public enum CanvasSVGError: Error, Equatable, Sendable {
     case .writeFailed(let reason):
       return "the file could not be written: \(reason). Nothing was exported"
 
-    case .targetChanged(let found):
+    case .targetChanged(let found), .notFinished(let found):
       return found
     }
   }

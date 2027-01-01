@@ -70,6 +70,9 @@ extension CanvasApplet {
     case .failure(.targetChanged(let found)):
       tellExport(.error, "\(name) was not exported. \(found) Export again.")
 
+    case .failure(.notFinished(let found)):
+      tellExport(.error, "\(name) could not be exported. \(found)")
+
     case .failure(let error):
       tellExport(
         .error,
@@ -81,7 +84,7 @@ extension CanvasApplet {
   /// Why a write failed, as a sentence.
   private static func reason(_ error: CanvasSVGError) -> String {
     switch error {
-    case .writeFailed(let text), .targetChanged(let text): return text
+    case .writeFailed(let text), .targetChanged(let text), .notFinished(let text): return text
     case .tooLarge, .cancelled: return error.message + "."
     }
   }

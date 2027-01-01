@@ -176,3 +176,13 @@ No call was found that makes the client send a replacing rename.
    report, so it is the user's to decide.
 
 The probes, logs, captures, and VM state listings are in the session's scratch folder and are not kept in the repo.
+
+## Note, 2026-12-31: a failed save no longer loses both versions
+
+The failed-save gap under "What the wire order also means" is closed in `FileReplacement`. A failed rename now removes
+the staged file only when the old file is seen at the name, unchanged, and still opens. Otherwise the staged file takes
+the name if it is free, and the save succeeds. When it cannot, the staged file stays and the error names it. This was
+tested through the rename seams on a local drive. No share was used.
+
+The moment a reader is refused stays. It comes from the SMB client, and the status stays open for it.
+

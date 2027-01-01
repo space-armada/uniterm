@@ -143,8 +143,9 @@ final class ReplacedFileTests: XCTestCase {
     XCTAssertEqual(text(url), "new")
   }
 
-  /// Catches a folder that appears after the last look being reported as an unknown failure.
-  func testAFolderThatAppearsAtTheSwapIsKept() throws {
+  /// Catches a folder that appears after the last look losing the new file, since the old one is no
+  /// longer at the name.
+  func testAFolderThatAppearsAtTheSwapIsKeptAndSoIsTheNewFile() throws {
     let url = try file("map.geojson")
 
     let result = save(url) { from, to in
@@ -154,11 +155,120 @@ final class ReplacedFileTests: XCTestCase {
       return FileReplacement.plainRename(from, to)
     }
 
-    guard case .failure(let error) = result else { return XCTFail("replaced a folder") }
-
-    XCTAssertTrue(error is FileReplacement.FolderThere, "\(error)")
+    XCTAssertThrowsError(try result.get())
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.path), [])
+    try assertTheNewFileIsKept(namedBy: result)
+  }
+
+  /// Catches a look answered from what a share's client holds, which would remove the new file
+  /// after the old one is gone from the server.
+  func testAFailedSwapThatCannotConfirmTheOldFileKeepsTheNewOne() throws {
+    let url = try file("map.geojson")
+
+    let result = FileReplacement.writeSynchronously(
+      to: url, over: .bytes(Data("old".utf8)), replacingIf: { true },
+      renamingOver: { _, _ in EIO }, confirming: { _ in false },
+      { try $0.write(contentsOf: Data("new".utf8)) })
+
+    XCTAssertEqual(text(url), "old")
+    try assertTheNewFileIsKept(namedBy: result)
+  }
+
+  // MARK: A swap that fails with the old file gone
+
+  /// A rename as macOS's SMB client does it: the old file is deleted, and the rename that follows
+  /// fails. Later calls are plain renames.
+  private func deletingThenFailing(
+    _ leaving: @escaping @Sendable (URL) -> Void = { _ in }
+  ) -> FileReplacement.ExclusiveRename {
+    nonisolated(unsafe) var calls = 0
+
+    return { from, to in
+      calls += 1
+
+      guard calls == 1 else { return FileReplacement.plainRename(from, to) }
+
+      _ = try? FileManager.default.removeItem(at: to)
+      leaving(to)
+
+      return EIO
+    }
+  }
+
+  private func assertTheNewFileIsKept(
+    namedBy result: Result<Void, any Error>, line: UInt = #line
+  ) throws {
+    guard case .failure(let error) = result else {
+      return XCTFail("the save passed", line: line)
+    }
+
+    let kept = try leftovers()
+
+    XCTAssertEqual(kept.count, 1, "\(kept)", line: line)
+
+    guard let name = kept.first else { return }
+
+    let staged = folder.appendingPathComponent(name)
+
+    XCTAssertEqual(text(staged), "new", line: line)
+    XCTAssertTrue(
+      error.localizedDescription.contains(staged.path), error.localizedDescription, line: line)
+  }
+
+  /// Catches a failed rename that had already deleted the old file, after which removing the staged
+  /// file loses both versions. The name is free, so the new file takes it.
+  func testARenameThatDeletedTheOldFileAndFailedStillSaves() throws {
+    let url = try file("map.geojson")
+
+    try save(url, swapping: deletingThenFailing()).get()
+
+    XCTAssertEqual(text(url), "new")
     XCTAssertEqual(try leftovers(), [])
+  }
+
+  /// Catches a recovery that replaces a file another program made at the name, or that removes the
+  /// only copy of the new bytes because it could not use the name.
+  func testAFileMadeAtTheNameAfterTheOldOneWentIsLeftAndTheNewFileKept() throws {
+    let url = try file("map.geojson")
+
+    let result = save(
+      url, swapping: deletingThenFailing { try? Data("theirs".utf8).write(to: $0) })
+
+    XCTAssertEqual(text(url), "theirs")
+    try assertTheNewFileIsKept(namedBy: result)
+  }
+
+  /// Catches a recovery that needs an exclusive rename, which an SMB share does not have.
+  func testAVolumeWithNoExclusiveRenameStillRecovers() throws {
+    let url = try file("map.geojson")
+
+    try FileReplacement.writeSynchronously(
+      to: url, over: .bytes(Data("old".utf8)), replacingIf: { true },
+      renaming: { _, _ in ENOTSUP }, renamingOver: deletingThenFailing(),
+      { try $0.write(contentsOf: Data("new".utf8)) }
+    ).get()
+
+    XCTAssertEqual(text(url), "new")
+    XCTAssertEqual(try leftovers(), [])
+  }
+
+  /// Catches a lost connection after the delete, when no later step works either. The new file
+  /// stays, and the empty file that claimed the name does not.
+  func testARecoveryThatAlsoFailsKeepsTheNewFile() throws {
+    let url = try file("map.geojson")
+
+    let result = FileReplacement.writeSynchronously(
+      to: url, over: .bytes(Data("old".utf8)), replacingIf: { true },
+      renaming: { _, _ in ENOTSUP },
+      renamingOver: { _, to in
+        _ = try? FileManager.default.removeItem(at: to)
+
+        return EIO
+      },
+      { try $0.write(contentsOf: Data("new".utf8)) })
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    try assertTheNewFileIsKept(namedBy: result)
   }
 
   /// Catches a rename over a pipe the person agreed to replace, which a rename alone allows.

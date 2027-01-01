@@ -88,6 +88,9 @@ enum CanvasSVGBuilds {
     case .failure(let error as FileReplacement.TargetChanged):
       return .failure(.targetChanged(error.localizedDescription))
 
+    case .failure(let error as FileReplacement.NotFinished):
+      return .failure(.notFinished(error.localizedDescription))
+
     case .failure(let error): return .failure(failure ?? .writeFailed(error.localizedDescription))
     }
   }
