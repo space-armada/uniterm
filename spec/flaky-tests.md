@@ -420,16 +420,35 @@ fixed ones.
 
 ### `ExecPaneTests.testAStalledDriverNeverHoldsTheMainThread`, past the 120 s limit in its click loop
 
-- Seen: 2026-12-31, once, in a local run of 13 package classes in the VM. The run before it and the rerun passed. It
-  did not run in CI, so it adds nothing to N.
-- Evidence: the test passed the 120 s limit in the click loop near `ExecPaneTests.swift` line 1183, with no driver
-  attached yet. The sample of the hung process was inside AppKit animation calls. The sample stayed in the VM and the
-  next run replaced it.
-- Cause: not known. The change under test then altered only message strings in that area.
-- What would name it: a kept sample. `scripts/run-swift-tests.sh` samples a run that passes its limit, and the VM's
-  results folder holds it until the next run. Copy it out at the next sighting. No tracing is added yet.
-- N: none. The one sighting is local.
-- Status: unresolved.
+- Seen: 2026-12-31, four times past the limit, all in local package runs in the VM. None ran in CI, so they add
+  nothing to N.
+  - Once in a run of 13 classes. The run before it and the rerun passed.
+  - Twice in two runs of 32 classes, with `DocumentHelperTests` and three browser classes ahead of `ExecPaneTests`.
+    A third run of those classes carried a trace that stopped the test when it found the queue empty.
+  - Once in two runs of `DocumentHelperTests ExecPaneTests BrowserUnsentInputTests BrowserPauseViewTests
+    BrowserTabOpenTests`, the smallest set that stalled.
+  - The test passed alone, after `DocumentHelperTests` alone, and after `BrowserUnsentInputTests` alone, once each.
+- Evidence: every sample has the main thread in the second click loop, with the driver attached. It waits in
+  `nextEventMatchingMask:untilDate:inMode:dequeue:` under `-[NSButtonCell performClick:]`.
+- Cause: the clicks were fast only while an event happened to wait in the app's queue. XCTest sometimes empties the
+  queue between the two loops.
+  - `performClick:` holds a button in a visible window highlighted for about a tenth of a second. It waits that long
+    for any event, without taking the event off the queue. So an event that waits ends every later hold at once.
+    This is read from AppKit's code on macOS 27, and the samples on macOS 26.6 show the same wait.
+  - A test process takes no events off. The window server's note that the test's window moved, an AppKit event of
+    subtype 4, stays in the queue. A passing run measured 85 µs a click with that event waiting.
+  - In a stalling run, `+[XCTWaiter _synchronouslyWaitForTimeInterval:]` took that event off while the test was
+    suspended between the loops. A trace of each event taken off the queue printed its stack. With the queue empty,
+    a click measured 120 to 149 ms, so 20,000 clicks would take 40 to 50 minutes.
+  - No earlier test leaves anything behind that causes this, and the product is not at fault.
+- Not known: why XCTest waits through the app's event queue in some runs and not in others. In the runs that passed,
+  nothing took an event off. The same five classes stalled in one run and passed in the next.
+- Fix: "Give the stalled driver test's clicks an event of their own". The test posts an event before each loop and
+  takes it back after. When no event waits, it fails at once and names the hold.
+- Checked: with the fix, the 32 classes passed three times in a row, with this test at 2.4 to 2.6 s. The five classes
+  passed once, and `ExecPaneTests` alone passed.
+- N: none. Every sighting is local.
+- Status: fixed. Stays under Potential, since no CI run failed.
 
 ### Package tests past the 120 s limit, with every dispatch thread blocked under PDFKit and Vision
 

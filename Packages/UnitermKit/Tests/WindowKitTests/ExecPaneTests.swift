@@ -1150,6 +1150,38 @@ final class ExecPaneTests: XCTestCase {
     await waitUntil("the driver is gone", timeout: 3) { kill(pid, 0) != 0 }
   }
 
+  /// Clicks the button `count` times while an event waits in the app's queue, and returns what the
+  /// clicks cost.
+  ///
+  /// `performClick` holds a button in a visible window highlighted for about a tenth of a second,
+  /// and ends that hold early only when some event waits in the queue. The window server's note
+  /// that the window moved usually waits there, since a test process takes no events off. In some
+  /// runs XCTest takes every event off while an async test is suspended, and 20,000 clicks then
+  /// hold for most of an hour.
+  ///
+  /// So the clicks get an event of their own, which is taken back after them. A click that would
+  /// hold fails the test at once, naming the hold.
+  private func clickCost(_ button: NSButton, count: Int) throws -> TimeInterval {
+    let waiting = try XCTUnwrap(
+      NSEvent.otherEvent(
+        with: .applicationDefined, location: .zero, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, subtype: 0,
+        data1: 0, data2: 0))
+
+    NSApp.postEvent(waiting, atStart: true)
+    defer { NSApp.discardEvents(matching: .applicationDefined, before: nil) }
+
+    _ = try XCTUnwrap(
+      NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .eventTracking, dequeue: false),
+      "no event waits in the queue, so each click would hold its highlight")
+
+    let started = Date()
+
+    for _ in 0..<count { button.performClick(nil) }
+
+    return Date().timeIntervalSince(started)
+  }
+
   /// Catches a stalled driver that holds the main thread: while it neither reads nor writes, and
   /// the applet floods it with events, main-thread work still runs within a turn.
   ///
@@ -1165,11 +1197,7 @@ final class ExecPaneTests: XCTestCase {
     try controller.declareExecDriver(fixture.declaration("stall"), for: pane)
 
     let idle = try XCTUnwrap(fixture.slides(controller, pane))
-    let idleStarted = Date()
-
-    for _ in 0..<clicks { idle.button.performClick(nil) }
-
-    let idleCost = Date().timeIntervalSince(idleStarted)
+    let idleCost = try clickCost(idle.button, count: clicks)
 
     await controller.runSettled(pane)
     fixture.windows.launchAuthority.decide(
@@ -1178,11 +1206,7 @@ final class ExecPaneTests: XCTestCase {
     await waitUntil("the driver connects") { isRunning(controller, pane) }
 
     let applet = try XCTUnwrap(fixture.slides(controller, pane))
-    let started = Date()
-
-    for _ in 0..<clicks { applet.button.performClick(nil) }
-
-    let floodCost = Date().timeIntervalSince(started)
+    let floodCost = try clickCost(applet.button, count: clicks)
 
     XCTAssertLessThan(
       floodCost, 2 * idleCost, "the flood cost \(floodCost) s against \(idleCost) s with no driver")
