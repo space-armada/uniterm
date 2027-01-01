@@ -747,6 +747,8 @@ Amended 2026-12-25; see Decision Log.
     itself. The code of the walk calls no file function, and no check holds it to that.
   - A clicked folder, or a folder a program opens, is checked, and then listed or started in by its path. So it can be
     another folder by then.
+    Correction of fact, 2026-12-31: a clicked folder is now listed, or started in, only when it is still the folder
+    that was checked. A folder a program opens still goes by its path.
   - The home folder: uniterm asks a helper about it, with its links followed, to know what the protected places cover.
     No path a program gave is in that lookup, and it can lie outside the scope.
 - The text, image, data, and map viewers make their first read from the file the helper opened, also when its path
