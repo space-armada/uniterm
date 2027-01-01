@@ -18,7 +18,7 @@ final class DownloadNameTests: XCTestCase {
       ("leading dot", ".bashrc", "bashrc"),
       ("leading dots and space", " .. .profile", "profile"),
       ("leading dot before a mark", " .\u{0301}profile", "\u{0301}profile"),
-      ("leading dot before a variation selector", "\u{200B}.\u{FE0F}x.png", "\u{FE0F}x.png"),
+      ("leading dot before a variation selector", "\u{200B}.\u{FE0F}x.png", "x.png"),
       ("leading dots and spaces before a mark", ". .\u{0301}profile", "\u{0301}profile"),
       ("leading space before a mark", " \u{0301}x", "\u{0301}x"),
       ("rtl override", "invoice\u{202E}fdp.exe", "invoicefdp.exe"),
@@ -66,6 +66,85 @@ final class DownloadNameTests: XCTestCase {
     for item in cases {
       XCTAssertEqual(DownloadName.sanitize(item.input), item.expected, item.name)
     }
+  }
+
+  /// Catches a scalar that shows nothing staying in a name, where it makes the name differ from the
+  /// one on screen or leaves a file whose name is blank.
+  func testScalarsThatShowNothingAreDropped() {
+    let cases: [(name: String, input: String, expected: String)] = [
+      ("grapheme joiner", "a\u{034F}b.txt", "ab.txt"),
+      ("selector after a letter", "a\u{FE0F}b.txt", "ab.txt"),
+      ("selector after a digit that is no keycap", "1\u{FE0F}.txt", "1.txt"),
+      ("ideograph selector after a letter", "a\u{E0100}.txt", "a.txt"),
+      ("mongolian selector after a letter", "a\u{180B}.txt", "a.txt"),
+      ("object replacement", "a\u{FFFC}b.txt", "ab.txt"),
+      ("joiner beside one emoji", "a\u{200D}\u{1F600}.txt", "a\u{1F600}.txt"),
+      ("tags that spell no flag", "\u{1F3F4}\u{E0061}\u{E007F}.txt", "\u{1F3F4}.txt"),
+      ("tags after a letter", "a\u{E0067}\u{E0062}.txt", "a.txt"),
+      ("only selectors and joiners", "\u{FE0F}\u{034F}\u{200D}", "download"),
+      ("blank stem", "\u{3164}.pdf", "download.pdf"),
+      ("blank stem of selectors and spaces", "\u{FE0F} \u{2800}.pdf", "download.pdf"),
+    ]
+
+    for item in cases {
+      XCTAssertEqual(
+        Array(DownloadName.sanitize(item.input).unicodeScalars),
+        Array(item.expected.unicodeScalars), item.name)
+    }
+  }
+
+  /// Catches a scalar that changes what a neighbor shows being taken for one that shows nothing,
+  /// which saves the file under a name the user does not see.
+  func testScalarsThatChangeWhatShowsAreKept() {
+    let cases: [(name: String, input: String)] = [
+      ("emoji presentation", "\u{2764}\u{FE0F}.png"),
+      ("text presentation", "\u{2764}\u{FE0E}.png"),
+      ("keycap", "1\u{FE0F}\u{20E3}.png"),
+      ("joined family", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}.png"),
+      ("joined after a selector", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}.png"),
+      ("joined after a skin tone", "\u{1F469}\u{1F3FD}\u{200D}\u{2695}\u{FE0F}.png"),
+      ("subdivision flag", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.png"),
+      ("persian non-joiner", "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}.txt"),
+      ("arabic joiner at a word's end", "\u{0647}\u{200D}.txt"),
+      ("sinhala joiner after a virama", "\u{0DC1}\u{0DCA}\u{200D}\u{0DBB}\u{0DD3}.txt"),
+      ("bengali joiner before a virama", "\u{09B0}\u{200D}\u{09CD}\u{09AF}.txt"),
+      ("ideograph variant", "\u{845B}\u{E0100}.txt"),
+      ("mongolian variant", "\u{1820}\u{180B}.txt"),
+      ("arabic number sign", "\u{0600}\u{0661}.txt"),
+      ("end of ayah", "\u{06DD}\u{0661}.txt"),
+    ]
+
+    for item in cases {
+      XCTAssertEqual(
+        Array(DownloadName.sanitize(item.input).unicodeScalars), Array(item.input.unicodeScalars),
+        item.name)
+    }
+  }
+
+  /// Catches an extension lost because a dot, or the stem, is read by character.
+  func testACutOrNumberedNameKeepsItsExtensionByScalar() {
+    XCTAssertEqual(
+      DownloadName.numbered("x\u{0D4E}.pdf", attempt: 2).unicodeScalars.map(\.value),
+      "x\u{0D4E} 2.pdf".unicodeScalars.map(\.value))
+    XCTAssertEqual(
+      DownloadName.tagged("x\u{0D4E}.pdf", tag: "4F9A2C").unicodeScalars.map(\.value),
+      "x\u{0D4E} 4F9A2C.pdf".unicodeScalars.map(\.value))
+
+    let joined = DownloadName.sanitize(String(repeating: "a", count: 300) + "\u{0D4E}.pdf")
+    XCTAssertEqual(joined, String(repeating: "a", count: 196) + ".pdf")
+
+    let oneCharacter = DownloadName.sanitize(
+      "a" + String(repeating: "\u{0301}", count: 300) + ".pdf")
+    XCTAssertEqual(
+      oneCharacter.unicodeScalars.map(\.value),
+      ("a" + String(repeating: "\u{0301}", count: 97) + ".pdf").unicodeScalars.map(\.value))
+  }
+
+  /// Catches a shown name that loses a mark along with the space before it.
+  func testRunningLabelKeepsAMarkAfterASpace() {
+    XCTAssertEqual(
+      RunningLabel.clean("a \u{0301}b", fallback: "Tab").unicodeScalars.map(\.value),
+      [0x61, 0x20, 0x301, 0x62])
   }
 
   /// Catches a cleaned name that still is not a legal name: every result is non-empty, within the

@@ -20,12 +20,11 @@ public enum DownloadName {
 
   /// A name safe to create in the Downloads folder. A separator or another reserved character
   /// becomes an underscore, so `../x` cannot climb out of the folder and keeps its readable tail.
-  /// Control characters, format characters such as zero-width marks and the byte order mark, line
-  /// and paragraph separators, and the invisible filler letters are dropped. Every kind of space
-  /// becomes one plain space, and a run of spaces becomes one, so a long gap cannot push the real
-  /// extension out of view. Leading dots and spaces, and trailing dots and spaces, are trimmed. An
-  /// empty result is `download`. A name over `maximumBytes` is cut in its stem and keeps its
-  /// extension.
+  /// What `ShownName` reads as showing nothing is dropped. Every kind of space becomes one plain
+  /// space, and a run of spaces becomes one, so a long gap cannot push the real extension out of
+  /// view. Leading dots and spaces, and trailing dots and spaces, are trimmed. An empty result is
+  /// `download`, and a stem that showed nothing before an extension is `download` too, so the file
+  /// keeps its type. A name over `maximumBytes` is cut in its stem and keeps its extension.
   ///
   /// The trim reads scalars, as the file system does, so a dot goes even when a character joins it to
   /// what stands beside it. A combining mark left at the start is kept.
@@ -33,9 +32,7 @@ public enum DownloadName {
     var scalars = String.UnicodeScalarView()
     var lastWasSpace = false
 
-    for scalar in suggested.unicodeScalars {
-      if isInvisible(scalar) { continue }
-
+    for scalar in ShownName.scalars(of: suggested) {
       if scalar.properties.generalCategory == .spaceSeparator {
         if !lastWasSpace { scalars.append(" ") }
 
@@ -52,13 +49,17 @@ public enum DownloadName {
       }
     }
 
+    let isOnlyExtension = hasBlankStem(suggested)
+
     while let first = scalars.first, isTrimmed(first) { scalars.removeFirst() }
 
     while let last = scalars.last, isTrimmed(last) { scalars.removeLast() }
 
-    let name = String(scalars)
+    var name = String(scalars)
 
     guard !name.isEmpty else { return fallback }
+
+    if isOnlyExtension { name = "\(fallback).\(name)" }
 
     return cut(name)
   }
@@ -92,49 +93,40 @@ public enum DownloadName {
     }
 
     let room = maximumBytes - ext.utf8.count
-    var kept = ""
-
-    for character in stem {
-      guard kept.utf8.count + String(character).utf8.count <= room else { break }
-
-      kept.append(character)
-    }
+    var kept = ShownName.prefix(stem, maximumBytes: room)
 
     while let last = kept.unicodeScalars.last, isTrimmed(last) { kept.unicodeScalars.removeLast() }
 
-    return kept.isEmpty ? fallback : kept + ext
+    return (kept.isEmpty ? fallback : kept) + ext
   }
 
   /// The stem and the extension with its dot. A dot at the start or end is not an extension
-  /// separator.
+  /// separator. The dot is found as a scalar, as the file system reads it.
   private static func split(_ name: String) -> (stem: String, ext: String) {
-    guard let dot = name.lastIndex(of: "."), dot != name.startIndex,
-      name.index(after: dot) != name.endIndex
+    let scalars = name.unicodeScalars
+
+    guard let dot = scalars.lastIndex(of: "."), dot != scalars.startIndex,
+      scalars.index(after: dot) != scalars.endIndex
     else { return (name, "") }
 
-    return (String(name[..<dot]), String(name[dot...]))
+    return (String(scalars[..<dot]), String(scalars[dot...]))
+  }
+
+  /// True when what stands before the last dot shows nothing, such as a filler letter. Plain spaces
+  /// alone do not count, since they are trimmed like the dot itself.
+  private static func hasBlankStem(_ name: String) -> Bool {
+    let scalars = name.unicodeScalars
+
+    guard let dot = scalars.lastIndex(of: ".") else { return false }
+
+    let stem = scalars[..<dot]
+    let shown = ShownName.scalars(of: String(stem))
+
+    return shown.count < stem.count && shown.allSatisfy(\.properties.isWhitespace)
   }
 
   private static func isTrimmed(_ scalar: Unicode.Scalar) -> Bool {
     scalar == "." || scalar == " "
-  }
-
-  /// Scalars that show nothing, or reorder what shows. The general categories cover controls,
-  /// format characters, and the line and paragraph separators. The fillers and the blank braille
-  /// pattern are letters and symbols that draw as blank.
-  private static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
-    switch scalar.properties.generalCategory {
-    case .control, .format, .lineSeparator, .paragraphSeparator:
-      return true
-
-    default:
-      break
-    }
-
-    switch scalar.value {
-    case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800: return true
-    default: return false
-    }
   }
 }
 
@@ -170,8 +162,10 @@ public enum RunningLabel {
   public static let maximumCharacters = 80
 
   public static func clean(_ text: String, fallback: String) -> String {
-    let words = AddressDisplay.bounded(text)
-      .split(whereSeparator: \.isWhitespace)
+    // Split by scalar, so a mark after a space is not taken for part of the space.
+    let words = AddressDisplay.bounded(text).unicodeScalars
+      .split(whereSeparator: \.properties.isWhitespace)
+      .map { String($0) }
       .joined(separator: " ")
 
     guard !words.isEmpty else { return fallback }

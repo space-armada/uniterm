@@ -41,6 +41,36 @@ final class ScreenshotNamingTests: XCTestCase {
     XCTAssertEqual(name(". . x"), "x" + stamp)
   }
 
+  /// Catches a hidden file whose dot a mark or an unseen scalar joins into another character, and a
+  /// mark dropped along with the space before it.
+  func testLeadingDotsAreDroppedByScalar() {
+    XCTAssertEqual(scalars(name(".\u{0301}x")), scalars("\u{0301}x" + stamp))
+    XCTAssertEqual(scalars(name("..\u{034F}\u{FE0F}hidden")), scalars("hidden" + stamp))
+    XCTAssertEqual(scalars(name(" \u{0301}x")), scalars("\u{0301}x" + stamp))
+  }
+
+  /// Catches a title that shows nothing kept as a blank name, and an emoji broken into its parts.
+  func testOnlyWhatShowsNamesTheFile() {
+    XCTAssertEqual(scalars(name("\u{3164}\u{2800}\u{FE0F}\u{034F}")), scalars("Terminal" + stamp))
+
+    let emoji = "\u{1F468}\u{200D}\u{1F469} \u{2764}\u{FE0F}"
+
+    XCTAssertEqual(scalars(name(emoji)), scalars(emoji + stamp))
+  }
+
+  /// Catches a title of one long character giving way to the applet's name.
+  func testATitleOfOneLongCharacterIsCutInsideIt() {
+    let result = name("a" + String(repeating: "\u{0301}", count: 300))
+
+    XCTAssertEqual(result.unicodeScalars.first, "a")
+    XCTAssertLessThanOrEqual(result.utf8.count, 255)
+    XCTAssertGreaterThan(result.utf8.count, 250)
+  }
+
+  private func scalars(_ text: String) -> [UInt32] {
+    text.unicodeScalars.map(\.value)
+  }
+
   /// Catches a name past the file system's limit. A title of 400 ASCII bytes and one of 2-byte
   /// characters both give names of at most 255 bytes, and the timestamp and extension stay whole.
   func testALongTitleIsCutSoTheWholeNameFitsInBytes() {
