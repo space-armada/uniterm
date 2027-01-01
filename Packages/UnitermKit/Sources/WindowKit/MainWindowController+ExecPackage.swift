@@ -368,10 +368,11 @@ extension MainWindowController {
     attachment.state = .verifying
     refreshExecStatus(of: pane)
 
-    let resolve = folderResolver
-    let trace = linkResolver
     let checks = driverChecks
     let say = driveWords(of: attachment, in: pane)
+    let waits = DriveWaits(say)
+    let resolve = checks.limiting(folderResolver, saying: waits)
+    let trace = checks.limiting(linkResolver, saying: waits)
 
     attachment.walks.hold { @MainActor [weak self, weak attachment] in
       let verified: Result<VerifiedDriverPackage, PackageFailure>
@@ -606,8 +607,9 @@ extension MainWindowController {
     attachment.state = .waitingForApproval
     refreshExecStatus(of: pane)
 
-    let resolve = folderResolver
-    let trace = linkResolver
+    let waits = DriveWaits(driveWords(of: attachment, in: pane))
+    let resolve = driverChecks.limiting(folderResolver, saying: waits)
+    let trace = driverChecks.limiting(linkResolver, saying: waits)
 
     attachment.walks.hold { @MainActor [weak self, weak attachment] in
       await run.resolveFolders(using: trace)

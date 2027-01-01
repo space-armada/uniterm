@@ -837,7 +837,8 @@ extension ScriptHost {
   /// does not exist, or could not be checked, is not covered, so the user is asked. The run is
   /// checked again once the folders are looked up.
   public func coversLaunch(
-    connection id: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection id: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: FolderLimiting = { $0 }
   ) async -> LaunchCover? {
     guard let run = liveRun(id) else { return nil }
 
@@ -847,8 +848,8 @@ extension ScriptHost {
       return [approved.directory] + (approved.followed?.below.map { [$0] } ?? [])
     }
 
-    let resolve = folderResolver
-    let trace = linkResolver
+    let resolve = limiting(folderResolver)
+    let trace = limiting(linkResolver)
     let answers = await looked(for: .connection(id)) {
       // The folder asked about is only compared by where it leads, so its links are not sought.
       async let held = FolderResolution.of(folders, using: trace)

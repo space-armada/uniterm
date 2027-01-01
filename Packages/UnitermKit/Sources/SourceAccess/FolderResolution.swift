@@ -89,6 +89,9 @@ public enum FolderResolution: Sendable, Equatable {
 /// withdraws the lookup.
 public typealias FolderResolving = @Sendable (String) async -> FolderResolution
 
+/// What a caller puts around the lookups of folders made for it, such as a limit on each.
+public typealias FolderLimiting = @MainActor (@escaping FolderResolving) -> FolderResolving
+
 /// Where a list of folders leads.
 public struct ResolvedFolders: Sendable, Equatable {
   /// The real path of each folder that has one, by the folder as written.

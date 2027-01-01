@@ -558,6 +558,11 @@ The descriptor of a driver package takes these fields beyond a controller's.
   driver sends starts there too. A pane's grant covers that folder, and not another one that a link leads to later. A
   controller's approval follows the links it recorded, per "Remembered Folders and Links". A folder that could not be
   checked ends the launch with the reason, and Run tries again. That holds for every driver, with or without a package.
+- The launch folder may sit on a drive that stopped answering too. Each lookup of it gets the 5 seconds that the
+  package's lookup gets, the strip names the drive after half a second, and the reason names the drive. So does each
+  lookup of a folder that a package lists, that a remembered approval names, or that a controller's approval names. A
+  folder of those that does not answer in time is taken as one that could not be checked: the prompt names a listed one
+  and offers no trust choice, and neither kind of approval covers anything by it. So the launch asks.
 - Just before the start, uniterm checks the folder and the approval again. A launch whose folder now leads elsewhere,
   whose approval ended, or whose pane lost the controller that held it does not start. Run judges it afresh.
 - `"permissions"` takes only the powers a driver holds: `clipboard-read`, `clipboard-write`, `path-read` with its

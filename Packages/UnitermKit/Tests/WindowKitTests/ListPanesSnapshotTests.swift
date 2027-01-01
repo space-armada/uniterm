@@ -57,7 +57,8 @@ private final class CountingAuthority: ControllerAuthority {
   }
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? { nil }
 }
 

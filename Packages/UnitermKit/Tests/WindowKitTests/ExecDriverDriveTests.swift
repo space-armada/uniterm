@@ -12,6 +12,7 @@ import LookupTestSupport
 import LookupWire
 import PaneModel
 import ScriptHost
+import ScriptTestSupport
 import SourceAccess
 import Synchronization
 import XCTest
@@ -85,10 +86,10 @@ private let share = MountedVolume(
   mountPoint: Data("/Volumes/Share".utf8), source: Data("server:/share".utf8),
   fileSystemType: "nfs", identifier: 7 << 32, isLocal: false)
 
-/// What a pane's Run does when the drive of its driver package, or of its interpreter, does not
-/// answer. The drive is a blocking read in place of the package's own, and the limits run on a clock
-/// that the test moves. No real drive is involved, so these cannot prove how a given file system
-/// fails.
+/// What a pane's Run does when the drive of its driver package, of its interpreter, or of a folder
+/// it looks up does not answer. The drive is a blocking read in place of the package's own, or a
+/// folder lookup that is held, and the limits run on a clock that the test moves. No real drive is
+/// involved, so these cannot prove how a given file system fails.
 @MainActor
 final class ExecDriverDriveTests: XCTestCase {
   private var runs: URL!
@@ -99,6 +100,8 @@ final class ExecDriverDriveTests: XCTestCase {
   private let others = StuckDrive()
   private var otherReads: [Task<Void, any Error>] = []
   private let clock = ManualClock()
+  private let folders = HeldFolders()
+  private var startFolder = ""
 
   private static let onShare = DriverPath.found(FileIdentity(device: 7, inode: 1))
 
@@ -111,11 +114,17 @@ final class ExecDriverDriveTests: XCTestCase {
 
     fixture = try ExecPaneFixture()
     fixture.windows.driverRunsRoot = runs
+
+    let work = fixture.scratch.appendingPathComponent("work")
+
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    startFolder = try XCTUnwrap(RealPath.of(work.path).value)
   }
 
   override func tearDown() async throws {
     drive.open()
     others.open()
+    folders.answer(startFolder)
 
     for read in otherReads { _ = await read.result }
 
@@ -178,13 +187,203 @@ final class ExecDriverDriveTests: XCTestCase {
     }
   }
 
-  private func declare(_ package: URL, to controller: MainWindowController, _ pane: NodeID) throws {
+  private func declare(
+    _ package: URL, to controller: MainWindowController, _ pane: NodeID, in directory: String? = nil
+  ) throws {
     try controller.declareExecDriver(
       try ExecDeclaration(
         package: package.path,
         arguments: ExecTestDriver.arguments("env", type: SlidesFixture.typeID, []),
-        directory: nil, environmentKeys: []),
+        directory: directory, environmentKeys: []),
       for: pane)
+  }
+
+  private func holdFolderLookups() {
+    fixture.windows.folderResolver = folders.resolving
+    fixture.windows.linkResolver = folders.resolving
+    reads.askLookups { _ in .named("Share") }
+  }
+
+  /// Returns once the lookup of `folder` is held with its limit and its words timed.
+  private func lookupHeld(_ folder: String) async {
+    await waitUntil("the lookup of \(folder) is held and timed") {
+      folders.waiting.contains(folder) && clock.sleeping == 2
+    }
+  }
+
+  private var requests: [ExecLaunchAuthority.Request] {
+    fixture.windows.launchAuthority.requests
+  }
+
+  private func assertEndedForItsStartFolder(
+    _ controller: MainWindowController, _ pane: NodeID, file: StaticString = #filePath,
+    line: UInt = #line
+  ) async throws {
+    let reason = try await pass(.seconds(5), untilEnded: controller, pane)
+
+    XCTAssertTrue(
+      reason.contains("The folder \(startFolder) could not be checked"), reason, file: file,
+      line: line)
+    XCTAssertTrue(
+      reason.contains("The drive \u{201C}Share\u{201D} did not answer within 5 seconds."), reason,
+      file: file, line: line)
+    XCTAssertEqual(
+      controller.execStatus(of: pane)?.action, "Restart", file: file, line: line)
+    XCTAssertEqual(controller.execAttachments[pane]?.run, 0, file: file, line: line)
+    XCTAssertEqual(runFolders(), [], file: file, line: line)
+  }
+
+  /// Catches a package's Run that waits without end on the folder it starts in.
+  func testAStartFolderThatNeverAnswersEndsAPackagesRun() async throws {
+    let (controller, pane) = try openWindow()
+
+    holdFolderLookups()
+    folders.hold(startFolder)
+    try declare(try fixture.makePackage(), to: controller, pane, in: startFolder)
+    controller.runExecDriver(pane)
+    await waitUntil("the folder is looked up") { folders.waiting.contains(startFolder) }
+
+    try await assertEndedForItsStartFolder(controller, pane)
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  /// Catches a bare executable's Run that waits without end on the folder it starts in.
+  func testAStartFolderThatNeverAnswersEndsABareDriversRun() async throws {
+    let (controller, pane) = try openWindow()
+
+    holdFolderLookups()
+    folders.hold(startFolder)
+    try controller.declareExecDriver(
+      fixture.declaration("exit", ["0"], directory: startFolder), for: pane)
+    controller.runExecDriver(pane)
+    await waitUntil("the folder is looked up") { folders.waiting.contains(startFolder) }
+
+    try await assertEndedForItsStartFolder(controller, pane)
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  /// Catches a start, after the user allowed it, that waits without end on the folder.
+  func testAStartFolderThatFallsSilentBeforeTheStartEndsRun() async throws {
+    for isPackage in [true, false] {
+      let (controller, pane) = try openWindow()
+
+      holdFolderLookups()
+      folders.hold(startFolder, after: 1)
+
+      if isPackage {
+        try declare(try fixture.makePackage(), to: controller, pane, in: startFolder)
+      } else {
+        try controller.declareExecDriver(
+          fixture.declaration("exit", ["0"], directory: startFolder), for: pane)
+      }
+
+      controller.runExecDriver(pane)
+      await waitUntil("the launch reaches the panel") { !requests.isEmpty }
+      fixture.windows.launchAuthority.decide(try XCTUnwrap(requests.first?.id), .allowOnce)
+      await waitUntil("the start looks its folder up") { folders.waiting.contains(startFolder) }
+
+      try await assertEndedForItsStartFolder(controller, pane)
+
+      folders.answer(startFolder)
+      controller.execPaneClosed(pane)
+    }
+  }
+
+  /// Catches a limit that cuts off a folder that answers late and inside it, and a Restart that
+  /// counts the silence from before it was pressed.
+  func testRestartWaitsForTheStartFolderAfresh() async throws {
+    let (controller, pane) = try openWindow()
+
+    holdFolderLookups()
+    folders.hold(startFolder)
+    try declare(try fixture.makePackage(), to: controller, pane, in: startFolder)
+    controller.runExecDriver(pane)
+    await waitUntil("the folder is looked up") { folders.waiting.contains(startFolder) }
+    try await assertEndedForItsStartFolder(controller, pane)
+
+    controller.runExecDriver(pane)
+    await lookupHeld(startFolder)
+    clock.advance(by: .seconds(4))
+    try await Task.sleep(for: .milliseconds(100))
+
+    XCTAssertNil(ended(controller, pane), "Restart did not start the wait afresh")
+
+    folders.answer(startFolder)
+    await waitUntil("the late answer reaches the panel") { !requests.isEmpty }
+  }
+
+  /// Catches a strip that says nothing of the drive while the folder is looked up.
+  func testTheStripNamesTheDriveOfTheStartFolderAfterHalfASecond() async throws {
+    let (controller, pane) = try openWindow()
+
+    holdFolderLookups()
+    folders.hold(startFolder)
+    try declare(try fixture.makePackage(), to: controller, pane, in: startFolder)
+    controller.runExecDriver(pane)
+    await lookupHeld(startFolder)
+
+    XCTAssertEqual(controller.execStatus(of: pane)?.text.contains("Waiting for"), false)
+
+    clock.advance(by: .milliseconds(500))
+
+    await waitUntil("the strip names the drive") {
+      controller.execStatus(of: pane)?.text.hasSuffix(
+        "is being verified. Waiting for \u{201C}Share\u{201D}.") == true
+    }
+  }
+
+  /// Catches a launch that never asks because a folder its package lists does not answer.
+  func testAListedFolderThatNeverAnswersIsNamedInThePrompt() async throws {
+    let (controller, pane) = try openWindow()
+    let listed = startFolder
+
+    holdFolderLookups()
+    folders.hold(listed)
+    try declare(
+      try fixture.makePackage(
+        permissions: [#"{"kind": "path-read", "directories": ["\#(listed)"]}"#]),
+      to: controller, pane)
+    controller.runExecDriver(pane)
+    await lookupHeld(listed)
+    clock.advance(by: .milliseconds(500))
+
+    await waitUntil("the strip names the drive") {
+      controller.execStatus(of: pane)?.text.hasSuffix(
+        "Waiting for \u{201C}Share\u{201D}.") == true
+    }
+
+    clock.advance(by: .seconds(5))
+    await waitUntil("the launch reaches the panel") { !requests.isEmpty }
+
+    let notice = try XCTUnwrap(requests.first?.review?.trustNotice)
+
+    XCTAssertTrue(
+      notice.contains("The drive \u{201C}Share\u{201D} did not answer within 5 seconds."), notice)
+    XCTAssertEqual(controller.execStatus(of: pane)?.text.contains("Waiting for"), false)
+  }
+
+  /// Catches a Run that sits out the pause between a drive's helper restarts, which could use up
+  /// its whole limit. The pool's own clock never moves here.
+  func testRunWaitsOutNoPauseBetweenHelperRestarts() async throws {
+    let helper = FakeLookups(list: { _, _, _ in 0 })
+    let pool = LookupPool.fake(helper, schedule: FakeClock().schedule)
+    let path = try XCTUnwrap(LookupPath(startFolder))
+
+    for _ in 0..<2 {
+      _ = await pool.answer(.open(path), for: .noPane)
+      helper.crash()
+    }
+
+    fixture.windows.folderResolver = LookupFolderResolver.resolving(over: pool)
+    fixture.windows.linkResolver = LookupFolderResolver.tracing(over: pool)
+
+    let (controller, pane) = try openWindow()
+
+    try controller.declareExecDriver(
+      fixture.declaration("exit", ["0"], directory: startFolder), for: pane)
+    controller.runExecDriver(pane)
+
+    await waitUntil("the launch reaches the panel") { !requests.isEmpty }
   }
 
   private func waitUntil(

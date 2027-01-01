@@ -4,6 +4,7 @@ import ControllerPackage
 import PaneModel
 import ScriptHost
 import ScriptWire
+import SourceAccess
 import XCTest
 
 @testable import WindowKit
@@ -52,7 +53,8 @@ private final class CommandAuthority: ControllerAuthority {
   }
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? { nil }
 }
 

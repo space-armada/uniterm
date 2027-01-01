@@ -16,9 +16,9 @@ public enum DriverPath: Sendable, Equatable {
 /// Looks a path up without opening it. It must answer at once when its task is cancelled.
 public typealias DriverPathLooking = @Sendable (String) async -> DriverPath
 
-/// How long a driver's launch waits on the drive of its package or interpreter. A user pressed Run
-/// and waits, so each limit is a few seconds. Nothing is tried again by itself. Run and Restart each
-/// start both waits afresh, at once.
+/// How long a driver's launch waits on the drive of its package, its interpreter, or a folder it
+/// looks up. A user pressed Run and waits, so each limit is a few seconds. Nothing is tried again by
+/// itself. Run and Restart each start every wait afresh, at once.
 enum DriverDriveLimits {
   /// The whole lookup. A drive that answers does so well within this, and one that has to spin up or
   /// reconnect first is often back by the time the user chooses Restart.
@@ -62,8 +62,8 @@ enum DriveRead<Value: Sendable>: Sendable {
   case unchecked(String)
 }
 
-/// The reads that a driver's launch makes of files the user keeps anywhere, such as on a network
-/// drive.
+/// The reads and lookups that a driver's launch makes of files and folders the user keeps anywhere,
+/// such as on a network drive.
 struct DriverDriveChecks {
   var look: DriverPathLooking = WindowSet.noDriverPathLooker
 
@@ -78,6 +78,41 @@ struct DriverDriveChecks {
     }
 
   var canRun: @Sendable (String) -> Bool = { ExecPackageRun.canRun($0) }
+
+  /// `resolve` with the lookup's limit on each folder it is asked about. A folder whose drive does
+  /// not answer in time is unchecked, with a reason that names the drive. `waits` names the drive
+  /// once a wait has lasted.
+  ///
+  /// Only what the user's own Run or Restart looks up goes through it, so no lookup sits out the
+  /// pause between a drive's helper restarts.
+  @MainActor
+  func limiting(_ resolve: @escaping FolderResolving, saying waits: DriveWaits) -> FolderResolving {
+    { folder in await lookUp(folder, by: resolve, saying: waits) }
+  }
+
+  @MainActor
+  private func lookUp(
+    _ folder: String, by resolve: @escaping FolderResolving, saying waits: DriveWaits
+  ) async -> FolderResolution {
+    let words = DriveWords(path: folder, reads: reads, clock: clock, say: waits.wait())
+
+    defer { words.end() }
+
+    let drives = reads
+
+    do {
+      return try await Self.within(
+        DriverDriveLimits.lookup, on: clock, of: .lookup,
+        drive: { drives.driveName(of: folder) }, isOnDrive: { true }
+      ) { _ in
+        await LookupFolderResolver.$isUsersOwn.withValue(true) { await resolve(folder) }
+      }
+    } catch let silent as DriveSilent {
+      return .unchecked(silent.reason)
+    } catch {
+      return .unchecked("The check was stopped.")
+    }
+  }
 
   /// Looks `path` up, then runs `read` in a turn of the drive that holds it, so a drive that stopped
   /// answering holds no thread that other work needs. `say` gets the drive's name once the wait has
@@ -177,6 +212,31 @@ struct DriverDriveChecks {
       guard let value = try await group.next() else { throw CancellationError() }
 
       return value
+    }
+  }
+}
+
+/// The drive's name for waits of one launch that may run at once. The pane goes on naming a drive
+/// while any of them has one to name.
+@MainActor
+final class DriveWaits {
+  private let say: @MainActor (String?) -> Void
+  private var names: [Int: String] = [:]
+  private var waits = 0
+
+  init(_ say: @escaping @MainActor (String?) -> Void) {
+    self.say = say
+  }
+
+  /// What one more wait says its drive's name with, and nil when it is over.
+  func wait() -> @MainActor (String?) -> Void {
+    waits += 1
+
+    let wait = waits
+
+    return { name in
+      self.names[wait] = name
+      self.say(self.names.min { $0.key < $1.key }?.value)
     }
   }
 }

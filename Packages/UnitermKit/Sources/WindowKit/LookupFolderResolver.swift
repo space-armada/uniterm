@@ -9,13 +9,17 @@ import SourceAccess
 /// The path is the system's for the folder, opened with every link followed. A folder that may not
 /// be searched has none, and is named by the path walked to it.
 public enum LookupFolderResolver {
+  /// True inside a lookup that the user's own Run or Restart asks for, which waits out no pause
+  /// between a drive's helper restarts.
+  @TaskLocal static var isUsersOwn = false
+
   public static func resolving(over pool: LookupPool) -> FolderResolving {
-    { folder in await resolve(folder, over: pool) }
+    { folder in await resolve(folder, over: pool, again: isUsersOwn) }
   }
 
   /// As `resolving`, for whoever judges links.
   public static func tracing(over pool: LookupPool) -> FolderResolving {
-    { folder in await resolve(folder, over: pool, tracing: true) }
+    { folder in await resolve(folder, over: pool, again: isUsersOwn, tracing: true) }
   }
 
   /// `tracing` also says which parts of the path are links, which takes a look at each of them.

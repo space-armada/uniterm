@@ -7,6 +7,7 @@ import Preferences
 import ProcessInspection
 import ScriptHost
 import ScriptWire
+import SourceAccess
 import StatusKit
 import XCTest
 
@@ -590,6 +591,7 @@ private final class OriginAuthority: ControllerAuthority {
   func controllerOriginLine(_ id: UInt64) -> String? { "Not traced to a uniterm tab" }
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? { nil }
 }

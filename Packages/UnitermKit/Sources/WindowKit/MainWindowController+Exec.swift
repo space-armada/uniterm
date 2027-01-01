@@ -277,7 +277,9 @@ extension MainWindowController {
     attachment.state = .verifying
     refreshExecStatus(of: pane)
 
-    let resolve = folderResolver
+    let checks = driverChecks
+    let waits = DriveWaits(driveWords(of: attachment, in: pane))
+    let resolve = checks.limiting(folderResolver, saying: waits)
 
     // The folder is looked up first, and everything after judges the launch by where it leads. The
     // prompt then names the folder an approval covers, and a link pointed elsewhere takes no
@@ -309,7 +311,9 @@ extension MainWindowController {
         return askToLaunch(asked, decided: found.realPath, for: attachment, in: pane)
       }
 
-      let cover = await Self.covered(resolved, by: connection, authority: controllerAuthority)
+      let cover = await Self.covered(
+        resolved, by: connection, authority: controllerAuthority,
+        limiting: { checks.limiting($0, saying: waits) })
 
       guard execAttachments[pane] === attachment, case .waitingForApproval = attachment.state
       else { return }
@@ -389,13 +393,14 @@ extension MainWindowController {
   /// approved folder then cannot lead the driver out of it, at the check or after it. A folder that
   /// led elsewhere while it was judged is not covered.
   private static func covered(
-    _ launch: ExecLaunch, by connection: UInt64, authority: any ControllerAuthority
+    _ launch: ExecLaunch, by connection: UInt64, authority: any ControllerAuthority,
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? {
     guard let program = launch.declaration.executable else { return nil }
 
     let cover = await authority.coversLaunch(
       connection: connection, executable: program, directory: launch.directory,
-      environmentKeys: launch.declaration.environmentKeys)
+      environmentKeys: launch.declaration.environmentKeys, limiting: limiting)
 
     return cover?.folder == launch.directory ? cover : nil
   }
@@ -429,9 +434,10 @@ extension MainWindowController {
     for attachment: ExecAttachment, in pane: NodeID
   ) {
     let pending = attachment.declaration.package == nil ? nil : attachment.pendingPackage
-    let resolve = folderResolver
     let checks = driverChecks
     let say = driveWords(of: attachment, in: pane)
+    let waits = DriveWaits(say)
+    let resolve = checks.limiting(folderResolver, saying: waits)
 
     attachment.state = .verifying
     refreshExecStatus(of: pane)
@@ -459,7 +465,9 @@ extension MainWindowController {
       if case .run(let connection) = basis, stillStarting(),
         let authority = self?.controllerAuthority
       {
-        cover = await Self.covered(launch, by: connection, authority: authority)
+        cover = await Self.covered(
+          launch, by: connection, authority: authority,
+          limiting: { checks.limiting($0, saying: waits) })
       }
 
       // The start changes into the folder on the main thread, and a drive that stopped answering
@@ -1357,7 +1365,9 @@ extension MainWindowController {
     case .waitingForValues:
       return PaneExecStatus(text: "Driver \(program) needs its environment values.", action: nil)
 
-    case .verifying:
+    // A launch that may ask already counts as waiting for approval while it looks folders up.
+    case .verifying,
+      .waitingForApproval where attachment.driveWait != nil:
       let checking =
         attachment.declaration.package == nil ? "waits for its folder." : "is being verified."
 

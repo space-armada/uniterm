@@ -55,9 +55,10 @@ final class StandInAuthority: ControllerAuthority {
   var judgedFolder: String?
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? {
-    if let otherFolder { _ = await otherFolder.resolve(otherFolder.path) }
+    if let otherFolder { _ = await limiting(otherFolder.resolve)(otherFolder.path) }
 
     return covers ? LaunchCover(folder: judgedFolder ?? directory, approval: approval) : nil
   }
