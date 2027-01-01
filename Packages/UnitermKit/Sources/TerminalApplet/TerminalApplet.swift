@@ -1940,6 +1940,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     case .clipboardRequest(let request):
       confirm(request, from: tab)
 
+    case .clipboardWriteFailed(let failure):
+      alerts.deliver(.warning, failure.message, from: self, to: host)
+
     case .bell:
       break
 

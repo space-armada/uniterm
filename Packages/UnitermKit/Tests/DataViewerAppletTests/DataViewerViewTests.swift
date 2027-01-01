@@ -1,6 +1,8 @@
 import AppKit
+import AppletTestSupport
 import DirectoryTestSupport
 import SourceTestSupport
+import StatusKit
 import TableData
 import Theme
 import XCTest
@@ -330,6 +332,83 @@ final class DataViewerViewTests: XCTestCase {
     popover.copyValue()
     XCTAssertEqual(pasteboard.string(forType: .string), long)
     XCTAssertEqual(popover.copyButton.title, "Copied")
+  }
+
+  /// Catches a Copy that reads "Copied" for a write that failed, or goes on reading it from an
+  /// earlier press, and one that tells the user nothing of it.
+  func testAFailedCopyOfAValueSaysSoAndNeverReadsCopied() async throws {
+    let scratch = try Scratch(self)
+    let file = try scratch.write("a.csv", "id,note\n7,hello\n")
+    let pasteboard = privatePasteboard()
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing(),
+      pasteboard: pasteboard)
+    let host = RecordingHost()
+    applet.host = host
+    _ = hosted(applet.view)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    applet.content.openCell(row: 0, column: 1)
+
+    let popover = try XCTUnwrap(applet.valuePopover)
+
+    popover.copyValue()
+    XCTAssertEqual(popover.copyButton.title, "Copied")
+
+    popover.textWriter.setString = { _, _ in false }
+    popover.copyValue()
+
+    XCTAssertEqual(popover.copyButton.title, "Copy")
+    XCTAssertEqual(host.sent.last?.text, "The value could not be copied.")
+    XCTAssertEqual(host.sent.last?.level, .warning)
+
+    popover.textWriter.setString = { _, board in
+      board.clearContents()
+      board.setString("another program's", forType: .string)
+      return false
+    }
+    popover.copyValue()
+
+    XCTAssertEqual(popover.copyButton.title, "Copy")
+    XCTAssertEqual(
+      host.sent.last?.text,
+      "Nothing was copied. The clipboard changed while the value was being copied.")
+    XCTAssertEqual(pasteboard.string(forType: .string), "another program's")
+  }
+
+  /// Catches a failed Copy that no one hears of because its value was opened in a nested table.
+  func testAFailedCopyInANestedTableSaysSo() async throws {
+    let scratch = try Scratch(self)
+    let file = try scratch.write("a.json", #"[{"list":[{"a":"x"}]}]"#)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing(),
+      pasteboard: privatePasteboard())
+    let host = RecordingHost()
+    applet.host = host
+    _ = hosted(applet.view)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    applet.content.openCell(row: 0, column: 0)
+
+    let nested = try XCTUnwrap(applet.selected.nested)
+
+    // The nested table's popover is not on screen in a test, so the value's popover is anchored to
+    // the pane.
+    nested.view.onShowValue?(
+      ValueRequest(text: "x", title: "a", rect: applet.content.bounds, anchor: applet.content))
+
+    let popover = try XCTUnwrap(nested.valuePopover)
+
+    popover.textWriter.setString = { _, _ in false }
+    popover.copyValue()
+
+    XCTAssertEqual(host.sent.last?.text, "The value could not be copied.")
   }
 
   /// Catches a nested cell that opens as text, and an empty cell that opens an empty popover. A

@@ -573,6 +573,34 @@ final class TerminalAppletTests: XCTestCase {
     XCTAssertEqual(host.posts[0].1.count, 200)
   }
 
+  /// Catches a terminal's failed copy that the applet drops, and wording that blames the wrong
+  /// cause or the wrong copier.
+  func testAFailedClipboardWriteWarnsByWhoCopiedAndWhy() {
+    let (_, _, host, session) = makeApplet()
+    var said: [String] = []
+
+    for fromProgram in [false, true] {
+      for taken in [false, true] {
+        let before = host.posts.count
+
+        session.onEvent?(
+          .clipboardWriteFailed(
+            TerminalClipboardWriteFailure(
+              fromProgram: fromProgram, takenByAnotherProgram: taken)))
+        said += host.posts.dropFirst(before).map(\.1)
+      }
+    }
+
+    XCTAssertEqual(
+      said,
+      [
+        "The selection could not be copied.",
+        "Nothing was copied. The clipboard changed while the selection was being copied.",
+        "A program's text could not be copied.",
+        "Nothing was copied. The clipboard changed while a program's text was being copied.",
+      ])
+  }
+
   /// Catches an OSC 52 read that is answered before the user chose. The request is open while the
   /// host's answer is pending, and a declined request stays declined.
   func testClipboardReadWaitsForTheUserAndDenies() async {

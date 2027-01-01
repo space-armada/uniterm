@@ -1,6 +1,7 @@
 import AppKit
 import AppletKit
 import Foundation
+import PasteboardWrite
 
 /// The Pane Inspector's Copy controls: the full raw value of a field onto a pasteboard.
 ///
@@ -8,6 +9,9 @@ import Foundation
 /// Only the last Copy pressed writes. A Copy whose text is made after a later press, or after
 /// anything else changed the pasteboard, writes nothing. A copy never overwrites what the user
 /// copied after pressing it.
+///
+/// The last press is reported when the pasteboard changed under it or its write failed. A press a
+/// later one replaced is not.
 @MainActor
 final class InspectorCopier {
   /// Makes the text to copy. It runs off the main actor. Nil means the value could not be encoded.
@@ -18,17 +22,25 @@ final class InspectorCopier {
     await Task.detached(priority: .userInitiated) { text(of: value) }.value
   }
 
+  var textWriter = PasteboardTextWriter()
+
   private let pasteboard: NSPasteboard
   private let render: Render
+  private let report: (String) -> Void
   private var latest = 0
 
   /// Presses that wrote, and presses that found themselves superseded or stale. Tests read them.
   private(set) var written = 0
   private(set) var dropped = 0
 
-  init(pasteboard: NSPasteboard, render: @escaping Render = InspectorCopier.render) {
+  /// `report` takes what to tell the user of a press that should have written and did not.
+  init(
+    pasteboard: NSPasteboard, render: @escaping Render = InspectorCopier.render,
+    report: @escaping (String) -> Void = { _ in }
+  ) {
     self.pasteboard = pasteboard
     self.render = render
+    self.report = report
   }
 
   /// Copies a value. The pasteboard's change count is read at the press, and the write happens only
@@ -46,14 +58,30 @@ final class InspectorCopier {
 
       guard let self else { return }
 
-      guard press == latest, pasteboard.changeCount == changes, let text else {
+      guard press == latest else {
         dropped += 1
         return
       }
 
-      pasteboard.clearContents()
-      pasteboard.setString(text, forType: .string)
-      written += 1
+      guard pasteboard.changeCount == changes else {
+        dropped += 1
+        report("Nothing was copied. The clipboard changed while the value was being read.")
+        return
+      }
+
+      guard let text else {
+        dropped += 1
+        return
+      }
+
+      switch textWriter.replace(pasteboard, with: text) {
+      case .written:
+        written += 1
+      case .takenByAnotherProgram:
+        report("Nothing was copied. The clipboard changed while the value was being copied.")
+      case .failed:
+        report("The value could not be copied.")
+      }
     }
   }
 

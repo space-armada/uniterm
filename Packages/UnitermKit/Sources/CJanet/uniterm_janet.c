@@ -2682,7 +2682,9 @@ static const JanetReg uniterm_cfuns[] = {
      "(uniterm/write-clipboard text)\n\nReplaces the clipboard with plain text, at most 32 KiB. "
      "Writing is a permission of its own, apart from reading and from pane control. The user "
      "approves it in uniterm, and the call waits until the user answers. A failure raises a struct "
-     "of :kind and :message, as uniterm/read-clipboard does, and leaves the clipboard as it was."},
+     "of :kind and :message, as uniterm/read-clipboard does, and leaves the clipboard as it was. "
+     "A write that does not land, as when another program takes the clipboard during it, raises "
+     ":failed. The clipboard then holds what that program put there, or nothing."},
     {"open-form", cfun_open_form,
      "(uniterm/open-form spec)\n\nShows a form to the user and returns {:form handle :window-id "
      "id :pane-id id :tab-id id} at once. The "

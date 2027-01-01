@@ -1,6 +1,7 @@
 # Three clipboard writes say they copied when the write failed
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-30, by reading the code beside the screenshot copy that fails with no word
 **Purpose:** a clipboard write puts the text on the clipboard, and reports success only when it did. A script's write
 that fails raises an error, per the `uniterm/write-clipboard` docstring at
@@ -172,3 +173,35 @@ The user answered on 2026-12-31:
 Still to check before the terminal's message is built: whether the pinned libghostty copies each selection to the
 general clipboard by default. If it does, a message could show when the user pressed nothing, and that inherited
 behavior goes to the user as its own question.
+
+## Fix note, 2026-12-31
+
+Every place in "Critique 2026-12-31" now reads the write's answer. All of them write through `PasteboardTextWriter`, over
+`PasteboardReplacement`, so the cause is read from the count before the clear plus one. Nothing restores the clipboard
+and nothing writes twice.
+
+- The value popover, also from a nested table, keeps "Copy" on its button and posts "The value could not be copied." or
+  "Nothing was copied. The clipboard changed while the value was being copied."
+- The pane inspector posts the same two to the window used last. It also posts "Nothing was copied. The clipboard changed
+  while the value was being read." when it drops a Copy for that reason. A press a later press replaced stays silent.
+- A copy the user made in a terminal or a REPL posts "The selection could not be copied." or "Nothing was copied. The
+  clipboard changed while the selection was being copied." A program's OSC 52 write posts the same about "a program's
+  text".
+- A command copy that another program beat to the clipboard now says the clipboard changed.
+- A script's write raises `:failed`, and a driver's write is answered with the error code `failed`.
+
+The pinned libghostty does not copy on select on macOS: `copy-on-select` defaults to `none` there, in
+`src/config/Config.zig` lines 2543-2546 of the pinned commit, and uniterm does not set it. So no message shows for a
+selection alone.
+
+Changed, under `Packages/UnitermKit`: `Package.swift`, `Sources/PasteboardWrite/PasteboardTextWriter.swift`,
+`Sources/ScriptHost/ScriptClipboard.swift`, `Sources/ScriptHost/ScriptConsent.swift`, `Sources/CJanet/uniterm_janet.c`,
+`Sources/WindowKit/PasteboardClipboard.swift`, `Sources/WindowKit/MainWindowController+Exec.swift`,
+`Sources/WindowKit/InspectorCopier.swift`, `Sources/WindowKit/PaneInspectorController.swift`,
+`Sources/DataViewerApplet/ValuePopover.swift`, `Sources/DataViewerApplet/DataViewerApplet.swift`,
+`Sources/DataViewerApplet/NestedTable.swift`, `Sources/TerminalSurface/GhosttySurfaceView.swift`,
+`Sources/TerminalSurface/TerminalCommandCopier.swift`, `Sources/TerminalSurface/TerminalSession.swift`,
+`Sources/TerminalApplet/TerminalApplet.swift`, `Sources/ReplApplet/ReplApplet.swift`, and their tests. Also
+`docs/scripting.md` and `docs/interface-guidelines.md`.
+
+The tests stand in for the other program with a fake. No two-process run of the built fix was made.

@@ -1,8 +1,10 @@
 import AppKit
 import AppletKit
 import PaneModel
+import PasteboardWrite
 import ScriptHost
 import ScriptWire
+import StatusKit
 import XCTest
 
 @testable import WindowKit
@@ -174,6 +176,19 @@ final class PaneInspectorControllerTests: XCTestCase {
     let copied = try XCTUnwrap(InspectorCopier.text(of: .undo(state)))
 
     XCTAssertGreaterThan(copied.utf8.count, size)
+  }
+
+  /// Catches a panel whose Copy fails where no one is told. The copier's words reach the status
+  /// line of the window used last.
+  func testAFailedCopyReachesTheWindowsStatus() async throws {
+    let rig = try makeRig()
+    let window = try XCTUnwrap(rig.fixture.windows.activeController)
+
+    rig.controller.copier.textWriter.setString = { _, _ in false }
+    await rig.controller.copier.copy(.text("value")).value
+
+    XCTAssertTrue(
+      window.statusCenter.history.contains { $0.text == "The value could not be copied." })
   }
 
   /// Catches a hidden panel that keeps what it drew. Closing it removes every cell, and opening it

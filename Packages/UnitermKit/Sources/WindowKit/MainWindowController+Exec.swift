@@ -1136,8 +1136,11 @@ extension MainWindowController {
         }
 
       case .clipboardWrite(let text):
-        clipboard.writeText(text)
-        reply(.success(.object([:])))
+        if let refusal = clipboard.writeText(text).refusal {
+          reply(.failure(AppletCommandError(.failed, refusal)))
+        } else {
+          reply(.success(.object([:])))
+        }
 
       case .layout, .command, .find, .declareCommands, .requestRead, .capture, .readCapture,
         .discardCapture:

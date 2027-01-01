@@ -4,6 +4,7 @@ import Darwin
 import FileRouting
 import Foundation
 import PaneModel
+import PasteboardWrite
 import Preferences
 import ProcessInspection
 import ScriptTestSupport
@@ -626,6 +627,29 @@ final class UndeclaredFileTests: XCTestCase {
       environmentKeys: [])
 
     XCTAssertNil(covered, "Allow Everything covered a host launch")
+  }
+
+  /// Catches a script told that a write landed when it did not.
+  func testAWriteThatFailedAnswersAsAFailure() async throws {
+    settings.set(.unsafe)
+    try startHost(helper: AcceptingHelper())
+
+    let (peer, _) = try await admittedPeer(.allowEverything)
+
+    clipboard.writeOutcome = .failed
+
+    guard case .failure(.failed, let failed) = try await call(peer, .writeClipboard(text: "a"))
+    else { return XCTFail("a failed write answered as written") }
+
+    XCTAssertEqual(failed, "The text could not be copied to the clipboard.")
+
+    clipboard.writeOutcome = .takenByAnotherProgram
+
+    guard
+      case .failure(.failed, let taken) = try await call(peer, .writeClipboard(text: "b"), id: 2)
+    else { return XCTFail("a write another program took answered as written") }
+
+    XCTAssertEqual(taken, "Another program took the clipboard, so the text was not copied.")
   }
 
   /// Catches a revoked grant that still serves the run, and a revoked run that stays listed.

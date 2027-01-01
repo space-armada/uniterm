@@ -626,6 +626,9 @@ public final class ReplApplet: Applet, InputOwning, ControllerSuspending {
     case .clipboardRequest(let request):
       confirm(request)
 
+    case .clipboardWriteFailed(let failure):
+      host?.applet(self, post: .warning, text: failure.message)
+
     case .processStarted(let identity):
       processIdentity = (pid: identity.pid, started: identity.started)
       host?.applet(

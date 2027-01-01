@@ -1,4 +1,5 @@
 import Foundation
+import PasteboardWrite
 
 /// The clipboard as the typed clipboard requests reach it. The app supplies the general
 /// pasteboard, and tests supply a clipboard of their own, so no test touches the user's.
@@ -12,13 +13,29 @@ public protocol ScriptClipboard: AnyObject {
   /// read off the main actor.
   func readText() async -> String?
 
-  func writeText(_ text: String)
+  /// Replaces the clipboard with `text`, and says whether it landed.
+  func writeText(_ text: String) -> PasteboardWriteOutcome
+}
+
+extension PasteboardWriteOutcome {
+  /// What a script or a driver is told of a write that did not land. Nil when it did.
+  public var refusal: String? {
+    switch self {
+    case .written: return nil
+    case .takenByAnotherProgram:
+      return "Another program took the clipboard, so the text was not copied."
+    case .failed: return "The text could not be copied to the clipboard."
+    }
+  }
 }
 
 /// A clipboard held in memory.
 @MainActor
 public final class MemoryClipboard: ScriptClipboard {
   public var text: String?
+
+  /// What the next writes answer. Only a write that lands changes `text`.
+  public var writeOutcome = PasteboardWriteOutcome.written
 
   /// How many times each call reached the clipboard.
   public private(set) var reads = 0
@@ -34,8 +51,11 @@ public final class MemoryClipboard: ScriptClipboard {
     return text
   }
 
-  public func writeText(_ text: String) {
+  public func writeText(_ text: String) -> PasteboardWriteOutcome {
     writes += 1
-    self.text = text
+
+    if writeOutcome == .written { self.text = text }
+
+    return writeOutcome
   }
 }

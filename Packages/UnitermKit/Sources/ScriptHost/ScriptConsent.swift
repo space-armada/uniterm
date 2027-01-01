@@ -1406,7 +1406,7 @@ extension ScriptHost {
       return .ok(Data([1]) + bytes)
 
     case .writeClipboard(let text):
-      clipboard.writeText(text)
+      if let refusal = clipboard.writeText(text).refusal { return .failure(.failed, refusal) }
 
       return .ok(Data())
 

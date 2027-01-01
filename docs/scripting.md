@@ -947,6 +947,10 @@ does.
 | `next-command`       | A reader, and an optional timeout     | The next command event, or nil on timeout        |
 | `each-command`       | A reader, handlers, and an optional stop | `:stopped`                                    |
 
+A `write-clipboard` that does not put its text on the clipboard raises `:failed`. Another program can take the clipboard
+during the write, and the message then says so. The clipboard holds what that program put there, or nothing. uniterm does
+not write a second time. A driver's `clipboard-write` is answered with the error code `failed` in the same cases.
+
 ## The Input File
 
 A script file that declares `{:kind :input-file}` takes one input file. It is the first argument after the script's

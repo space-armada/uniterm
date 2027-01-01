@@ -667,6 +667,20 @@ final class ReplAppletTests: XCTestCase {
     XCTAssertNotEqual(scopes[0], scopes[3], "a denial outlived its control generation")
   }
 
+  /// Catches a REPL that drops its terminal's failed copy.
+  func testAFailedClipboardWriteWarns() async throws {
+    let recorder = RecordingHost()
+    _ = makeApplet(host: recorder)
+    let session = try XCTUnwrap(engine.sessions.first)
+
+    session.onEvent?(
+      .clipboardWriteFailed(
+        TerminalClipboardWriteFailure(fromProgram: false, takenByAnotherProgram: false)))
+
+    XCTAssertTrue(
+      recorder.sent.contains { $0.text == "The selection could not be copied." })
+  }
+
   // MARK: Helper death
 
   /// Catches a pane that stays open after its helper ends by itself, as with Ctrl-D or

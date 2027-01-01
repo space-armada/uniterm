@@ -130,6 +130,30 @@ public struct TerminalClipboardPolicy: Sendable, Equatable {
 }
 
 /// The user's answer to a clipboard request.
+/// A copy from a terminal that did not reach the clipboard.
+public struct TerminalClipboardWriteFailure: Sendable, Equatable {
+  /// True for a program's OSC 52 write, false for a copy the user made.
+  public let fromProgram: Bool
+
+  public let takenByAnotherProgram: Bool
+
+  public init(fromProgram: Bool, takenByAnotherProgram: Bool) {
+    self.fromProgram = fromProgram
+    self.takenByAnotherProgram = takenByAnotherProgram
+  }
+
+  /// What to tell the user.
+  public var message: String {
+    let subject = fromProgram ? "a program's text" : "the selection"
+
+    guard takenByAnotherProgram else {
+      return "\(subject.prefix(1).uppercased())\(subject.dropFirst()) could not be copied."
+    }
+
+    return "Nothing was copied. The clipboard changed while \(subject) was being copied."
+  }
+}
+
 public enum TerminalClipboardAnswer: Sendable, Equatable {
   case deny
   case allowOnce
@@ -254,6 +278,9 @@ public enum TerminalEvent: Sendable {
   case notificationsDropped(count: Int)
 
   case clipboardRequest(TerminalClipboardRequest)
+
+  /// A copy, the user's or a program's, did not reach the clipboard.
+  case clipboardWriteFailed(TerminalClipboardWriteFailure)
   case bell
 
   /// The child process ended. The session is spent and needs `close()`.

@@ -68,6 +68,9 @@ An applet that needs something the app already has uses the shared one. It adds 
   the step the open is on.
 - A line about something that went wrong while the content stays on screen, with a button, uses `NoticeBar` in
   `AppletKit`.
+- Text goes to the clipboard through `PasteboardTextWriter` in `PasteboardWrite`. A copy that does not land is never
+  shown as copied. The user reads that the text could not be copied, or that another program took the clipboard, and a
+  script or a driver gets the failure.
 - Tabs use the shared tab bar, `AppletTabBar` in `AppletKit`.
 - New Tab, Select Next Tab, Select Previous Tab, and Select Tab 1 to 9 come from the shared tab commands in
   `AppletKit/ViewerTabCommands.swift`. An applet does not declare its own copies.

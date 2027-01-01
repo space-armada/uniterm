@@ -1,5 +1,6 @@
 import AppKit
 import DirectoryTestSupport
+import PasteboardWrite
 import ProcessInspection
 import ProcessTestSupport
 import TerminalTestSupport
@@ -672,6 +673,39 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     session.perform(.paste)
     try press(session, keyCode: 0x24, characters: "\r")
     try await waitUntil("the pasted command's output") { self.screen(session).contains("P:42:") }
+  }
+
+  /// Catches a selection copy, or a program's OSC 52 write, that fails with no word.
+  func testAFailedClipboardWriteReachesTheProtocol() async throws {
+    let session = try startShell()
+    let view = try XCTUnwrap(session as? GhosttySurfaceView)
+    var failures: [TerminalClipboardWriteFailure] = []
+    session.onEvent = { event in
+      if case .clipboardWriteFailed(let failure) = event { failures.append(failure) }
+    }
+    try await waitUntil("an idle prompt") { !session.isRunningSomething }
+
+    view.textWriter.setString = { _, _ in false }
+    session.perform(.selectAll)
+    session.perform(.copy)
+    try await waitUntil("the failed selection copy") { failures.count == 1 }
+
+    view.textWriter.setString = { _, board in
+      board.clearContents()
+      return false
+    }
+
+    let encoded = Data("from a program".utf8).base64EncodedString()
+
+    try run("printf '\\033]52;c;\(encoded)\\a'", in: session)
+    try await waitUntil("the failed program write") { failures.count == 2 }
+
+    XCTAssertEqual(
+      failures,
+      [
+        TerminalClipboardWriteFailure(fromProgram: false, takenByAnotherProgram: false),
+        TerminalClipboardWriteFailure(fromProgram: true, takenByAnotherProgram: true),
+      ])
   }
 
   /// Catches OSC 9 and OSC 777 notifications that do not reach the protocol.
