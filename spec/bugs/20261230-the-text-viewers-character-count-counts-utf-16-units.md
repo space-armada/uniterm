@@ -1,6 +1,12 @@
 # The text viewer's character count counts UTF-16 units, so one emoji reads "2 characters"
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
+**Decision:** decided by the session on 2026-12-31 under the user's delegation. "Characters" in the status bar counts what a
+reader sees as characters, which is extended grapheme clusters, Swift's `Character`. An emoji, a flag, a family emoji, and
+a letter with combining marks each count as one. A line break counts as one character, CRLF included. An image's
+placeholder counts as one, as before
+**Estimate:** small; no open design decisions
 **Observed:** 2026-12-30, by reading the code beside the text viewer's "1 lines" fix
 **Validation:** the lengths were read on 2026-12-31 through the system RTF reader, as in Repro. The status bar was not
 read in the running app
@@ -59,3 +65,18 @@ The count also takes in line breaks and the placeholder character the document r
 may need to say whether those count.
 
 Whether this is a bug at all rests on that call, so nothing here is sized.
+
+## Fixed
+
+The text pane's status bar now reports option 1. A document that holds one emoji reads "1 character", and a CRLF is one
+character. Plain ASCII reads as before.
+
+The count is taken where the document is decoded, off the main thread, so the pane does no extra walk of the text. At the
+4,000,000 unit cap on decoded text, a `swiftc -O` script counted plain ASCII in about 0.02 s and mixed emoji, accents,
+and CJK text in about 0.12 s.
+
+A character anchor still indexes UTF-16 units, and the cap on a document's length is still in those units.
+
+Changed, under `Packages/UnitermKit/Sources/TextViewerApplet/`: `DocumentReplyDecoder.swift`, `TextViewerApplet.swift`,
+`TextViewerApplet+Aside.swift`, and `TextViewerPane.swift`. The tests are in
+`Packages/UnitermKit/Tests/TextViewerAppletTests/TextViewerAppletTests.swift`.

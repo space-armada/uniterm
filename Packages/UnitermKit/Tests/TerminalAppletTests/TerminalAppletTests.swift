@@ -499,6 +499,34 @@ final class TerminalAppletTests: XCTestCase {
         "2 notifications from a terminal tab were"))
   }
 
+  /// Catches a tab title that shows nothing, which would leave the tab and every question and
+  /// notice that names it blank.
+  func testATitleThatShowsNothingIsNoTitle() {
+    let (applet, _, _, session) = makeApplet()
+
+    session.onEvent?(.titleChanged("\u{3164}\u{2800}"))
+
+    XCTAssertEqual(applet.title, "Terminal")
+    XCTAssertTrue(
+      TerminalApplet.droppedText(count: 2, tab: "\u{3164}").hasPrefix(
+        "2 notifications from a terminal tab were"))
+  }
+
+  /// Catches a title cleaner that splits a joined emoji or a tagged flag, or that lets through a
+  /// character that shows nothing or reorders what shows.
+  func testACleanedTitleKeepsJoinedEmojiAndLosesWhatShowsNothing() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    let england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+
+    XCTAssertEqual(TerminalApplet.sanitized("home \(family)"), "home \(family)")
+    XCTAssertEqual(TerminalApplet.sanitized("\(england) match"), "\(england) match")
+    XCTAssertEqual(TerminalApplet.sanitized("a\u{200D}b"), "ab")
+    XCTAssertEqual(TerminalApplet.sanitized("c\u{200B}d"), "cd")
+    XCTAssertEqual(TerminalApplet.sanitized("e\u{1B}f"), "e f")
+    XCTAssertEqual(TerminalApplet.sanitized("g\u{202E}h"), "gh")
+    XCTAssertEqual(TerminalApplet.sanitized("vim notes.txt"), "vim notes.txt")
+  }
+
   private struct Refused: LocalizedError {
     var errorDescription: String? { "the shell is missing" }
   }
@@ -571,6 +599,34 @@ final class TerminalAppletTests: XCTestCase {
     session.onEvent?(.notification(title: "", body: String(repeating: "x", count: 5000)))
 
     XCTAssertEqual(host.posts[0].1.count, 200)
+  }
+
+  /// Catches a terminal's failed copy that the applet drops, and wording that blames the wrong
+  /// cause or the wrong copier.
+  func testAFailedClipboardWriteWarnsByWhoCopiedAndWhy() {
+    let (_, _, host, session) = makeApplet()
+    var said: [String] = []
+
+    for fromProgram in [false, true] {
+      for taken in [false, true] {
+        let before = host.posts.count
+
+        session.onEvent?(
+          .clipboardWriteFailed(
+            TerminalClipboardWriteFailure(
+              fromProgram: fromProgram, takenByAnotherProgram: taken)))
+        said += host.posts.dropFirst(before).map(\.1)
+      }
+    }
+
+    XCTAssertEqual(
+      said,
+      [
+        "The selection could not be copied.",
+        "Nothing was copied. The clipboard changed while the selection was being copied.",
+        "A program's text could not be copied.",
+        "Nothing was copied. The clipboard changed while a program's text was being copied.",
+      ])
   }
 
   /// Catches an OSC 52 read that is answered before the user chose. The request is open while the

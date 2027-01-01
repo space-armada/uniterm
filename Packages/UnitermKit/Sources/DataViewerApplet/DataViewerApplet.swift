@@ -495,7 +495,12 @@ public final class DataViewerApplet: Applet, SourceReplacing, ViewerTabOwning, T
   private func showValue(_ request: ValueRequest, in tab: DataTab) {
     tab.closePopovers()
 
-    let popover = ValuePopover(request, palette: palette, pasteboard: pasteboard)
+    let popover = ValuePopover(request, palette: palette, pasteboard: pasteboard) {
+      [weak self] text in
+      guard let self else { return }
+
+      alerts.deliver(.warning, text, from: self, to: host)
+    }
     tab.valuePopover = popover
     popover.present(relativeTo: request.rect, of: request.anchor)
   }

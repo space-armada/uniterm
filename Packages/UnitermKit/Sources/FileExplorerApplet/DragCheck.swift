@@ -112,7 +112,8 @@ final class DragCheck: Sendable {
   private func start(_ lookup: Lookup, answered: @escaping @Sendable (LookupAnswer) -> Void) {
     guard !state.withLock({ $0.isOver || $0.result != nil }) else { return }
 
-    let ticket = looking.look(up: lookup, for: .noPane, priority: .drag) { [queue] event in
+    let ticket = looking.look(up: lookup, for: .noPane, priority: .drag, folder: nil) {
+      [queue] event in
       guard case .finished(let answer) = event else { return }
 
       queue.async { answered(answer) }

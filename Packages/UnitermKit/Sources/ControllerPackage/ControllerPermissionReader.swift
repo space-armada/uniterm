@@ -23,10 +23,10 @@ public enum ControllerPermissionReader {
     func unknownKind(_ kind: String) -> String {
       switch self {
       case .controller, .driver:
-        return "the permission kind \"\(kind)\" is not one this uniterm knows"
+        return "the power kind \"\(kind)\" is not one this uniterm knows"
 
       case .file:
-        return ":\(kind) is not a permission kind this uniterm knows"
+        return ":\(kind) is not a power kind this uniterm knows"
       }
     }
 
@@ -34,11 +34,11 @@ public enum ControllerPermissionReader {
     func namedVersion(_ kind: String) -> String {
       switch self {
       case .controller, .driver:
-        return "the \(kind) permission names a version. A permission names its kind alone, since "
+        return "the \(kind) power names a version. A power names its kind alone, since "
           + "it means what the running uniterm says. Remove \"version\""
 
       case .file:
-        return ":\(kind) names a :version. A permission names its kind alone, since it means "
+        return ":\(kind) names a :version. A power names its kind alone, since it means "
           + "what the running uniterm says. Remove :version"
       }
     }
@@ -70,11 +70,11 @@ public enum ControllerPermissionReader {
 
     for element in try value.array("permissions") {
       let fields = try element.members(
-        of: "a permission", required: ["kind"],
+        of: "a power", required: ["kind"],
         optional: [
           "name", "executable", "directory", "environment", "directories", "version", "commands",
         ])
-      let permissionKind = try fields["kind"]!.string("a permission's kind")
+      let permissionKind = try fields["kind"]!.string("a power's kind")
 
       guard let edition = editions.edition(of: permissionKind) else {
         throw ControllerPackageError.malformed(subject.unknownKind(permissionKind))
@@ -229,18 +229,18 @@ public enum ControllerPermissionReader {
 
       default:
         guard allowsCapabilities else {
-          throw ControllerPackageError.malformed("only a Janet entry declares capabilities")
+          throw ControllerPackageError.malformed("only a Janet entry declares Janet powers")
         }
 
         guard let nameValue = fields["name"] else {
-          throw ControllerPackageError.malformed("a capability needs a name")
+          throw ControllerPackageError.malformed("a Janet power needs a name")
         }
 
-        let name = try nameValue.string("a capability's name")
+        let name = try nameValue.string("a Janet power's name")
 
         guard ScriptCapabilityNames.grantable.contains(name) else {
           throw ControllerPackageError.malformed(
-            "\(name) is not a capability uniterm run --allow can grant")
+            "\(name) is not a Janet power uniterm run --allow can grant")
         }
 
         guard !ControllerDescriptor.refusedCapabilities.contains(name) else {

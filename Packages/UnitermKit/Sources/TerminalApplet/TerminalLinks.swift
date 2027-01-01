@@ -17,6 +17,10 @@ enum TerminalLinkRefusal: Equatable {
   /// Text that is not a plain local path, such as control characters or a query on a file link.
   case notPlain
 
+  /// A path that holds U+FFFD. The terminal draws that character in place of a byte that is not
+  /// text, so the path may name another file than the one that was printed.
+  case replacedCharacter
+
   /// A web address with a user name, or with characters the overlay could not show as they are.
   case notPlainAddress
 
@@ -43,6 +47,10 @@ enum TerminalLinkRefusal: Equatable {
 
     case .notPlain:
       return "Not opened: that link is not a plain local path."
+
+    case .replacedCharacter:
+      return
+        "Not opened: U+FFFD in that path may stand for a byte that is not text."
 
     case .notPlainAddress:
       return "Not opened: that web address holds a user name or characters that cannot be shown."
@@ -128,7 +136,8 @@ enum TerminalLinkTarget: Equatable {
   }
 
   /// A `file:` link opens only when its host is empty or `localhost`. The path is decoded, and a
-  /// query, a fragment, or credentials make the link something other than a path.
+  /// query, a fragment, or credentials make the link something other than a path. So does an escaped
+  /// slash: no name holds one, and decoding it would name a file inside a folder.
   private static func fileLink(_ text: String) -> TerminalLinkTarget {
     guard let components = URLComponents(string: text), components.query == nil,
       components.fragment == nil, components.user == nil, components.password == nil,
@@ -140,6 +149,10 @@ enum TerminalLinkTarget: Equatable {
     guard (components.percentEncodedHost ?? "").removingPercentEncoding != nil,
       components.percentEncodedPath.removingPercentEncoding != nil
     else { return .refused(.notUTF8) }
+
+    guard components.percentEncodedPath.range(of: "%2F", options: .caseInsensitive) == nil else {
+      return .refused(.notPlain)
+    }
 
     let host = components.host ?? ""
 
@@ -154,21 +167,96 @@ enum TerminalLinkTarget: Equatable {
 
   /// The overlay shows the path as it is, so a path that would show as something else is refused.
   /// Control and format characters can hide or reorder text, and line and paragraph separators
-  /// can break the line.
+  /// can break the line. The one exception is a joiner or a tag character inside an emoji, which is
+  /// part of how a real name is spelled. It holds for a printed path and for a file link.
+  ///
+  /// A path with U+FFFD is refused too. The terminal draws it for a byte that is not text, and the
+  /// click cannot tell that from a name that really holds it.
   private static func plain(_ path: String) -> TerminalLinkTarget {
-    isShowable(path) ? .file(path) : .refused(.notPlain)
+    guard isShowable(path, allowing: emojiFormatScalars(in: Array(path.unicodeScalars))) else {
+      return .refused(.notPlain)
+    }
+
+    guard !path.unicodeScalars.contains("\u{FFFD}") else { return .refused(.replacedCharacter) }
+
+    return .file(path)
   }
 
-  private static func isShowable(_ text: String) -> Bool {
-    text.unicodeScalars.allSatisfy { scalar in
+  /// Whether every scalar shows as itself. The scalars at the `allowed` offsets are not judged.
+  private static func isShowable(_ text: String, allowing allowed: Set<Int> = []) -> Bool {
+    text.unicodeScalars.enumerated().allSatisfy { offset, scalar in
       switch scalar.properties.generalCategory {
       case .control, .format, .lineSeparator, .paragraphSeparator, .unassigned, .surrogate:
-        return false
+        return allowed.contains(offset)
 
       default:
         return true
       }
     }
+  }
+
+  /// The offsets of the joiners and tag characters that sit in a well-formed emoji sequence: a zero
+  /// width joiner between two emoji, and the tags of a flag that draws as its own.
+  private static func emojiFormatScalars(in scalars: [Unicode.Scalar]) -> Set<Int> {
+    var offsets: Set<Int> = []
+
+    for index in scalars.indices {
+      guard var end = emojiEnd(in: scalars, at: index) else { continue }
+
+      if let flagEnd = flagTagsEnd(in: scalars, at: index) {
+        offsets.formUnion((index + 1)..<flagEnd)
+        end = flagEnd
+      }
+
+      if end < scalars.count, scalars[end] == "\u{200D}", emojiEnd(in: scalars, at: end + 1) != nil
+      {
+        offsets.insert(end)
+      }
+    }
+
+    return offsets
+  }
+
+  /// Where the emoji at `start` ends, with its presentation selector or skin tone, or nil when no
+  /// emoji starts there. ASCII digits and signs count as emoji to Unicode, and not here.
+  private static func emojiEnd(in scalars: [Unicode.Scalar], at start: Int) -> Int? {
+    guard start < scalars.count else { return nil }
+
+    let base = scalars[start]
+
+    guard !base.isASCII, base.properties.isEmoji, !base.properties.isEmojiModifier else {
+      return nil
+    }
+
+    let next = start + 1
+
+    guard next < scalars.count else { return next }
+
+    if scalars[next] == "\u{FE0F}" { return next + 1 }
+
+    if base.properties.isEmojiModifierBase, scalars[next].properties.isEmojiModifier {
+      return next + 1
+    }
+
+    return next
+  }
+
+  /// Where the tags of a flag that starts at `start` end, or nil when the text would not show them.
+  /// A flag with no drawing of its own shows as the plain black flag, so its letters are hidden.
+  /// `ShownName` holds the flags that draw, for saved names and clicks alike.
+  private static func flagTagsEnd(in scalars: [Unicode.Scalar], at start: Int) -> Int? {
+    guard scalars[start] == "\u{1F3F4}",
+      let close = scalars[start...].firstIndex(of: "\u{E007F}")
+    else { return nil }
+
+    let tags: ClosedRange<Unicode.Scalar> = "\u{E0020}"..."\u{E007E}"
+    let sequence = scalars[start...close]
+
+    guard scalars[(start + 1)..<close].allSatisfy(tags.contains),
+      ShownName.scalars(of: String(String.UnicodeScalarView(sequence))).elementsEqual(sequence)
+    else { return nil }
+
+    return close + 1
   }
 
 }

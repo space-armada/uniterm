@@ -385,6 +385,71 @@ fixed ones.
 - N: none. No CI attempt has failed this way.
 - Status: fixed. Stays under Potential, since an entry with no CI failure has no N.
 
+### `HSTSFileLogStoreTests.testTheNoticeForABadVersionHoldsNoneOfTheFilesBytes`, a notice the log read never showed
+
+- Seen: 2026-12-31, once in three identical local runs in the VM, of
+  `test-package-select PACKAGE_TESTS='BrowserModelTests BrowserAppletTests'`. It did not run in CI, so it adds nothing
+  to N.
+- Evidence: "no notice was logged" after 11.8 s, which is the ten seconds `OwnLog.entries` reads for. The other two
+  runs, on the same tree, passed all 1,345 tests.
+- Cause: not confirmed. The likely one is the run's shape. `test-package-select` ran the class in the same process as
+  1,344 other tests, and the doc comment on `OwnLog` says a process over the unified log's volume limit reads none of
+  its later entries. `make test-package` and CI run the class in a process of its own. See
+  `spec/bugs/20261231-test-package-select-runs-log-reading-tests-in-the-main-test-process.md`.
+- Gap closed: 2026-12-31, by "Run selected log-reading tests in a process of their own". It now runs the selected log store classes in a process of
+  their own. The cause stays unconfirmed.
+- What would name it: the failure does not say what the read returned. A sighting under `make test-package` or in CI,
+  where the class runs alone, would rule the volume limit out. No tracing is added yet.
+- N: none. The one sighting is local.
+- Status: unresolved.
+
+### `MapPinEditingTests.testAChangeCheckReadsThroughTheReaderOneReadAtATime`, a third read of the map's file
+
+- Seen: 2026-12-31, once in four identical local runs in the VM, of a `test-package-select` list of 19 classes. It
+  did not run in CI, so it adds nothing to N.
+- Evidence: line 467, `XCTAssertEqual failed: ("3") is not equal to ("2")`, the count of reads through the reader.
+  The other three runs, on the same tree, passed all 298 tests.
+- Cause: not known. The test writes a real file and then calls `fileChangedOnDisk()` itself, and it waits by yielding
+  a fixed number of turns. A change notice of the applet's own file watch for that write would add a read. This is a
+  guess. A neighbouring entry, for `MapSaveRaceTests`, records a check by the file watch that was taken for another
+  read.
+- What would name it: the failure does not say what asked for the third read. No tracing is added yet. Recording the
+  caller of each `readOnDisk` in the test would name it at the next sighting.
+- N: none. The one sighting is local.
+- Status: unresolved.
+
+### `ExecPaneTests.testAStalledDriverNeverHoldsTheMainThread`, past the 120 s limit in its click loop
+
+- Seen: 2026-12-31, four times past the limit, all in local package runs in the VM. None ran in CI, so they add
+  nothing to N.
+  - Once in a run of 13 classes. The run before it and the rerun passed.
+  - Twice in two runs of 32 classes, with `DocumentHelperTests` and three browser classes ahead of `ExecPaneTests`.
+    A third run of those classes carried a trace that stopped the test when it found the queue empty.
+  - Once in two runs of `DocumentHelperTests ExecPaneTests BrowserUnsentInputTests BrowserPauseViewTests
+    BrowserTabOpenTests`, the smallest set that stalled.
+  - The test passed alone, after `DocumentHelperTests` alone, and after `BrowserUnsentInputTests` alone, once each.
+- Evidence: every sample has the main thread in the second click loop, with the driver attached. It waits in
+  `nextEventMatchingMask:untilDate:inMode:dequeue:` under `-[NSButtonCell performClick:]`.
+- Cause: the clicks were fast only while an event happened to wait in the app's queue. XCTest sometimes empties the
+  queue between the two loops.
+  - `performClick:` holds a button in a visible window highlighted for about a tenth of a second. It waits that long
+    for any event, without taking the event off the queue. So an event that waits ends every later hold at once.
+    This is read from AppKit's code on macOS 27, and the samples on macOS 26.6 show the same wait.
+  - A test process takes no events off. The window server's note that the test's window moved, an AppKit event of
+    subtype 4, stays in the queue. A passing run measured 85 µs a click with that event waiting.
+  - In a stalling run, `+[XCTWaiter _synchronouslyWaitForTimeInterval:]` took that event off while the test was
+    suspended between the loops. A trace of each event taken off the queue printed its stack. With the queue empty,
+    a click measured 120 to 149 ms, so 20,000 clicks would take 40 to 50 minutes.
+  - No earlier test leaves anything behind that causes this, and the product is not at fault.
+- Not known: why XCTest waits through the app's event queue in some runs and not in others. In the runs that passed,
+  nothing took an event off. The same five classes stalled in one run and passed in the next.
+- Fix: "Give the stalled driver test's clicks an event of their own". The test posts an event before each loop and
+  takes it back after. When no event waits, it fails at once and names the hold.
+- Checked: with the fix, the 32 classes passed three times in a row, with this test at 2.4 to 2.6 s. The five classes
+  passed once, and `ExecPaneTests` alone passed.
+- N: none. Every sighting is local.
+- Status: fixed. Stays under Potential, since no CI run failed.
+
 ### Package tests past the 120 s limit, with every dispatch thread blocked under PDFKit and Vision
 
 - Seen: 2026-12-19, CI run 50575840236 attempt 1, `package (1)`, on draft PR #283. That branch was main plus a CI workflow

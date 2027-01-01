@@ -3,7 +3,7 @@ import PathNames
 
 extension AtomicFile {
   /// As many links as the system follows before it gives up.
-  private static let linkLimit = 32
+  static let linkLimit = 32
 
   /// Where the chain of links at `path` ends, or the last name reached when it does not end. A link
   /// to a name where nothing is gives that name.
@@ -29,6 +29,29 @@ extension AtomicFile {
     }
 
     return path
+  }
+
+  /// `path` with its folder's links resolved by the file system, and its last name as given. It asks
+  /// the file system, which may never answer.
+  ///
+  /// The last name is never asked for, since a file being swapped can be reported under the staged
+  /// file's name. So it keeps the letter case it was given.
+  public static func inResolvedFolder(_ path: String) -> URL {
+    let path = path as NSString
+    var folder = path.deletingLastPathComponent
+
+    // Foundation may drop a `..` as text, so the file system resolves the folder first. Foundation
+    // then spells the result as it spells other paths, such as without a leading `/private`.
+    if let real = realpath(folder, nil) {
+      defer { free(real) }
+
+      folder =
+        URL(fileURLWithPath: String(cString: real), isDirectory: true)
+        .resolvingSymlinksInPath().path
+    }
+
+    return URL(fileURLWithPath: folder, isDirectory: true)
+      .appendingPathComponent(path.lastPathComponent, isDirectory: false)
   }
 
   /// A path cut before its last name. The folder keeps its slash.

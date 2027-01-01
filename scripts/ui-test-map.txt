@@ -80,6 +80,7 @@ Preferences: FormLayoutUITests DockedPaletteUITests StatusBarUITests WindowChrom
   TerminalLinkUITests WindowsUITests
 FileRouting: FileOpenUITests OpenPanelUITests LaunchServicesOpenUITests ScriptOpenUITests
   DataViewerUITests TerminalLinkUITests FileExplorerUITests
+PasteboardWrite: @smoke
 PlaceSearch: LauncherUITests
 GeoData: LauncherUITests
 

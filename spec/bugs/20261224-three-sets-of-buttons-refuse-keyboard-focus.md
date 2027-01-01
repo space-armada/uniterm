@@ -1,6 +1,8 @@
 # Three sets of buttons refuse keyboard focus, so Tab cannot reach them
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31. "Cancel" and the profile button each have a command. Tab's reach moved to
+[UTERM-094](../proposals/UTERM-094-reach-a-panes-buttons-with-tab.md).
+**Fixed:** 2026-12-31
 **Estimate:** medium for the two commands decided on 2026-12-31; open design decisions: the profile command's title,
 and its place in the menu. How Tab reaches a pane's buttons is UTERM-094's to design. Traced 2026-12-31: neither
 command exists yet.
@@ -245,3 +247,30 @@ asked together.
 
 The user answered on 2026-12-31: the command is titled "Show Profile", and it sits in the Browser menu. No design call
 is left open for the two commands. Tab's reach stays with UTERM-094.
+
+## Fix note, 2026-12-31
+
+The lockout is fixed. A user without a pointer can now do what both buttons do.
+
+- **Cancel Screenshot** is in the File menu and the palette, with no default key. It is dimmed unless the target pane is
+  capturing. It ends a program's capture as well as the user's, as the button does.
+- **Show Profile** is in the Browser menu and the palette, with no default key. It opens the profile button's popover,
+  which takes the keyboard, and Escape closes it. A popover that already shows stays open.
+
+Files, under `Packages/UnitermKit/`:
+
+- `Sources/WindowKit/Commands/Command.swift` and `StandardCommands.swift`
+- `Sources/BrowserApplet/BrowserCommands.swift`, `BrowserApplet.swift`, `BrowserView.swift`, and `ProfilePopover.swift`
+- `Tests/WindowKitTests/ScreenshotCommandTests.swift` and `ProgramCaptureTests.swift`
+- `Tests/AppletCatalogTests/BrowserCommandsTests.swift`
+- `Tests/BrowserAppletTests/BrowserProfileCommandTests.swift`
+
+The new tests failed before the fix for the missing commands. The package classes they reach pass in the test VM. No UI
+test was run for this change.
+
+The buttons themselves are unchanged, so the Repro above still shows Tab skipping them. UTERM-094 carries what is left:
+
+- how the Tab order is kept current in a pane opened after its window, and whether Tab crosses panes;
+- whether the browser's toolbar buttons, the File Explorer's buttons, and "Cancel" take focus or keep refusing it;
+- the code comment that names the case for each button that keeps refusing;
+- what becomes of `PaneActionButton`.

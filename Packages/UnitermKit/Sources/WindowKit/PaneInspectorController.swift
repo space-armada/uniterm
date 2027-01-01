@@ -34,7 +34,7 @@ public final class PaneInspectorController {
   static let panelIdentifier = "pane-inspector"
 
   private let model: PaneInspectorModel
-  private let copier: InspectorCopier
+  let copier: InspectorCopier
   let picker: PanePicker
   private var panel: PaneInspectorPanel?
   private var stack: FlippedStack?
@@ -85,7 +85,9 @@ public final class PaneInspectorController {
     windows: WindowSet, pasteboard: NSPasteboard, appIsActive: Bool, picker: PanePicker? = nil
   ) {
     model = PaneInspectorModel(windows: windows)
-    copier = InspectorCopier(pasteboard: pasteboard)
+    copier = InspectorCopier(
+      pasteboard: pasteboard,
+      report: { [weak windows] text in windows?.post(level: .warning, text: text) })
     self.appIsActive = appIsActive
     self.picker = picker ?? PanePicker(environment: .live(windows: windows))
 

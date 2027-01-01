@@ -40,6 +40,23 @@ public enum ReadKind: Sendable, CaseIterable {
   }
 }
 
+/// Who is to hear that a drive answered some read of it.
+private final class DriveAnswers: Sendable {
+  private let listeners = Mutex<[UInt64: @Sendable () -> Void]>([:])
+
+  func add(_ listener: @escaping @Sendable () -> Void, for number: UInt64) {
+    listeners.withLock { $0[number] = listener }
+  }
+
+  func remove(_ number: UInt64) {
+    listeners.withLock { $0[number] = nil }
+  }
+
+  func note() {
+    for listener in listeners.withLock({ Array($0.values) }) { listener() }
+  }
+}
+
 /// What the body of a read is told while it runs.
 public final class ReadTurn: Sendable {
   private let cancelled = Atomic(false)
@@ -50,16 +67,29 @@ public final class ReadTurn: Sendable {
   /// What is free on the volume of a local copy that the body makes.
   public let freeSpace: @Sendable (Int32) throws -> Int
 
+  private let answers: DriveAnswers
+
   fileprivate init(
-    isOnStartupDisk: Bool, freeSpace: @escaping @Sendable (Int32) throws -> Int
+    isOnStartupDisk: Bool, freeSpace: @escaping @Sendable (Int32) throws -> Int,
+    answers: DriveAnswers
   ) {
     self.isOnStartupDisk = isOnStartupDisk
     self.freeSpace = freeSpace
+    self.answers = answers
   }
 
   /// True once the read's caller is gone. The body stops at its next chunk, which frees the place.
   /// `Task.isCancelled` says nothing here, since no task runs the body.
-  public var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+  ///
+  /// A body asks between its calls on the drive, so each ask also tells whoever waits for a place
+  /// there that the drive still answers.
+  public var isCancelled: Bool {
+    answers.note()
+
+    return isWithdrawn
+  }
+
+  fileprivate var isWithdrawn: Bool { cancelled.load(ordering: .relaxed) }
 
   fileprivate func cancel() {
     cancelled.store(true, ordering: .relaxed)
@@ -78,7 +108,8 @@ public typealias DriveWaiting = @MainActor (_ drive: String) -> @MainActor () ->
 /// then holds back reads of its own files and no others.
 ///
 /// The bookkeeping is on the main actor, and no file is read or looked at there. Waiting for a place
-/// has no time limit, since the read is withdrawn when its viewer closes.
+/// has no time limit of its own, since the read is withdrawn when its viewer closes. A caller with
+/// nothing like that can be told of the drive's answers, and withdraw when they stop.
 @MainActor
 public final class DriveReads {
   nonisolated public static let placesPerDrive = 4
@@ -94,6 +125,7 @@ public final class DriveReads {
     let drive: LookupDriveKey
     let kind: ReadKind
     let queue: DispatchQueue
+    let answers: DriveAnswers
   }
 
   private struct Waiter {
@@ -125,6 +157,7 @@ public final class DriveReads {
   }
 
   private struct Line {
+    let answers = DriveAnswers()
     var waiting: [Waiter] = []
     var idle: [DispatchQueue] = []
     var held = 0
@@ -348,16 +381,29 @@ public final class DriveReads {
     return try await then(value)
   }
 
+  /// True while a read of the drive that holds `identity` has a place and is not done with the
+  /// drive. A wait for a place with none is for something else than the drive.
+  public func isReading(onDriveOf identity: FileIdentity) -> Bool {
+    guard let line = lines[drive(of: identity)] else { return false }
+
+    return line.held > line.parked
+  }
+
   /// Runs `body` on a thread of the drive that holds `identity`, once that drive has a place. It is
   /// for a read that opens its own files, such as a walk confined to a folder. Cancelling the task
   /// does what it does for `read`.
+  ///
+  /// `answered` is called while this read waits for its place, on any thread, each time the drive
+  /// answers another read of it.
   public func run<Value: Sendable>(
     onDriveOf identity: FileIdentity, as kind: ReadKind,
     isSelected: @escaping @MainActor () -> Bool = { false }, waiting: DriveWaiting? = nil,
+    answered: (@Sendable () -> Void)? = nil,
     _ body: @escaping @Sendable (ReadTurn) throws -> Value
   ) async throws -> Value {
     try await run(
-      on: drive(of: identity), as: kind, isSelected: isSelected, waiting: waiting, body)
+      on: drive(of: identity), as: kind, isSelected: isSelected, waiting: waiting,
+      answered: answered, body)
   }
 
   /// As above, for a file that is held open and whose drive nothing has looked up. The drive is told
@@ -375,9 +421,11 @@ public final class DriveReads {
 
   private func run<Value: Sendable>(
     on drive: LookupDriveKey, as kind: ReadKind, isSelected: @escaping @MainActor () -> Bool,
-    waiting: DriveWaiting?, _ body: @escaping @Sendable (ReadTurn) throws -> Value
+    waiting: DriveWaiting?, answered: (@Sendable () -> Void)? = nil,
+    _ body: @escaping @Sendable (ReadTurn) throws -> Value
   ) async throws -> Value {
-    let place = try await wait(on: drive, as: kind, isSelected: isSelected, waiting: waiting)
+    let place = try await wait(
+      on: drive, as: kind, isSelected: isSelected, waiting: waiting, answered: answered)
     let made = try await run(on: place, body)
     giveBack(place)
 
@@ -415,15 +463,22 @@ public final class DriveReads {
 
   private func wait(
     on drive: LookupDriveKey, as kind: ReadKind, isSelected: @escaping @MainActor () -> Bool,
-    waiting: DriveWaiting?
+    waiting: DriveWaiting?, answered: (@Sendable () -> Void)? = nil
   ) async throws -> Place {
     let granted = Answer<Place>()
     let telling = waiting.map(Telling.init)
 
     arrivals += 1
+
+    let order = arrivals
+    let answers = lines[drive, default: Line()].answers
+
+    if let answered { answers.add(answered, for: order) }
+
+    defer { answers.remove(order) }
+
     lines[drive, default: Line()].waiting.append(
-      Waiter(
-        kind: kind, order: arrivals, isSelected: isSelected, granted: granted, telling: telling))
+      Waiter(kind: kind, order: order, isSelected: isSelected, granted: granted, telling: telling))
     pump(drive)
     defer { telling?.unsay() }
 
@@ -474,7 +529,7 @@ public final class DriveReads {
       let waiter = line.waiting.remove(at: next.index)
       let queue =
         line.idle.popLast() ?? DispatchQueue(label: Self.queueLabel, qos: .userInitiated)
-      let place = Place(drive: drive, kind: waiter.kind, queue: queue)
+      let place = Place(drive: drive, kind: waiter.kind, queue: queue, answers: line.answers)
 
       if waiter.granted.resolve(.success(place)) {
         line.count(waiter.kind, by: 1)
@@ -539,14 +594,16 @@ public final class DriveReads {
     }
 
     let turn = ReadTurn(
-      isOnStartupDisk: place.drive == .startupDisk, freeSpace: freeSpace)
+      isOnStartupDisk: place.drive == .startupDisk, freeSpace: freeSpace, answers: place.answers)
     let told = ReadDrive(drive: place.drive, volumes: volumes)
     let answer = Answer<Result<Value, any Error>>()
 
     place.queue.async {
       let late = Late(
         Result { () throws -> Value in
-          if turn.isCancelled { throw CancellationError() }
+          if turn.isWithdrawn { throw CancellationError() }
+
+          defer { place.answers.note() }
 
           return try ReadDrive.$current.withValue(told) { try body(turn) }
         })

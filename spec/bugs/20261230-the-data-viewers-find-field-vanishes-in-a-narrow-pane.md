@@ -1,6 +1,7 @@
 # The data viewer's find field vanishes in a narrow pane
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-30
 **Estimate:** small; needs-design. One decision is open: what a short pane gives up once the strip has two lines, since
 either the filter field or the Done button and the chevrons are lost to a pointer there. The width at which the strip
@@ -225,3 +226,34 @@ The user answered on 2026-12-31:
 - The strip takes two lines when it is narrower than about 556 points.
 
 No design call is left open.
+
+## Fix note, 2026-12-31
+
+In a data viewer whose find strip is narrower than 555 points, which is a pane narrower than about 575, the field is now
+on the first line, and the count and the buttons are on the second. The strip is then 60 points high instead of 24. A
+count too long for its line is cut at its end, with the whole of it in a tooltip and for VoiceOver. A nested table's
+popover keeps one line. In a short pane the table gives way, and what falls below the pane's edge is clipped there.
+
+The fix is in the shared `FindBar`, which "Share one find bar between the text and data viewers" had already given this
+shape. The data viewer now names a longest count, which turns it on.
+
+- `Packages/UnitermKit/Sources/DataViewerApplet/DataViewerView.swift`
+- `Packages/UnitermKit/Sources/AppletKit/FindBar.swift`, a doc comment only
+- `Packages/UnitermKit/Tests/DataViewerAppletTests/DataViewerViewTests.swift`
+- `docs/interface-guidelines.md`
+
+Still open, measured in a package test: in a pane 100 points high, where the filter's row count has its own line, the
+find field is 12 points past the pane's edge. With the sheet picker showing, it is 18 points past. The table has already
+given way there, so the 2026-12-31 answers do not say what else does.
+
+Added 2026-12-31: that case is covered, as decided in the last section. While find is open, the data viewer compares the
+pane's height with where the find field's bottom edge falls with the sheet picker and the filter's count line both
+shown. That is where the field is laid out, plus the height of each one that is hidden. When the field would fall past
+the edge, both are hidden. The status bar still gives the filtered count. The change is in `DataViewerView.swift` and
+`FilterFindChrome.swift`, with its tests in `DataViewerViewTests.swift`.
+
+## Decided 2026-12-31, after the fix, on a short pane with a count line or a sheet picker
+
+The user answered on 2026-12-31: while the find field would not fit, the filter's count line and the sheet picker
+are hidden, so both fields stay whole. They come back when the pane grows. It is built as a change of its own after
+the fix.

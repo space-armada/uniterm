@@ -104,6 +104,9 @@ let package = Package(
     .target(name: "Theme", dependencies: ["ThemeCore"]),
     .target(name: "Preferences"),
     .target(name: "StatusKit"),
+    // The one replacement of a pasteboard's contents that tells a failed write from one another
+    // program took. It has no dependencies.
+    .target(name: "PasteboardWrite"),
     // The one resolver of directories: it checks a path off the main thread, and the type it hands
     // back is the only one a terminal launch accepts. It depends only on PathNames.
     .target(name: "DirectoryResolution", dependencies: ["PathNames"]),
@@ -128,7 +131,7 @@ let package = Package(
       ]),
     .target(name: "PaneModel"),
     .target(name: "LayoutKit", dependencies: ["AppletKit", "AtomicFile", "PaneModel"]),
-    .target(name: "FileRouting", dependencies: ["AppletKit", "SourceAccess"]),
+    .target(name: "FileRouting", dependencies: ["AppletKit", "LookupWire", "SourceAccess"]),
     // An applet's exec driver: the JSON-lines wire, the bounded pipes, and the child process. It
     // reads and writes on threads of its own and hops to the main thread with bounded batches. A
     // driver's declared commands are read with ControllerPackage's rules, so a driver and a Janet
@@ -148,13 +151,15 @@ let package = Package(
         "GeoData", "PlaceSearch", "ScriptHost", "ScriptWire", "ExecDriver", "ControllerPackage",
         "ControllerTrust", "SourceAccess", "BrowserModel", "QuestionForm", "QuestionsApplet",
         "ProcessInspection", "ChildGuardWire", "LookupPool", "LookupWire", "PathNames",
+        "PasteboardWrite",
       ]),
     .target(name: "SettingsKit", dependencies: ["Preferences"]),
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
     .target(
       name: "TerminalSurface",
       dependencies: [
-        "ChildGuardWire", "DirectoryResolution", "GhosttyKit", "ProcessInspection", "Theme",
+        "ChildGuardWire", "DirectoryResolution", "GhosttyKit", "LookupWire", "PasteboardWrite",
+        "ProcessInspection", "Theme",
       ],
       // ghostty.h is an umbrella header that leaves out the headers beside it in the xcframework.
       // The artifact stays as Ghostty built it, so the warning is silenced here.
@@ -175,7 +180,7 @@ let package = Package(
       name: "TerminalApplet",
       dependencies: [
         "DirectoryResolution",
-        "AppletKit", "BrowserModel", "ProcessInspection", "SourceAccess", "StatusKit",
+        "AppletKit", "BrowserModel", "LookupWire", "ProcessInspection", "SourceAccess", "StatusKit",
         "TerminalCapture", "TerminalSurface", "Theme", "PathNames",
       ]),
     // The capture route that a terminal pane and the REPL share. It maps a session's frame failure
@@ -202,7 +207,7 @@ let package = Package(
       name: "DataViewerApplet",
       dependencies: [
         "DirectoryResolution", "AppletKit", "SourceAccess", "StatusKit", "TableData", "Theme",
-        "PathNames",
+        "PathNames", "PasteboardWrite",
       ]),
     // The map's pure model. It has no AppKit and no MapKit, so the region and style rules test
     // without a map view.
@@ -416,10 +421,11 @@ let package = Package(
     .target(
       name: "ScriptHost",
       dependencies: [
-        "ControllerPackage", "ControllerTrust", "FileRouting", "HelperHost", "PaneModel",
+        "BrowserModel", "ControllerPackage", "ControllerTrust", "FileRouting", "HelperHost",
+        "PaneModel",
         "LookupWire", "Preferences", "ProcessInspection", "QuestionForm", "ScriptWire",
         "SourceAccess",
-        "StatusKit", "PathNames",
+        "StatusKit", "PathNames", "PasteboardWrite",
       ]),
     // The REPL applet. It hosts a terminal session whose child is the REPL helper, and binds the
     // helper's control channel to its pane through the script host. It never imports Janet.
@@ -616,7 +622,7 @@ let package = Package(
         "SourceTestSupport", "LookupServing",
         "DirectoryTestSupport",
         "DataViewerApplet", "TableData", "AppletKit", "StatusKit", "Theme", "TableTestSupport",
-        "AppletTestSupport", "SourceAccess", "LookupWire",
+        "AppletTestSupport", "SourceAccess", "LookupWire", "PasteboardWrite",
       ]),
     .testTarget(name: "AtomicFileTests", dependencies: ["AtomicFile"]),
     .testTarget(
@@ -686,7 +692,7 @@ let package = Package(
         "DirectoryTestSupport", "Preferences", "ProcessInspection", "ProcessTestSupport",
         "StatusKit", "Theme", "HelperHost", "ListWire", "ListConverterHelper", "EasyListConversion",
         "BrowserTestSupport", "AppletTestSupport", "LogTestSupport", "LookupWire", "SourceAccess",
-        "RepoFiles",
+        "AtomicFile", "RepoFiles",
       ]),
     .testTarget(
       name: "BrowserInspectorTests",
@@ -736,7 +742,7 @@ let package = Package(
         "FileRouting", "Preferences", "ProcessInspection", "ProcessTestSupport", "ScriptHost",
         "ScriptWire", "ScriptHelper", "ScriptTestSupport", "SourceAccess", "StatusKit",
         "DefaultsTestSupport", "LogTestSupport", "DocumentWire", "SourceTestSupport", "LookupWire",
-        "RepoFiles",
+        "RepoFiles", "PasteboardWrite",
       ],
       resources: [.copy("Fixtures")]),
     .testTarget(
@@ -774,7 +780,7 @@ let package = Package(
         "DirectoryTestSupport",
         "TerminalApplet", "AppletKit", "StatusKit", "TerminalSurface", "Theme", "WindowKit",
         "Preferences", "AppletTestSupport", "ScriptHost", "ScriptWire", "DefaultsTestSupport",
-        "SourceAccess",
+        "SourceAccess", "LookupWire",
         "ControllerPackage",
       ]),
     .testTarget(
@@ -786,6 +792,7 @@ let package = Package(
       dependencies: [
         "ChildGuardWire", "DirectoryTestSupport", "FileCallProbe", "TerminalSurface", "Theme",
         "ProcessInspection", "ProcessTestSupport", "TerminalTestSupport", "RepoFiles",
+        "PasteboardWrite", "LookupWire",
       ]),
     .testTarget(
       name: "WindowKitTests",
@@ -800,7 +807,7 @@ let package = Package(
         "ControllerTrust", "TestProcessGuard", "TestWindowAnimations", "TextViewerApplet",
         "SourceAccess", "AtomicFile",
         "MapViewerApplet", "ImageViewerApplet", "BrowserApplet", "BrowserModel",
-        "BrowserTestSupport", "DataViewerApplet",
+        "BrowserTestSupport", "DataViewerApplet", "PasteboardWrite",
         // An exec driver's image pane decodes through the unsandboxed helper built beside the tests.
         "ImageTestSupport", "ImageDecoderHelper",
         "QuestionForm",

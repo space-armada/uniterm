@@ -82,6 +82,11 @@ extension MainWindowController {
               text: "Nothing was copied. The clipboard changed while the screenshot of "
                 + "\u{201C}\(name)\u{201D} was being taken.")
           },
+          failed: { [weak self] in
+            self?.statusCenter.post(
+              level: .warning,
+              text: "The screenshot of \u{201C}\(name)\u{201D} could not be copied.")
+          },
           written: { [weak self] in
             self?.postScreenshotDone(
               "Copied a screenshot of \u{201C}\(name)\u{201D}.", isClamped: isClamped)

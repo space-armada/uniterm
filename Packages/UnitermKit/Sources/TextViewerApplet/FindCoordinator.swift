@@ -1,6 +1,8 @@
 import AppKit
+import AppletKit
 import PDFKit
 import TextViewerModel
+import Theme
 
 /// Runs one pane's find. The query lives here and in the find bar, never in the description and
 /// never on the system find pasteboard.
@@ -680,5 +682,35 @@ final class PDFSearch: NSObject, PDFDocumentDelegate, @unchecked Sendable {
         onEnd?()
       }
     }
+  }
+}
+
+/// The shared find bar as the text viewer dresses it: plain, with the longest count any engine can
+/// make it show, so a narrow pane gets its second line.
+extension FindBar {
+  static func forText() -> FindBar {
+    var longest = FindState()
+    longest.query = " "
+    longest.matchCount = FindMatching.maxMatches
+    longest.current = FindMatching.maxMatches - 1
+    longest.capped = true
+
+    return FindBar(
+      placeholder: "Find in document",
+      identifiers: Identifiers(
+        bar: "text-viewer-find-bar", field: "text-viewer-find", count: "text-viewer-find-count",
+        previous: "text-viewer-find-previous", next: "text-viewer-find-next",
+        done: "text-viewer-find-close"),
+      metrics: Metrics(leading: 10, trailing: 10, gap: 8, height: 28),
+      longestCount: longest.status)
+  }
+
+  func update(_ state: FindState) {
+    update(status: state.status, hasMatch: state.hasMatch)
+  }
+
+  func apply(_ palette: ThemePalette) {
+    countLabel.textColor = palette.secondaryText.nsColor
+    appearance = NSAppearance(named: palette.flavor.isDark ? .darkAqua : .aqua)
   }
 }

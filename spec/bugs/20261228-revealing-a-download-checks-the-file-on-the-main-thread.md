@@ -1,6 +1,7 @@
 # Reveal Latest Download can hang uniterm when the download's drive stops answering
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31. See "Fix note 2026-12-31".
 **Estimate:** medium. Open design decisions: the route from the applet to the window's notice, what a late answer
 does once the user has moved on, the notice's words for a reveal, and what to do if the reveal call itself waits. See
 "Triage 2026-12-31"
@@ -230,3 +231,84 @@ The user answered on 2026-12-31:
 
 One point is left, and it needs no answer unless the trace says yes: whether the Finder call itself waits on a dead
 drive. A trace in the VM settles it, and comes first when the fix is built.
+
+## Trace of the Finder call 2026-12-31
+
+The Finder call does wait on the file. Nothing of the fix is built. It waits on the choice of what replaces the call.
+
+Traced in a test VM with macOS 26.6.2, with no share, using a small program that makes the same call.
+
+- `fs_usage`, on a healthy disk image: between the start and the return of
+  `NSWorkspace.activateFileViewerSelecting`, the calling thread runs `stat64` once and `getattrlist` twice on the file.
+- A library loaded into the program held the first `stat` and the first `getattrlist` of the file for 6 s each. Called
+  on the main thread, the reveal returned after 12.1 s. Both stacks go from `activateFileViewerSelectingURLs:` through
+  `NSPasteboard writeObjects:` to the held call, on the main thread.
+- The delay is injected, not a dead drive. Stopping the disk image's `diskimages-helper` process did not stall reads of
+  the volume, so no real stall was produced.
+- `NSWorkspace.selectFile(_:inFileViewerRootedAtPath:)` waited the same way. It goes through the same call.
+- With the reveal held on a background thread, the main thread read and wrote the general pasteboard, and revealed
+  another local file, without delay.
+- `/usr/bin/open -R <path>`, started as a process, brought Finder to the front. It exited 1 for a missing file. Whether
+  Finder then had the file selected was not checked.
+
+So the lookup alone only narrows the freeze, to a drive that stops between the check and the reveal.
+
+Open, for the user: what replaces the call. The window still owns the reveal under each choice.
+
+- Recommended: run `/usr/bin/open -R` as a process that uniterm can end. No call on the file is made inside uniterm.
+- Call `activateFileViewerSelecting` on a background thread. A stuck call stays inside uniterm and cannot be ended.
+- Keep the call on the main thread after the check. The freeze stays for a drive that stops in between.
+
+## Decided 2026-12-31, on the Finder call
+
+The user answered on 2026-12-31, after the trace: the reveal runs `/usr/bin/open -R` as a process that uniterm can
+end, in place of `activateFileViewerSelecting`. uniterm then makes no call on the file, and a stuck reveal can be
+cancelled. Before it is built, two things are checked: that Finder selects the file, and that Finder comes forward as
+it does for the AppKit call. No design call is left open.
+
+## Checks of `open -R` 2026-12-31
+
+Both checks passed, so the reveal was built on it. They ran in a test VM with macOS 26.6.2, never on the user's Mac,
+and no committed test drives Finder.
+
+A throwaway Swift app made itself the active app, then called either `activateFileViewerSelecting` or
+`/usr/bin/open -R -- <path>` as a child process. The app reported the frontmost app before and after. A screenshot
+showed what Finder had selected, since Apple events to Finder are not allowed in the VM.
+
+- Selection: Finder selected the file, between two other files, for a plain name, for a name that begins with `-` and
+  holds a space and an accented letter, through a linked folder, and with a Finder window already on another file of
+  the folder. Through the link, both calls showed the link's target folder.
+- Coming forward: the probe app was active and in front before each call. Finder was in front after each call, the
+  same for both.
+- A missing file: `open` exited 1 and said on stderr that the file does not exist.
+- `--`: the man page does not mention it. `open` accepts it. Without it, a relative name that begins with `-` was
+  read as an option, and with it the file was revealed. uniterm passes an absolute path, and passes `--` anyway.
+
+uniterm's settings allow starting the process: the app sandbox is off, and the hardened runtime does not restrict it.
+
+## Fix note 2026-12-31
+
+Reveal Latest Download no longer touches the file in the applet. It asks the host, through the new required
+`AppletHost` method `applet(_:revealDownload:)`. The window looks for the file through the lookup helpers, with links
+followed, and shows it by running `/usr/bin/open -R`.
+
+What a user sees change:
+
+- A look or a reveal that takes more than half a second shows a row in the window's banner,
+  `Still looking for the download "<name>".`, with a Cancel that stops only that.
+- A file found after the user moved on, or switched to another app, is offered with Show in Finder and Dismiss.
+- A drive can stop answering after the look, and hold `open` itself. Once the row shows, a user who moves on or
+  switches apps ends that process with `SIGKILL`, and gets the same offer. The window looks every quarter second, and
+  ends the process only after two looks in a row, since `open` brings Finder forward a moment before it exits. Ending
+  `open` cannot take back a request it already sent to Finder.
+- A check that fails for another reason than a missing file says so with the system's reason, and offers Try Again.
+  Before, every failure said "moved or deleted".
+- When `open` itself fails, the status bar says `Could not show <name>.` followed by what the system said.
+
+Files, under `Packages/UnitermKit/Sources`: `AppletKit/Applet.swift`, `BrowserApplet/BrowserApplet.swift`,
+`BrowserApplet/BrowserServices.swift`, `BrowserModel/DownloadName.swift`, `WindowKit/RoutedOpener+Reveal.swift`,
+`WindowKit/FinderProcess.swift`, `WindowKit/RoutedOpener.swift`, `WindowKit/OpenWaits.swift`,
+`WindowKit/OpenWaitBanner.swift`, `WindowKit/HelperFileLooker.swift`, `WindowKit/PaneStatusHost.swift`, and
+`WindowKit/MainWindowController+Links.swift`. Also `App/AppDelegate.swift` and `docs/interface-guidelines.md`.
+
+No stuck drive was run. The tests hold the look and the reveal instead.

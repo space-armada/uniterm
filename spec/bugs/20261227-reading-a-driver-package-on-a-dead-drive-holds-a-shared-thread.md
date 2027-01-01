@@ -1,10 +1,9 @@
 # Reading a driver's package on a dead drive holds one of Swift's shared threads
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-27
-**Estimate:** medium for the fix decided for now; needs-design. One decision is open: what ends Run when the drive does
-not answer, since the triage's plan does not end it. See "Triage 2026-12-31" and "Critique 2026-12-31". UTERM-091's
-M6, which later replaces it, is large
+**Estimate:** medium
 **Purpose:** Run reads a driver's package once, off the main thread, verifies a copy of it, and starts that copy, per
 `docs/scripting.md:507-521`
 **Reach:** a user whose pane declares a driver package, or a script package's interpreter, on a network drive that
@@ -218,3 +217,58 @@ The user answered on 2026-12-31: both waits get a limit. The lookup gets a few s
 progress, so a slow read that still moves is not cut off. Either limit ends Run with a reason that names the drive,
 and Restart tries again. The stuck read keeps its place until it returns, and its late copy is removed. No design call
 is left open. The limits' values are chosen when the fix is built, and recorded with it.
+
+## Fix note
+
+Run and Restart now look up the package folder through a lookup helper, then read it in a `.view` turn of its drive. The
+check of an interpreter does the same for the interpreter's path. Only the folder's read is in the turn. The copy, the
+digests, and the signature check run after it, on the private folder alone, so a read that is given up makes no copy.
+
+The limits, in `DriverDriveLimits`:
+
+- The lookup gets 5 seconds. A drive that answers does so well within this. One that has to spin up or reconnect first
+  is often back by the time the user chooses Restart.
+- The read ends after 8 seconds with no answer from the drive. The count starts again with each answer: after the open,
+  each listed entry, and each read of up to 64 KiB. It is longer than the lookup's limit, since a lookup can be answered
+  from a cache, which leaves the read to be the first call that wakes the drive. It starts once the read has its place,
+  so a wait behind other reads is not counted.
+- The strip names the drive after half a second.
+
+Nothing is tried again by itself. Run and Restart each start both waits afresh, and the lookup waits out no pause between
+helper restarts. The limits run on a clock that stands still while the Mac sleeps.
+
+What a user sees: on a drive that stopped answering, the strip says which drive it waits for, then Run ends with a
+reason that names the drive, and offers Restart. The startup disk is not named. A lookup that could not check the path
+says so with its reason, where it said "cannot find the package" before.
+
+Files changed, under `Packages/UnitermKit/` unless said: `Sources/WindowKit/DriverDriveChecks.swift` (new),
+`Sources/WindowKit/HelperDriverPathLooker.swift` (new), `Sources/WindowKit/MainWindowController+ExecPackage.swift`,
+`Sources/WindowKit/MainWindowController+Exec.swift`, `Sources/WindowKit/MainWindowController.swift`,
+`Sources/WindowKit/WindowSet.swift`, `Sources/ScriptHost/DriverPackageVerifier.swift`,
+`Sources/ControllerPackage/PackageSource.swift`, `Sources/ControllerPackage/PackageFiles.swift`,
+`Tests/WindowKitTests/ExecDriverDriveTests.swift` (new), `Tests/WindowKitTests/ExecPaneTests.swift`,
+`App/AppDelegate.swift`, and `docs/scripting.md`.
+
+The regression tests are `ExecDriverDriveTests`. They use a blocking read in place of a drive, and a clock the test
+moves. No real frozen drive was tried.
+
+Not covered by this fix:
+
+- A Run that waits for a place, behind reads that hold all four of its drive's places, has no limit, as a viewer's read
+  has none. The strip names the drive meanwhile.
+- The lookup of the launch folder has no limit. See "Critique 2026-12-31".
+- One stuck read on SMB still keeps uniterm from quitting, which is its own bug.
+
+Added 2026-12-31: the wait for a place now has its limit, so the first item above no longer holds. Run ends once no read
+on the drive has answered for 8 seconds, with the read's reason, and Restart starts the count afresh. It is the read's
+own limit, counted from when the wait began and again from each answer. An answer is a read that returned, or one that
+asked between its chunks whether it is still wanted. Nothing is counted against the drive while every place is held by a
+read that is done with it. Viewers' waits are as they were. Files changed, under `Packages/UnitermKit/`:
+`Sources/SourceAccess/DriveReads.swift`, `Sources/WindowKit/DriverDriveChecks.swift`, and
+`Tests/WindowKitTests/ExecDriverDriveTests.swift`, with `docs/scripting.md`.
+
+## Decided 2026-12-31, after the fix, on the wait for a place
+
+The user answered on 2026-12-31: the wait for a read place ends when no read on that drive has answered for 8
+seconds. Run then ends with the reason that names the drive, and Restart tries again, as for the other two limits. A
+Run that waits behind a read that still moves is not cut off. It is built as a change of its own after the fix.

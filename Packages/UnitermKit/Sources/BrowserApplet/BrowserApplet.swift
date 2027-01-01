@@ -726,6 +726,11 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// Whether blocking is off in the selected tab.
   var isBlockingBypassed: Bool { tab.blocking.bypassed }
 
+  /// Opens the popover that names the profile, as the toolbar's button does.
+  func showProfile() {
+    content.showProfile()
+  }
+
   /// Turns blocking off or on for the selected tab. It changes the policy of the next load. The
   /// page on screen, the other tabs, and the catalog stay as they are, and only this tab's entry
   /// is refreshed.
@@ -1881,17 +1886,12 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// Whether a finished download is there to reveal.
   var hasFinishedDownload: Bool { downloads.latest != nil }
 
-  /// Shows the newest finished download in Finder. A file that was moved or deleted gets a
-  /// message instead, and the command stays, so the user hears why.
+  /// Asks the host to show the newest finished download in Finder. The host does the looking, so
+  /// nothing here touches the file, and the command stays whatever the host finds.
   func revealLatestDownload() {
     guard !closed, let latest = downloads.latest else { return }
 
-    guard FileManager.default.fileExists(atPath: latest.url.path(percentEncoded: false)) else {
-      deliverDownload(.warning, DownloadMessage.moved(latest.name))
-      return
-    }
-
-    services.reveal.reveal(latest.url)
+    host?.applet(self, revealDownload: latest.url)
   }
 
   func tab(_ tab: BrowserTab, historyButton: BrowserWebView.HistoryButton) {
@@ -1940,7 +1940,8 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// the tab bar, the pane title, the notices, and the questions all read the clean one.
   static func title(of tab: BrowserTab) -> String {
     let raw =
-      tab.pageTitle ?? tab.record.title ?? tab.currentURL?.host(percentEncoded: false)
+      [tab.pageTitle, tab.record.title].compactMap(\.self).first(where: ShownName.showsSomething)
+      ?? tab.currentURL?.host(percentEncoded: false)
       ?? storedURL(of: tab)?.host(percentEncoded: false) ?? untitled
 
     return RunningLabel.clean(raw, fallback: untitled)

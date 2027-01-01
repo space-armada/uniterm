@@ -38,7 +38,7 @@ extension ScriptHost {
         + "and declares nothing."
 
     return lead
-      + " A program that talks to the socket directly declares its name and permissions with the "
+      + " A program that talks to the socket directly declares its name and powers with the "
       + "declaration message before its first call. A script can run with uniterm run. To allow "
       + "programs that declare nothing, choose Unsafe for \"Scripts and programs\" in Settings."
   }
@@ -115,7 +115,7 @@ extension ScriptHost {
       return refuseController(
         connection,
         "uniterm refused the declaration: a program that talks to the socket directly has no Janet "
-          + "capabilities to declare.")
+          + "powers to declare.")
     }
 
     begin(connection, .declared(declaration))

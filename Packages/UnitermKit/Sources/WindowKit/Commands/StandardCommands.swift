@@ -137,6 +137,15 @@ enum StandardCommands {
       screenshot(.copyFullPageScreenshot, "Copy Full Page Screenshot", .fullPage, .copy),
       screenshot(.saveFullPageScreenshot, "Save Full Page Screenshot As\u{2026}", .fullPage, .save),
       Command(
+        .cancelScreenshot, "Cancel Screenshot", scope: .pane,
+        menu: MenuPlacement(.file, section: 1),
+        isAvailable: { $0.actionsEnabled && $0.paneCapturePending },
+        run: { context in
+          guard let pane = context.pane else { return }
+
+          context.controller?.cancelScreenshot(of: pane)
+        }),
+      Command(
         .zoomPane, "Zoom Pane", scope: .window,
         menu: MenuPlacement(.view, section: 2),
         isAvailable: { $0.actionsEnabled && $0.controller?.canTogglePaneZoom == true },

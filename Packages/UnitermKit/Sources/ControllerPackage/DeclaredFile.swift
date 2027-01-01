@@ -105,11 +105,11 @@ public struct FileDeclaration: Equatable, Sendable {
       (id, name) = try readHeader(header, typo: typos[1])
     }
 
-    let elements = try fields["permissions"]!.array("the permissions")
+    let elements = try fields["permissions"]!.array("the powers")
 
     for (index, element) in elements.enumerated() {
       guard case .object(let members) = element else {
-        throw ControllerPackageError.malformed("a permission must be a struct")
+        throw ControllerPackageError.malformed("a power must be a struct")
       }
 
       guard members.contains(where: { $0.key == "kind" }) else {
@@ -119,7 +119,7 @@ public struct FileDeclaration: Equatable, Sendable {
         }
 
         throw ControllerPackageError.malformed(
-          "permission \(index + 1) has no :kind." + (hint ?? ""))
+          "power \(index + 1) has no :kind." + (hint ?? ""))
       }
     }
 
@@ -166,7 +166,7 @@ public struct FileDeclaration: Equatable, Sendable {
       throw ControllerPackageError.malformed(
         "the first struct has no :kind, so it is read as the declaration's header. It has "
           + ":\(typo), which looks like a misspelled :kind. Spell it :kind if this is a "
-          + "permission. A header takes only :id and :name.")
+          + "power. A header takes only :id and :name.")
     }
 
     if let other = unknown.first {

@@ -361,7 +361,7 @@ extension ScriptHost {
 
       return refuseController(
         connection,
-        "--allow \(undeclared) is not a capability the file declares, so it cannot be granted.")
+        "--allow \(undeclared) is not a Janet power the file declares, so it cannot be granted.")
     }
 
     let arrived = ArrivedFile(

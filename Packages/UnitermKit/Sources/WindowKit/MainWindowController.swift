@@ -238,6 +238,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
   /// package driver cannot run.
   var driverRunsRoot: URL?
 
+  /// What reads a driver's package and interpreter, and how long each wait lasts. Tests replace its
+  /// parts.
+  var driverChecks = DriverDriveChecks()
+
   /// How long a driver has after SIGTERM before SIGKILL.
   var execKillGrace: DispatchTimeInterval = .seconds(2)
 

@@ -135,7 +135,7 @@ final class BrowserView: NSView, NSTextFieldDelegate {
     securityIcon.setContentHuggingPriority(.required, for: .horizontal)
 
     profileButton.target = self
-    profileButton.action = #selector(showProfile)
+    profileButton.action = #selector(toggleProfile)
     profileButton.setContentHuggingPriority(.required, for: .horizontal)
 
     backButton.target = self
@@ -655,13 +655,17 @@ final class BrowserView: NSView, NSTextFieldDelegate {
     return waitNote
   }
 
+  func showProfile() {
+    profilePopover.show(relativeTo: profileButton)
+  }
+
   // MARK: Actions
 
   @objc private func back() { onBack() }
   @objc private func forward() { onForward() }
   @objc private func reload() { onReload() }
   @objc private func toggleBlocking() { onToggleBlocking() }
-  @objc private func showProfile() { profilePopover.toggle(relativeTo: profileButton) }
+  @objc private func toggleProfile() { profilePopover.toggle(relativeTo: profileButton) }
 
   func control(
     _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector

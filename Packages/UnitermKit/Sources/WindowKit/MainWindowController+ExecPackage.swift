@@ -117,25 +117,18 @@ final class ExecPackageRun: @unchecked Sendable {
     package.command(interpreter: interpreterPath)
   }
 
-  /// Why the bound interpreter cannot run, or nil. It reads the disk, so it is not for the main
-  /// thread. The path is checked as the user gave it: it must lead to a regular file that this user
-  /// can execute. uniterm looks at nothing else of it.
-  func interpreterProblem() -> String? {
-    guard package.descriptor.interpreter != nil else { return nil }
-
-    guard let path = interpreterPath else {
-      return "The driver cannot run: no interpreter was chosen for it."
-    }
-
+  /// True when `path` leads to a regular file that this user can execute. An interpreter is checked
+  /// as the user gave it, and uniterm looks at nothing else of it. It reads the disk, so it is not
+  /// for the main thread.
+  nonisolated static func canRun(_ path: String) -> Bool {
     var info = stat()
 
-    guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, access(path, X_OK) == 0
-    else {
-      return "The interpreter \(path) is not there or cannot run. Change it in Controllers & "
-        + "Permissions. Nothing ran."
-    }
+    return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && access(path, X_OK) == 0
+  }
 
-    return nil
+  nonisolated static func cannotRun(_ path: String) -> String {
+    "The interpreter \(path) is not there or cannot run. Change it in Controllers & "
+      + "Permissions. Nothing ran."
   }
 
   /// What picks this package's interpreter binding, or nil for a native entry.
@@ -375,13 +368,26 @@ extension MainWindowController {
     attachment.state = .verifying
     refreshExecStatus(of: pane)
 
-    let resolve = folderResolver
-    let trace = linkResolver
+    let checks = driverChecks
+    let say = driveWords(of: attachment, in: pane)
+    let waits = DriveWaits(say)
+    let resolve = checks.limiting(folderResolver, saying: waits)
+    let trace = checks.limiting(linkResolver, saying: waits)
 
     attachment.walks.hold { @MainActor [weak self, weak attachment] in
-      let verified = await Task.detached {
-        Self.verifyPackage(at: path, keys: keys, runsRoot: runsRoot)
-      }.value
+      let verified: Result<VerifiedDriverPackage, PackageFailure>
+
+      // Only the read of the package's own folder waits on its drive. The copy and its checks use
+      // the private folder alone, so a read that is given up has no copy to leave behind.
+      switch await Self.readPackage(at: path, by: checks, saying: say) {
+      case .failure(let failure):
+        verified = .failure(failure)
+
+      case .success(let contents):
+        verified = await Task.detached {
+          Self.verifyPackage(contents, at: path, keys: keys, runsRoot: runsRoot)
+        }.value
+      }
 
       let outcome: Result<ExecPackageRun, PackageFailure>
 
@@ -431,23 +437,113 @@ extension MainWindowController {
     }
   }
 
+  /// Why the bound interpreter cannot run, or nil. The check waits on the interpreter's drive, which
+  /// need not be the package's.
+  func interpreterFailure(
+    of run: ExecPackageRun, by checks: DriverDriveChecks,
+    saying say: @escaping @MainActor (String?) -> Void
+  ) async -> String? {
+    guard run.package.descriptor.interpreter != nil else { return nil }
+
+    guard let path = run.interpreterPath else {
+      return "The driver cannot run: no interpreter was chosen for it."
+    }
+
+    let canRun = checks.canRun
+    let unchecked: (String) -> String = { why in
+      "The interpreter \(path) could not be checked. \(why) Nothing ran. Choose Restart to try "
+        + "again."
+    }
+
+    do {
+      let found = try await checks.onDrive(of: path, saying: say) { answered in
+        let runs = canRun(path)
+
+        try answered()
+
+        return runs
+      }
+
+      switch found {
+      case .read(true): return nil
+      case .read(false), .absent: return ExecPackageRun.cannotRun(path)
+      case .unchecked(let reason): return unchecked(reason)
+      }
+    } catch let silent as DriveSilent {
+      return unchecked(silent.reason)
+    } catch {
+      return unchecked("The check was stopped.")
+    }
+  }
+
+  /// Puts the name of the drive that a launch waits for on the pane's strip, and takes it away.
+  func driveWords(of attachment: ExecAttachment, in pane: NodeID)
+    -> @MainActor (String?) -> Void
+  {
+    { [weak self, weak attachment] drive in
+      guard let attachment, attachment.driveWait != drive else { return }
+
+      attachment.driveWait = drive
+      self?.refreshExecStatus(of: pane)
+    }
+  }
+
   /// Why a package did not become a launch. The text is for the pane.
   struct PackageFailure: Error {
     let text: String
   }
 
-  /// The checks that read the disk. A copy made here is removed again when a later check fails.
+  /// Reads the package's folder on its drive.
+  private static func readPackage(
+    at path: String, by checks: DriverDriveChecks,
+    saying say: @escaping @MainActor (String?) -> Void
+  ) async -> Result<DriverPackageContents, PackageFailure> {
+    let readPackage = checks.readPackage
+    let unread: (String, String) -> Result<DriverPackageContents, PackageFailure> = { what, why in
+      .failure(
+        PackageFailure(
+          text: "The driver's package could not be \(what). uniterm looked at \(path). \(why) "
+            + "Nothing ran. Choose Restart to try again."))
+    }
+
+    do {
+      switch try await checks.onDrive(of: path, saying: say, { try readPackage(path, $0) }) {
+      case .read(let contents):
+        return .success(contents)
+
+      case .absent:
+        let missing = ControllerPackageError.io("cannot find the package \(path)")
+
+        return .failure(refusedPackage(path, missing))
+
+      case .unchecked(let reason):
+        return unread("checked", reason)
+      }
+    } catch let silent as DriveSilent {
+      return unread("read", silent.reason)
+    } catch is CancellationError {
+      return unread("read", "The check was stopped.")
+    } catch {
+      return .failure(refusedPackage(path, error))
+    }
+  }
+
+  private nonisolated static func refusedPackage(_ path: String, _ error: any Error)
+    -> PackageFailure
+  {
+    PackageFailure(text: "The driver's package was refused. uniterm looked at \(path). \(error)")
+  }
+
+  /// The checks of what was read. A copy made here is removed again when a later check fails.
   nonisolated static func verifyPackage(
-    at path: String, keys: [String], runsRoot: URL
+    _ contents: DriverPackageContents, at path: String, keys: [String], runsRoot: URL
   ) -> Result<VerifiedDriverPackage, PackageFailure> {
     let verified: VerifiedDriverPackage
 
     do {
-      verified = try DriverPackageVerifier.verify(at: path, runsRoot: runsRoot)
+      verified = try DriverPackageVerifier.verify(contents, runsRoot: runsRoot)
     } catch {
-      return .failure(
-        PackageFailure(
-          text: "The driver's package was refused. uniterm looked at \(path). \(error)"))
+      return .failure(refusedPackage(path, error))
     }
 
     let listed = Set(verified.descriptor.environmentKeys)
@@ -511,8 +607,9 @@ extension MainWindowController {
     attachment.state = .waitingForApproval
     refreshExecStatus(of: pane)
 
-    let resolve = folderResolver
-    let trace = linkResolver
+    let waits = DriveWaits(driveWords(of: attachment, in: pane))
+    let resolve = driverChecks.limiting(folderResolver, saying: waits)
+    let trace = driverChecks.limiting(linkResolver, saying: waits)
 
     attachment.walks.hold { @MainActor [weak self, weak attachment] in
       await run.resolveFolders(using: trace)

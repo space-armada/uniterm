@@ -77,6 +77,17 @@ final class BrowserCommandsTests: XCTestCase {
     XCTAssertEqual(set.commands.compactMap(\.key).count, 14)
   }
 
+  /// Catches the profile button losing its only keyboard way in: a command that moved its title or
+  /// menu, was left out of the palette, or was given a key.
+  func testShowProfileIsInTheBrowserMenuAndThePaletteWithNoKey() throws {
+    let command = try XCTUnwrap(try browser().commands.first { $0.title == "Show Profile" })
+
+    XCTAssertEqual(command.name, "show-profile")
+    XCTAssertEqual(command.home, .applet)
+    XCTAssertTrue(command.listedInPalette)
+    XCTAssertNil(command.key)
+  }
+
   /// Catches Save Tabs As missing from the palette, given a default key, or declared by another
   /// applet. The File menu shows an applet's items only while a pane of that applet is focused,
   /// which `CommandMenuTests` proves for every applet, and the palette runs a browser command only

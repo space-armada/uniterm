@@ -1256,6 +1256,13 @@ final class ControllerConsentTests: XCTestCase {
     XCTAssertEqual(cover.folder, folder)
     XCTAssertTrue(stands())
 
+    // What a caller puts around the lookups goes around the approved folder's and the launch's own.
+    let silent = await host.coversLaunch(
+      connection: admitted.connection, executable: "/usr/bin/true", directory: folder,
+      environmentKeys: [], limiting: { _ in { _ in .unchecked("the drive is silent") } })
+
+    XCTAssertNil(silent, "a folder the caller gave up on covered the launch")
+
     let standing = try XCTUnwrap(host.controllerRuns[admitted.connection]?.standing)
 
     host.controllerRuns[admitted.connection]?.standing.insert(

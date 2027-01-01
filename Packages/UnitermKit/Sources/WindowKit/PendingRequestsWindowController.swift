@@ -139,7 +139,7 @@ public final class PendingRequestsWindowController: NSWindowController {
 
     let heading = NSTextField(
       labelWithString:
-        "Controllers, programs, and drivers that asked to run, and permissions programs asked for:")
+        "Controllers, programs, and drivers that asked to run, and powers programs asked for:")
 
     heading.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
 

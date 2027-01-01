@@ -1,6 +1,7 @@
 # `each-event` never stops on a `dialog-opened` event named in `:stop-on`
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-30, by reading the helper beside the doc sentence about what `each-event` raises
 **Purpose:** `each-event` ends once an event of the `:stop-on` kind has been handled, per its docstring in
 `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`, at line 3080: "until the handler returns :stop, an event of kind
@@ -101,3 +102,20 @@ The user answered on 2026-12-31: when `:stop-on` names `dialog-opened` and no `:
 handler gets the dialog event, and the loop then stops. With an `:on-dialog` handler, the kind is compared after that
 handler runs, and the loop stops. No design call is left open for this fault. The rest of the readers' shape stays
 with UTERM-093, whose open question gains this answer.
+
+## Fixed, 2026-12-31
+
+`each-event` now compares every handled event's kind with `:stop-on`, a dialog event too. A loop with
+`:stop-on "dialog-opened"` answers `:stopped` once a dialog is handled. With an `:on-dialog` handler, that handler takes
+the dialog, as before. With none, the loop's own handler gets the dialog event, with the ID that `answer-dialog` needs,
+where the loop raised `:dialog`. A dialog that `:stop-on` does not name, with no `:on-dialog`, still raises.
+
+Files changed:
+
+- `Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`: the helper and its docstring.
+- `Packages/UnitermKit/Tests/ScriptRuntimeTests/ScriptBrowserJanetTests.swift`: three cases. The two for a named dialog
+  failed before the fix.
+- `docs/scripting.md`: "Page Events" and the note under the helper table.
+
+`ScriptBrowserJanetTests`, `BrowserEventReaderDocsTests`, `ScriptFunctionDocsTests`, and `ScriptLintTests` passed in the
+VM, 81 tests. Nothing was run in the app or against a real page.

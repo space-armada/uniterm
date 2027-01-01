@@ -446,7 +446,7 @@ final class ScriptInputFileTests: XCTestCase {
   /// an error that says what to do next, for both functions.
   func testEveryKindOfRunWithNoInputFileRaisesAnErrorThatSaysWhatToDo() {
     let cases: [(Kind, [String])] = [
-      (.declared(input: nil), ["needs the input-file permission", "{:kind :input-file}"]),
+      (.declared(input: nil), ["needs the input-file power", "{:kind :input-file}"]),
       (.package, ["not available to a controller package", "cannot take an input file"]),
       (.plain, ["only to a declared script file", "(declare-permissions {:kind :input-file})"]),
     ]

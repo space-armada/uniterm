@@ -57,7 +57,7 @@ final class ReplCapabilityUITests: UnitermUITestCase {
     XCTAssertFalse((terminal.value as? String ?? "").contains("This REPL may use"))
 
     app.menuBars.menuBarItems["REPL"].click()
-    app.menuBars.menuItems["Restart REPL with Capabilities\u{2026}"].click()
+    app.menuBars.menuItems["Restart REPL with Janet Powers\u{2026}"].click()
 
     let sheet = window.sheets.firstMatch
 
@@ -66,6 +66,9 @@ final class ReplCapabilityUITests: UnitermUITestCase {
       sheet.staticTexts.matching(NSPredicate(format: "value CONTAINS 'definition'")).firstMatch
         .exists,
       "the sheet does not warn that definitions are lost")
+    XCTAssertTrue(
+      sheet.staticTexts["Restart REPL with Janet Powers"].exists,
+      "the sheet's title does not match the menu item")
 
     let fsRead = sheet.checkBoxes["repl-capability-fs-read"]
 

@@ -15,6 +15,7 @@ import SourceTestSupport
 import XCTest
 
 @testable import DataViewerApplet
+@testable import FileExplorerApplet
 @testable import ImageViewerApplet
 @testable import MapViewerApplet
 @testable import TextViewerApplet
@@ -28,7 +29,12 @@ final class ViewerRoutingFixture {
   let opener: RoutedOpener
   let directory: URL
 
-  init(look: @escaping FileLooker, checkedFiles: CheckedFileBudget = CheckedFileBudget()) throws {
+  /// With `folders`, the File Explorer takes a routed folder, and `shown` looks at a clicked one.
+  init(
+    look: @escaping FileLooker, shown: FileLooker? = nil,
+    folders: (@MainActor (SourceFile) -> any Applet)? = nil,
+    checkedFiles: CheckedFileBudget = CheckedFileBudget()
+  ) throws {
     directory = URL(fileURLWithPath: NSTemporaryDirectory())
       .appendingPathComponent("uniterm-checked-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -80,19 +86,30 @@ final class ViewerRoutingFixture {
       },
     ]
 
-    let declarations = [
+    var claims = [
       ("text", "com.adobe.pdf"), ("data", "public.comma-separated-values-text"),
       ("image", "public.png"), ("map", "public.geojson"), ("text", "public.rtf"),
       ("text", "net.daringfireball.markdown"),
-    ].reduce(into: [String: [OpenedType]]()) { opens, pair in
+    ]
+
+    let explorer = FileExplorerApplet.typeDeclaration.typeID
+
+    if folders != nil { claims.append((explorer, "public.folder")) }
+
+    let declarations = claims.reduce(into: [String: [OpenedType]]()) { opens, pair in
       opens[pair.0, default: []].append(OpenedType(pair.1, rank: .owner))
     }.map { id, opens in
       AppletTypeDeclaration(typeID: id, displayName: id, symbolName: "doc", opens: opens)
     }
 
+    var all = factories
+
+    if let folders { all[explorer] = { source, _ in folders(source) } }
+
     opener = RoutedOpener(
-      windows: windows, declarations: declarations, factories: factories, look: look,
-      patience: patient, tabbedTypes: ["text", "data", "image", "map"],
+      windows: windows, declarations: declarations, factories: all, look: look,
+      lookShown: shown ?? { _, _ in .refused(.nothingThere) },
+      patience: patient, tabbedTypes: ["text", "data", "image", "map", explorer],
       store: SavedChoiceStore(defaults: testDefaults.defaults), confirmBatch: { _, _ in true },
       checkedFiles: checkedFiles)
 

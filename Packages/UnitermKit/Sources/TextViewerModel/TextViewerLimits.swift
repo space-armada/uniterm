@@ -114,12 +114,14 @@ public struct TextViewerLimits: Equatable, Sendable {
     case tableCells(limit: Int)
     case images(limit: Int)
 
-    /// The pane's message, which names the limit.
+    /// The pane's message. It names the limit of a count a reader can check.
     public func message(fileName: String) -> String {
       switch self {
-      case .length(let limit):
-        return "\u{201C}\(fileName)\u{201D} has more than \(limit.formatted()) characters. "
-          + "The text viewer shows documents up to that length."
+      // The limit counts UTF-16 units. A reader counts characters, and an emoji is one of those
+      // and several units, so no number here would be true for every document.
+      case .length:
+        return "\u{201C}\(fileName)\u{201D} is too long to show. "
+          + "The text viewer cannot show this much text."
 
       case .tableCells(let limit):
         return "\u{201C}\(fileName)\u{201D} has more than \(limit.formatted()) table cells. "

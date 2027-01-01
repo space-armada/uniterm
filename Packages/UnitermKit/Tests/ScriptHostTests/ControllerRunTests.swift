@@ -232,7 +232,7 @@ final class ControllerRunTests: XCTestCase {
     XCTAssertNotEqual(undeclared.status, 0)
     XCTAssertEqual(undeclared.standardOutput, "")
     XCTAssertTrue(
-      undeclared.standardError.contains("--allow net is not a capability the controller declares"),
+      undeclared.standardError.contains("--allow net is not a Janet power the controller declares"),
       undeclared.standardError)
 
     let reader = try janetPackage(

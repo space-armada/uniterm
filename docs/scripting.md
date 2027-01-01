@@ -440,7 +440,7 @@ After a relaunch, the layout a program's earlier run left comes back as panes wi
 again can ask to take that group back, so its next layout places the restored panes and opens no second set.
 
 - `adopt-group` asks to adopt the restored group on the program's own pane. It takes nothing. It needs the declared
-  `:pane-control` permission, and it spends no turns.
+  `:pane-control` power, and it spends no turns.
 - It answers `{:outcome ...}`. The outcome is `none-waiting` when no restored group on that pane names this controller.
   It is `cannot-adopt` when one does and cannot be adopted as it stands. It is `denied-earlier` when the user denied that
   group before and has not chosen Ask Again.
@@ -521,6 +521,12 @@ package by name.
   entry loads only the system's libraries and the package's own files, and checks the entry's code signature. A failure
   names the absolute path uniterm looked at. Nothing asks and nothing runs. A package that has moved fails the same
   way.
+- The package, and the interpreter of a script package, may sit on a drive that stopped answering. Run looks each path
+  up and waits 5 seconds for the answer. It then reads in a turn of that drive, as a viewer does, and ends the read once
+  nothing more has come from the drive for 8 seconds. A slow read that still moves is not cut off. A read that waits
+  for its turn behind other reads of the drive ends the same way once none of them has had an answer for 8 seconds.
+  The strip names the drive after half a second. Each limit ends Run with a reason that names the drive, and Restart
+  tries again. A read that was given up keeps its place on the drive until the drive answers.
 - What runs is the copy's entry. Changing the package's own files after the launch changes nothing about the run. The
   copy lasts until the driver's process and its output both end, and uniterm removes it then.
 - The launch asks once, in one prompt. It names the package's name, ID, version, signing key or the lack of one, the
@@ -552,6 +558,11 @@ The descriptor of a driver package takes these fields beyond a controller's.
   driver sends starts there too. A pane's grant covers that folder, and not another one that a link leads to later. A
   controller's approval follows the links it recorded, per "Remembered Folders and Links". A folder that could not be
   checked ends the launch with the reason, and Run tries again. That holds for every driver, with or without a package.
+- The launch folder may sit on a drive that stopped answering too. Each lookup of it gets the 5 seconds that the
+  package's lookup gets, the strip names the drive after half a second, and the reason names the drive. So does each
+  lookup of a folder that a package lists, that a remembered approval names, or that a controller's approval names. A
+  folder of those that does not answer in time is taken as one that could not be checked: the prompt names a listed one
+  and offers no trust choice, and neither kind of approval covers anything by it. So the launch asks.
 - Just before the start, uniterm checks the folder and the approval again. A launch whose folder now leads elsewhere,
   whose approval ended, or whose pane lost the controller that held it does not start. Run judges it afresh.
 - `"permissions"` takes only the powers a driver holds: `clipboard-read`, `clipboard-write`, `path-read` with its
@@ -825,7 +836,7 @@ nothing is never refused.
 | `keyboard`  | The browser's `click`, `scroll`, `press-key`, and `type-text`, when they move the keyboard to the tab. The browser's `navigate`, when the load moves the keyboard to a page that did not hold it |
 | `selection` | The browser's `select`, when it shows another tab. `zoom-pane` and `unzoom-pane`, when they change which panes the window shows |
 | `opening`   | A tab the page opens in answer to the browser's `click`, `scroll`, `press-key`, or `type-text`, or in answer to a call that gives the page user activation: `run-gesture-script`, `evaluate-on-frame` with `:gesture`, `send-raw` with `emulateUserGesture`, and `run-script` where it also needs `browser-input`. A page that such an input or call puts into fullscreen, for each entry. The browser's `open`, `open-pane`, `open-tab`, `open-file`, `request-layout`, `open-window`, and `place-window`, when it moves the window. An exec driver's layout. `uniterm open`, under a terminal session's allowance to open files. A Launch Services open from an app the user allowed for its session |
-| `questions` | `open-form`, the `ask-*` functions, `uniterm ask`, and the browser's `save-tabs`, once its panel shows             |
+| `questions` | `open-form`, `ask`, the `ask-*` functions, `uniterm ask`, and the browser's `save-tabs`, once its panel shows        |
 
 - Input or `navigate` to a tab that already holds the keyboard spends nothing. So does `select` of the tab already
   shown, a `zoom-pane` of a pane already zoomed, and a `place-window` that finds the window where it belongs.
@@ -896,6 +907,8 @@ does.
 
 | Function             | Takes                                 | Answers                                          |
 | -------------------- | ------------------------------------- | ------------------------------------------------ |
+| `api-version`        | Nothing                               | The version of the host API, which is 0          |
+| `post-status`        | `:info`, `:warning`, or `:error`, and a text | Nothing                                          |
 | `list-windows`       | Nothing                               | The program's own window, with its pane identity, then the window it opened |
 | `list-panes`         | A window identity                     | The panes it may address                         |
 | `zoom-pane`          | A pane identity                       | The outcome, and the zoom                        |
@@ -914,7 +927,18 @@ does.
 | `send`               | A tab identity, a name, content       | The pane and tab it filled                       |
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
-| `open-form`          | A form                                | The form's handle, a string, and its pane and tab |
+| `open-form`          | A form's JSON text                    | The form's handle, a string, and its pane and tab |
+| `wait-form`          | A form's handle                       | The result, with `:action` and `:outcome` as keywords |
+| `discard-form`       | A form's handle                       | Nothing                                          |
+| `ask`                | A form, as a struct                   | The result, with `:action` and `:outcome` as keywords |
+| `ask-confirm`        | A prompt                              | `true`, `false`, or `nil` for a closed form      |
+| `ask-text`           | A prompt, and `:default` and `:pattern` | The text, or `nil`                               |
+| `ask-choose`         | A prompt, a list of strings, and `:multiple` and `:other` | A string, or an array with `:multiple`, or `nil` |
+| `ask-number`         | A prompt, and `:integer`, `:min`, and `:max` | The number, or `nil`                             |
+| `ask-color`          | A prompt                              | The color as `#rrggbbaa`, or `nil`               |
+| `ask-file`           | A prompt, and `:mode` and `:types`    | The path, or `nil`                               |
+| `read-clipboard`     | Nothing                               | The clipboard's plain text, or `nil`             |
+| `write-clipboard`    | A text of at most 32 KiB              | Nothing                                          |
 | `capture`            | A tab or pane identity, and `:of`     | A handle, the PNG's size, and whether it was cut |
 | `read-capture`       | A handle, and a byte offset           | A chunk of the PNG, and its offset               |
 | `discard-capture`    | A handle                              | Nothing                                          |
@@ -928,6 +952,10 @@ does.
 | `command-events`     | Nothing                               | A reader that holds its own cursor               |
 | `next-command`       | A reader, and an optional timeout     | The next command event, or nil on timeout        |
 | `each-command`       | A reader, handlers, and an optional stop | `:stopped`                                    |
+
+A `write-clipboard` that does not put its text on the clipboard raises `:failed`. Another program can take the clipboard
+during the write, and the message then says so. The clipboard holds what that program put there, or nothing. uniterm does
+not write a second time. A driver's `clipboard-write` is answered with the error code `failed` in the same cases.
 
 ## The Input File
 
@@ -1226,7 +1254,7 @@ beside its terminal. The app does not bundle it. Run it with
 
 ## Captures
 
-`capture` takes an image of a tab or a pane as a PNG. It needs the `pane-capture` permission and pane control.
+`capture` takes an image of a tab or a pane as a PNG. It needs the `pane-capture` power and pane control.
 
 - `:of` is `:tab`, the default, `:pane`, or `:full-page`. A tab or full-page capture names a tab identity, or `:own-tab`.
   A pane capture names a pane identity and no tab. Naming the wrong kind of place is refused by name.
@@ -1255,7 +1283,7 @@ beside its terminal. The app does not bundle it. Run it with
 
 A browser pane is driven with `send-command` on a tab the program opened, and the `uniterm/browser` module's helpers
 send those commands for you. Every command needs pane control of the tab, and the table of each part names the one
-further permission it needs.
+further power it needs.
 
 - **Ownership.** A program acts only on tabs it opened. `open` makes a tab, selects it, and answers with its identity.
   The other commands name a tab by that identity. A tab the user opened, or another program did, is refused with
@@ -1264,7 +1292,7 @@ further permission it needs.
 - **Tab commands.** `open`, `navigate`, `reload`, `back`, `forward`, and `select` need `browser-navigation`. `read`
   answers with a tab's address and title and needs `browser-read`.
 - **Events.** A tab keeps a bounded buffer of page events, and a reader takes them past a cursor. Each kind needs the
-  permission whose data it shows: `browser-read` for navigation, redirect, process-loss, and frame events,
+  power whose data it shows: `browser-read` for navigation, redirect, process-loss, and frame events,
   `browser-script` for dialog, frame, and script-finished events, `pane-capture` for capture-finished,
   `browser-cookies` for cookies-finished, `browser-network-read` for resource-loaded, network-request-sent,
   network-response-received, network-finished, network-watch-changed, and body-finished, `browser-console` for
@@ -1275,12 +1303,12 @@ further permission it needs.
   with `read-result` in chunks of at most 48 KiB. A tab holds 16 handles at once, pending or done, and the next is
   refused with `busy`. One result is at most 16 MiB, and one program's results together at most 32 MiB. A result over a
   cap reads as an error. `discard-result` frees a handle, and the run's end, a revocation, and a pane close free the
-  rest. A read needs the permission of the command that made the handle.
-- **Needs.** Each table below has a Needs column. It names the permission beyond pane control.
+  rest. A read needs the power of the command that made the handle.
+- **Needs.** Each table below has a Needs column. It names the power beyond pane control.
 
 ### Capabilities
 
-`capabilities` needs no browser permission. It answers with the features this build has, keyed by name, such as
+`capabilities` needs no browser power. It answers with the features this build has, keyed by name, such as
 `browser/events`. A name that is absent is not available, and a command whose capability is off fails with `failed`.
 `(browser/capabilities pane)` returns the set, and reads `:bad-argument` from an older uniterm as empty. A name joins
 the set only once its command works.
@@ -1289,7 +1317,7 @@ the set only once its command works.
 
 | Command       | Needs                                                          | Helper                                      |
 | ------------- | -------------------------------------------------------------- | ------------------------------------------- |
-| `next-events` | `browser-read`, or any permission that shows an event kind     | `(browser/events pane tab)` and the waits   |
+| `next-events` | `browser-read`, or any power that shows an event kind          | `(browser/events pane tab)` and the waits   |
 | `list-frames` | `browser-read` or `browser-script`                             | `send-command` only                         |
 
 - `next-events` takes a cursor and a timeout. With no cursor it answers at once with the newest position, and with
@@ -1306,7 +1334,9 @@ the set only once its command works.
   event. `wait-for` takes a deadline in milliseconds, and raises `:timeout` when it passes. `each-event` takes
   `:deadline`, 30000 milliseconds when none is given, and returns `:stopped` or `:deadline`. Each raises `:hidden-kind`
   when the program cannot see the kind, `:dialog` when a dialog opens with no `:on-dialog` handler, `:dropped` when
-  events were lost, and `:ended` when a change of control ended the reader.
+  events were lost, and `:ended` when a change of control ended the reader. There is one exception to `:dialog`. When
+  `each-event`'s `:stop-on` is `dialog-opened` and it has no `:on-dialog` handler, its handler gets the dialog event,
+  and the loop then stops. The event holds the ID that `answer-dialog` needs.
 - uniterm renamed nine events. `wait-for` and `each-event`'s `:stop-on` refuse an old name with `:bad-argument`,
   which names the new one. A handler that compares `(event :kind)` itself, and a program that reads `next-events`
   replies, get no refusal, so an old name there matches nothing.
@@ -1384,7 +1414,7 @@ run ends, or the grant is revoked. There is no helper. Use `send-command`.
   dialog, such as a pop-up whose opener waits in `alert()`. The message names the waiting tab when it is in the same
   pane, and says only that it is in another pane otherwise. A page process that ends fails a handle still waiting on it.
 - `find` selects the match in the page and scrolls it into view, so it changes what the tab shows. A tab that is not
-  selected is searched too. Repeated finds reveal any text the page holds, which the permission's sheet says.
+  selected is searched too. Repeated finds reveal any text the page holds, which the power's sheet says.
 - `set-page-settings` names at least one of `user-agent` (printable ASCII, up to 512 bytes, empty to restore the
   browser's own), `zoom` (0.25 to 5), and `print-media` (true to match print media queries). The settings apply to
   loads that start after the reply. They are never saved in the layout, and the run's end or a revocation restores the
@@ -1532,11 +1562,40 @@ nothing more, and save every tab of the pane, whoever opened it.
 - `browser/save-tabs` is the capability for the three commands. An older uniterm refuses each by name as an unknown
   command.
 
+### Capability and Waiting Helpers
+
+These helpers are not commands of their own, apart from `capabilities`. The reader is the one `(browser/events)` makes,
+and a deadline is in milliseconds.
+
+| Helper                                                | Needs                                   | Takes | Answers |
+|-------------------------------------------------------|-----------------------------------------|-------|---------|
+| `(browser/capabilities pane)`                         | Nothing more                            | A browser pane identity | A struct of the features this build has |
+| `(browser/wait-for reader kind deadline)`             | The power that shows the kind           | A reader, an event kind, milliseconds, and `:on-dialog` and `:on-drop` | The next event of that kind |
+| `(browser/each-event reader handler)`                 | Any power that shows an event kind      | A reader, a function of the event, and `:deadline`, `:stop-on`, `:on-dialog`, and `:on-drop` | `:stopped` or `:deadline` |
+| `(browser/await-result reader handle deadline)`       | `browser-script`                        | A reader, a handle from `run-script` or `run-gesture-script`, milliseconds, and `:on-dialog` and `:on-drop` | The value the script returned |
+| `(browser/await-bytes reader handle deadline)`        | `pane-capture`                          | A reader, a handle from `pdf`, milliseconds, and `:on-dialog` and `:on-drop` | The PDF's bytes, as a string |
+| `(browser/await-find reader handle deadline)`         | `pane-capture`                          | A reader, a handle from `find-text`, milliseconds, and `:on-dialog` and `:on-drop` | `{"match-found" true}` or `{"match-found" false}` |
+| `(browser/await-cookies reader handle deadline)`      | `browser-cookies`                       | A reader, a handle from `get-cookies` or `set-cookie`, milliseconds, and `:on-dialog` and `:on-drop` | The list of cookies, or the cookie as written |
+| `(browser/await-body reader handle deadline)`         | `browser-network-read`                  | A reader, a handle from `get-response-body`, milliseconds, and `:on-dialog` and `:on-drop` | The body's bytes, as a string |
+| `(browser/await-debug-result reader handle deadline)` | `browser-debug`                         | A reader, a handle from `evaluate-on-frame`, `get-matched-styles`, or `start-profile`, milliseconds, and `:on-dialog` and `:on-drop` | The result's JSON text, as a string |
+| `(browser/await-raw-result tab handle deadline)`      | `browser-inspector-raw`                 | A tab identity, a handle from `send-raw`, and milliseconds | The reply's JSON text, as a string |
+
+- `each-event` returns `:deadline` after 30000 milliseconds when no `:deadline` is given. A handler that returns
+  `:stop`, or a handled event of the `:stop-on` kind, returns `:stopped`. A dialog that `:on-dialog` took counts as
+  handled. With no `:on-dialog`, a `:stop-on` of `dialog-opened` gives the dialog to the loop's handler.
+- Each `await-` helper raises `:timeout` when its deadline passes, and discards its handle on every way out.
+- Each `await-` helper that takes a reader raises `:hidden-kind` at once when the program cannot see the event that
+  finishes the call. It raises `:dialog` when a dialog opens with no `:on-dialog` handler. Lost events are no error
+  unless `:on-drop` raises one.
+- A call that failed raises `:script` from `await-result`, `:capture` from `await-bytes` and `await-find`, `:cookies`
+  from `await-cookies`, `:body` from `await-body`, `:debug` from `await-debug-result`, and `:raw` from
+  `await-raw-result`.
+
 ## Browser Direct Methods
 
 These are `send-command` commands to a browser tab that the program opened, and the `uniterm/browser` helpers for them.
-Each one names its own capability. `(browser/capabilities)` lists the capability when this build can run it. A command
-whose capability is missing is refused with `unsupported`, and the message names the capability.
+Each one names its own capability. `(browser/capabilities pane)` lists the capability when this build can run it. A
+command whose capability is missing is refused with `unsupported`, and the message names the capability.
 
 | Command                | Helper                                               | Capability               | Needs                                |
 | ---------------------- | ---------------------------------------------------- | ------------------------ | ------------------------------------ |

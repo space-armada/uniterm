@@ -1,13 +1,13 @@
 import AppKit
 import AppletKit
 import AppletTestSupport
-import AtomicFile
 import DirectoryTestSupport
 import Foundation
 import GeoData
 import SourceTestSupport
 import XCTest
 
+@testable import AtomicFile
 @testable import MapViewerApplet
 
 /// Saves that meet another program's write: while a question about the file is up, between the
@@ -70,6 +70,43 @@ final class MapSaveRaceTests: XCTestCase {
     _ applet: MapViewerApplet, _ answer: @escaping @MainActor () -> SaveConflictChoice
   ) {
     applet.resolveTaken = { _, _ in answer() }
+  }
+
+  /// Catches a Save As over a link to a missing name that takes it for a free name, and follows
+  /// the link wherever it points by then with no question.
+  func testSaveAsAsksWhenTheChosenLinkIsPointedElsewhere() async throws {
+    let rig = try await rig()
+    let folder = rig.scratch.url
+    let link = folder.appendingPathComponent("link.geojson")
+    try FileManager.default.createSymbolicLink(
+      atPath: link.path, withDestinationPath: "first.geojson")
+
+    let once = Once()
+    var asked = 0
+
+    rig.applet.chooseSaveLocation = { _, _ in link }
+    answerTaken(rig.applet) {
+      asked += 1
+      return .overwrite
+    }
+    interpose(rig.tab) { url in
+      guard once.first() else { return }
+
+      _ = try? FileManager.default.removeItem(at: url)
+      _ = try? FileManager.default.createSymbolicLink(
+        atPath: url.path, withDestinationPath: "second.geojson")
+    }
+
+    let saved = await rig.tab.saveAs()
+
+    XCTAssertTrue(saved)
+    XCTAssertEqual(asked, 1)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: folder.appendingPathComponent("first.geojson").path))
+    XCTAssertEqual(
+      try? Data(contentsOf: folder.appendingPathComponent("second.geojson")), rig.tab.document)
+    XCTAssertEqual(
+      try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "second.geojson")
   }
 
   /// Catches an Overwrite answer spent on a change the question never showed.
@@ -317,6 +354,214 @@ final class MapSaveRaceTests: XCTestCase {
 
     XCTAssertEqual(unsavedNotices(host), [], "\(host.sent)")
     XCTAssertEqual(try Data(contentsOf: file), Self.bytes("Theirs"))
+  }
+
+  // MARK: A save through a link
+
+  /// Says which links belong to another user, from the moment it is told.
+  private final class Owners: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: Set<String> = []
+
+    func give(_ name: String) { lock.withLock { _ = names.insert(name) } }
+
+    var system: FileReplacement.LinkSystem {
+      var links = FileReplacement.LinkSystem()
+
+      links.owner = { [self] path, status in
+        let isForeign = lock.withLock { names.contains((path as NSString).lastPathComponent) }
+
+        return isForeign ? status.st_uid + 1 : status.st_uid
+      }
+
+      return links
+    }
+  }
+
+  /// A rig with no file of its own opened yet, whose saves see the links as `owners` says.
+  private struct LinkRig {
+    let applet: MapViewerApplet
+    let scratch: GeoScratch
+    let host: RecordingHost
+    let owners = Owners()
+    var questions = Questions()
+
+    @MainActor var tab: MapTab { applet.selected }
+
+    func url(_ name: String) -> URL { scratch.url.appendingPathComponent(name) }
+  }
+
+  /// What the saves asked, each answered with Overwrite.
+  @MainActor
+  private final class Questions {
+    var asked: [String] = []
+  }
+
+  /// A map opened through `link.geojson`, which leads through `middle` to `real.geojson`, with one
+  /// pin the file does not hold yet.
+  private func linkRig(opening name: String = "link.geojson") async throws -> LinkRig {
+    let scratch = try GeoScratch(self)
+    let applet = MapViewerApplet(
+      startDirectory: nil, directories: DirectoryResolver.testing(), sources: .testing())
+    let rig = LinkRig(applet: applet, scratch: scratch, host: RecordingHost())
+
+    _ = try scratch.write("real.geojson", Self.collection("A"))
+    try FileManager.default.createSymbolicLink(
+      atPath: rig.url("middle").path, withDestinationPath: "real.geojson")
+    try FileManager.default.createSymbolicLink(
+      atPath: rig.url("link.geojson").path, withDestinationPath: "middle")
+
+    applet.host = rig.host
+    applet.replaceSource(with: rig.url(name), startDirectory: scratch.url.path)
+    await applet.opening?.value
+    applet.addPin(at: GeoCoordinate(latitude: 5, longitude: 5))
+    await applet.editing?.value
+    addTeardownBlock { @MainActor in applet.close() }
+
+    let questions = rig.questions
+
+    applet.resolveConflict = { _, _ in
+      questions.asked.append("changed")
+      return .overwrite
+    }
+    applet.resolveRemoved = { _, _ in
+      questions.asked.append("removed")
+      return .overwrite
+    }
+    applet.resolveTaken = { _, _ in
+      questions.asked.append("taken")
+      return .cancel
+    }
+
+    see(rig.tab, as: rig.owners.system)
+
+    return rig
+  }
+
+  /// Makes the tab's looks and writes take the owners of links from `links`.
+  private func see(_ tab: MapTab, as links: FileReplacement.LinkSystem) {
+    tab.seenFile = { FileReplacement.look(at: $0, reading: links) }
+    tab.writeFile = { bytes, url, expected, mayReplace in
+      FileReplacement.writeSynchronously(
+        to: url, over: expected, replacingIf: mayReplace, links: links
+      ) { handle in try handle.write(contentsOf: bytes) }
+    }
+  }
+
+  private func linkText(_ url: URL) -> String? {
+    try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)
+  }
+
+  private func refusals(_ rig: LinkRig) -> [String] {
+    let reason = FileReplacement.AnotherUsersLink().localizedDescription
+
+    return rig.host.posts.map(\.text).filter { $0.contains(reason) }
+  }
+
+  /// Catches a map save steered by another user's link, at the map's own path or further along the
+  /// chain, over a file that is there or one that is gone. A link the user owns is written through.
+  func testASaveThroughAnotherUsersLinkIsRefused() async throws {
+    for foreign in ["link.geojson", "middle"] {
+      for removed in [false, true] {
+        let rig = try await linkRig()
+        let real = rig.url("real.geojson")
+        let context = "\(foreign), removed: \(removed)"
+
+        if removed { try FileManager.default.removeItem(at: real) }
+        rig.owners.give(foreign)
+
+        let saved = await rig.tab.save()
+
+        XCTAssertFalse(saved, context)
+        XCTAssertEqual(rig.questions.asked, [], context)
+        XCTAssertEqual(refusals(rig).count, 1, "\(context): \(rig.host.sent)")
+        XCTAssertEqual(
+          try? Data(contentsOf: real), removed ? nil : Self.bytes("A"), context)
+        XCTAssertEqual(linkText(rig.url("link.geojson")), "middle", context)
+        XCTAssertEqual(linkText(rig.url("middle")), "real.geojson", context)
+        XCTAssertTrue(rig.tab.isDirty, context)
+      }
+    }
+  }
+
+  /// Catches a check that refuses the user's own links, or that leaves the map edited after a save
+  /// through them.
+  func testASaveThroughTheUsersOwnLinksWritesTheFile() async throws {
+    let rig = try await linkRig()
+
+    for latitude in [6.0, 7.0] {
+      let saved = await rig.tab.save()
+
+      XCTAssertTrue(saved)
+      XCTAssertEqual(try Data(contentsOf: rig.url("real.geojson")), rig.tab.document)
+      XCTAssertFalse(rig.tab.isDirty)
+
+      rig.applet.addPin(at: GeoCoordinate(latitude: latitude, longitude: 5))
+      await rig.applet.editing?.value
+    }
+
+    XCTAssertEqual(rig.questions.asked, [])
+    XCTAssertEqual(linkText(rig.url("link.geojson")), "middle")
+    XCTAssertEqual(linkText(rig.url("middle")), "real.geojson")
+  }
+
+  /// Catches a map saved as a link, whose later Saves follow the link with no owner check once
+  /// someone else swaps it.
+  func testALinkSwappedAfterSaveAsIsRefusedAtTheNextSave() async throws {
+    let rig = try await linkRig(opening: "real.geojson")
+    let link = rig.url("link.geojson")
+    let victim = try rig.scratch.write("victim.geojson", Self.collection("Victim"))
+
+    rig.applet.chooseSaveLocation = { _, _ in link }
+
+    let savedAs = await rig.tab.saveAs()
+
+    XCTAssertTrue(savedAs)
+    XCTAssertEqual(rig.tab.record.path, link.path)
+
+    rig.applet.addPin(at: GeoCoordinate(latitude: 6, longitude: 5))
+    await rig.applet.editing?.value
+
+    try FileManager.default.removeItem(at: link)
+    try FileManager.default.createSymbolicLink(
+      atPath: link.path, withDestinationPath: "victim.geojson")
+    rig.owners.give("link.geojson")
+
+    let saved = await rig.tab.save()
+
+    XCTAssertFalse(saved)
+    XCTAssertEqual(rig.questions.asked, [])
+    XCTAssertEqual(refusals(rig).count, 1, "\(rig.host.sent)")
+    XCTAssertEqual(try Data(contentsOf: victim), Self.bytes("Victim"))
+    XCTAssertEqual(linkText(link), "victim.geojson")
+    XCTAssertTrue(rig.tab.isDirty)
+  }
+
+  /// Catches a save that writes where a link led when the map read it, after the link was pointed
+  /// elsewhere and before the replacement.
+  func testALinkPointedElsewhereDuringASaveAsks() async throws {
+    let rig = try await linkRig()
+    let link = rig.url("link.geojson")
+    let other = try rig.scratch.write("other.geojson", Self.collection("Other"))
+    let once = Once()
+    let write = rig.tab.writeFile
+
+    rig.tab.writeFile = { bytes, url, expected, mayReplace in
+      if once.first() {
+        _ = try? FileManager.default.removeItem(at: link)
+        _ = try? FileManager.default.createSymbolicLink(
+          atPath: link.path, withDestinationPath: "other.geojson")
+      }
+
+      return await write(bytes, url, expected, mayReplace)
+    }
+
+    let saved = await rig.tab.save()
+
+    XCTAssertTrue(saved)
+    XCTAssertEqual(rig.questions.asked, ["changed"])
+    XCTAssertEqual(try Data(contentsOf: rig.url("real.geojson")), Self.bytes("A"))
+    XCTAssertEqual(try Data(contentsOf: other), rig.tab.document)
   }
 
   // MARK: Revert

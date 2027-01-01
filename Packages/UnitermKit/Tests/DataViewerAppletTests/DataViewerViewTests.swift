@@ -1,6 +1,8 @@
 import AppKit
+import AppletTestSupport
 import DirectoryTestSupport
 import SourceTestSupport
+import StatusKit
 import TableData
 import Theme
 import XCTest
@@ -330,6 +332,83 @@ final class DataViewerViewTests: XCTestCase {
     popover.copyValue()
     XCTAssertEqual(pasteboard.string(forType: .string), long)
     XCTAssertEqual(popover.copyButton.title, "Copied")
+  }
+
+  /// Catches a Copy that reads "Copied" for a write that failed, or goes on reading it from an
+  /// earlier press, and one that tells the user nothing of it.
+  func testAFailedCopyOfAValueSaysSoAndNeverReadsCopied() async throws {
+    let scratch = try Scratch(self)
+    let file = try scratch.write("a.csv", "id,note\n7,hello\n")
+    let pasteboard = privatePasteboard()
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing(),
+      pasteboard: pasteboard)
+    let host = RecordingHost()
+    applet.host = host
+    _ = hosted(applet.view)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    applet.content.openCell(row: 0, column: 1)
+
+    let popover = try XCTUnwrap(applet.valuePopover)
+
+    popover.copyValue()
+    XCTAssertEqual(popover.copyButton.title, "Copied")
+
+    popover.textWriter.setString = { _, _ in false }
+    popover.copyValue()
+
+    XCTAssertEqual(popover.copyButton.title, "Copy")
+    XCTAssertEqual(host.sent.last?.text, "The value could not be copied.")
+    XCTAssertEqual(host.sent.last?.level, .warning)
+
+    popover.textWriter.setString = { _, board in
+      board.clearContents()
+      board.setString("another program's", forType: .string)
+      return false
+    }
+    popover.copyValue()
+
+    XCTAssertEqual(popover.copyButton.title, "Copy")
+    XCTAssertEqual(
+      host.sent.last?.text,
+      "Nothing was copied. The clipboard changed while the value was being copied.")
+    XCTAssertEqual(pasteboard.string(forType: .string), "another program's")
+  }
+
+  /// Catches a failed Copy that no one hears of because its value was opened in a nested table.
+  func testAFailedCopyInANestedTableSaysSo() async throws {
+    let scratch = try Scratch(self)
+    let file = try scratch.write("a.json", #"[{"list":[{"a":"x"}]}]"#)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing(),
+      pasteboard: privatePasteboard())
+    let host = RecordingHost()
+    applet.host = host
+    _ = hosted(applet.view)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    applet.content.openCell(row: 0, column: 0)
+
+    let nested = try XCTUnwrap(applet.selected.nested)
+
+    // The nested table's popover is not on screen in a test, so the value's popover is anchored to
+    // the pane.
+    nested.view.onShowValue?(
+      ValueRequest(text: "x", title: "a", rect: applet.content.bounds, anchor: applet.content))
+
+    let popover = try XCTUnwrap(nested.valuePopover)
+
+    popover.textWriter.setString = { _, _ in false }
+    popover.copyValue()
+
+    XCTAssertEqual(host.sent.last?.text, "The value could not be copied.")
   }
 
   /// Catches a nested cell that opens as text, and an empty cell that opens an empty popover. A
@@ -797,7 +876,8 @@ final class DataViewerViewTests: XCTestCase {
   }
 
   /// Catches a find strip whose buttons do nothing. Next and previous step the match, and Done
-  /// closes the strip and clears the query. Each control and caption has a label for VoiceOver.
+  /// closes the strip and clears the query. Each control and caption has a label for VoiceOver, and
+  /// VoiceOver names Done as the button does.
   func testTheFindStripStepsAndCloses() async throws {
     let scratch = try Scratch(self)
     let file = try scratch.write("a.csv", "city\nRome\nRomeo\n")
@@ -823,16 +903,348 @@ final class DataViewerViewTests: XCTestCase {
     strip.previousButton.performClick(nil)
     XCTAssertEqual(applet.session.currentMatch, 0)
 
-    for control in [strip.caption, strip.previousButton, strip.nextButton, strip.doneButton]
-      as [NSView]
-    {
+    let caption = try XCTUnwrap(strip.caption)
+
+    for control in [caption, strip.previousButton, strip.nextButton, strip.doneButton] as [NSView] {
       XCTAssertFalse(control.accessibilityLabel()?.isEmpty ?? true)
     }
     XCTAssertEqual(applet.content.filterCaption.accessibilityLabel(), "Filter")
+    XCTAssertEqual(strip.doneButton.accessibilityLabel(), "Done")
 
     strip.doneButton.performClick(nil)
     XCTAssertTrue(strip.isHidden)
     XCTAssertEqual(applet.session.findQuery, "")
+  }
+
+  /// A control's alignment rect in the content, which counts from the top.
+  private func alignmentFrame(_ view: NSView, in content: NSView) -> NSRect {
+    content.convert(view.alignmentRect(forFrame: view.frame), from: view.superview)
+  }
+
+  private func assertTwoLines(
+    _ content: DataViewerView, _ what: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let strip = content.findRow
+    let bar = alignmentFrame(strip, in: content).insetBy(dx: -0.5, dy: -0.5)
+    let field = alignmentFrame(strip.field, in: content)
+
+    XCTAssertGreaterThanOrEqual(field.width, 100, "field \(what)", file: file, line: line)
+    XCTAssertTrue(bar.contains(field), "field \(field) \(what)", file: file, line: line)
+
+    for button in [strip.previousButton, strip.nextButton, strip.doneButton] {
+      let frame = alignmentFrame(button, in: content)
+
+      XCTAssertGreaterThanOrEqual(
+        frame.width, button.intrinsicContentSize.width - 0.5, what, file: file, line: line)
+      XCTAssertGreaterThanOrEqual(frame.minY, field.maxY, what, file: file, line: line)
+      XCTAssertTrue(bar.contains(frame), "button \(frame) \(what)", file: file, line: line)
+    }
+
+    let count = alignmentFrame(strip.countLabel, in: content)
+
+    XCTAssertGreaterThanOrEqual(count.minY, field.maxY, what, file: file, line: line)
+    XCTAssertTrue(bar.contains(count), "count \(count) \(what)", file: file, line: line)
+  }
+
+  private func assertOneLine(
+    _ content: DataViewerView, _ what: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let strip = content.findRow
+    let field = alignmentFrame(strip.field, in: content)
+
+    XCTAssertEqual(strip.frame.height, 24, accuracy: 0.5, what, file: file, line: line)
+    XCTAssertGreaterThanOrEqual(field.width, 160, what, file: file, line: line)
+
+    for button in [strip.previousButton, strip.nextButton, strip.doneButton] {
+      XCTAssertEqual(
+        alignmentFrame(button, in: content).midY, field.midY, accuracy: 1, what, file: file,
+        line: line)
+    }
+  }
+
+  /// Catches a find strip whose field shrinks to nothing in a narrow pane, a shape that does not
+  /// follow a resize with find open, and a switch that takes the keyboard from the field. A count
+  /// too long for its line is cut and kept whole for VoiceOver and the tooltip.
+  ///
+  /// It reads frames, so it cannot prove how the strip looks.
+  func testANarrowPanesFindStripTakesTwoLines() async throws {
+    let scratch = try Scratch(self)
+    var text = "city\n"
+    for index in 0..<1_234 { text += "Oslo \(index)\n" }
+
+    let file = try scratch.write("sales.csv", text)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 200)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let strip = content.findRow
+
+    applet.showFind()
+    content.onFind?("oslo")
+    _ = await eventually { applet.session.matches.count == 1_234 }
+    window.layoutIfNeeded()
+
+    let editor = try XCTUnwrap(strip.field.currentEditor())
+
+    // The strip is 16 points narrower than the content.
+    for width in [200, 900, 564, 580, 400, 260, 200, 900] as [CGFloat] {
+      window.setContentSize(NSSize(width: width, height: 400))
+      window.layoutIfNeeded()
+
+      let context = "at \(width), strip \(strip.frame.width)"
+
+      XCTAssertEqual(content.bounds.width, width, context)
+      XCTAssertTrue(strip.field.currentEditor() === editor, "the keyboard left \(context)")
+
+      if width < 572 {
+        assertTwoLines(content, context)
+      } else {
+        assertOneLine(content, context)
+      }
+    }
+
+    window.setContentSize(NSSize(width: 200, height: 400))
+    window.layoutIfNeeded()
+
+    let status = strip.countLabel.stringValue
+
+    XCTAssertLessThan(strip.countLabel.frame.width, strip.countLabel.intrinsicContentSize.width)
+    XCTAssertEqual(strip.countLabel.toolTip, status)
+    XCTAssertEqual(strip.countLabel.accessibilityValue() as? String, status)
+
+    strip.doneButton.performClick(nil)
+    applet.showFind()
+    window.layoutIfNeeded()
+    assertTwoLines(content, "opened again in a narrow pane")
+
+    // A nested table's popover is wide enough for one line.
+    let nested = DataViewerView(
+      session: TableSession(budget: makeBudget(), sources: .testing()), isNested: true)
+    let popover = hosted(nested, width: 640)
+
+    nested.show(.table, filter: "", sort: nil)
+    nested.showFind()
+    popover.layoutIfNeeded()
+    assertOneLine(nested, "nested")
+  }
+
+  /// Catches a short pane that gives up a field for the table. The table area gives way instead, so
+  /// the filter field and the find field stay whole and inside the pane, and what falls below the
+  /// pane's edge is not drawn over its neighbor. The buttons may fall below that edge.
+  func testAShortNarrowPaneKeepsTheFilterAndTheQueryWhole() async throws {
+    let scratch = try Scratch(self)
+    let file = try scratch.write("sales.csv", "city\nOslo\nLisbon\nRome\n")
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let strip = content.findRow
+
+    window.setContentSize(NSSize(width: 196, height: 96))
+    window.layoutIfNeeded()
+    applet.showFind()
+    content.onFind?("o")
+    _ = await eventually { !applet.session.matches.isEmpty }
+    window.layoutIfNeeded()
+
+    let editor = try XCTUnwrap(strip.field.currentEditor())
+
+    for size in [(196, 96), (300, 96), (800, 400), (196, 96)] as [(CGFloat, CGFloat)] {
+      window.setContentSize(NSSize(width: size.0, height: size.1))
+      window.layoutIfNeeded()
+
+      let context = "at \(size.0) by \(size.1)"
+
+      XCTAssertEqual(content.bounds.size, NSSize(width: size.0, height: size.1), context)
+      XCTAssertTrue(strip.field.currentEditor() === editor, "the keyboard left \(context)")
+
+      for (name, view) in [
+        ("filter", content.filterField as NSView), ("find", strip.field),
+        ("open", content.headerOpenButton),
+      ] {
+        let frame = alignmentFrame(view, in: content)
+
+        XCTAssertGreaterThanOrEqual(
+          frame.height, view.intrinsicContentSize.height - 0.5, "\(name) \(context)")
+        XCTAssertTrue(
+          content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame),
+          "\(name) at \(frame) \(context)")
+      }
+    }
+
+    XCTAssertTrue(content.clipsToBounds, "the strip can draw over what is below the pane")
+
+    window.setContentSize(NSSize(width: 800, height: 400))
+    window.layoutIfNeeded()
+
+    let scroll = try XCTUnwrap(content.tableView.enclosingScrollView)
+
+    XCTAssertEqual(scroll.frame.maxY, content.bounds.maxY, accuracy: 0.5)
+  }
+
+  /// Asserts that both fields are whole and inside the pane.
+  private func assertFieldsWhole(
+    _ content: DataViewerView, _ what: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for (name, view) in [
+      ("filter", content.filterField as NSView), ("find", content.findRow.field),
+    ] {
+      let frame = alignmentFrame(view, in: content)
+
+      XCTAssertGreaterThanOrEqual(
+        frame.height, view.intrinsicContentSize.height - 0.5, "\(name) \(what)", file: file,
+        line: line)
+      XCTAssertTrue(
+        content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(name) at \(frame) \(what)",
+        file: file, line: line)
+    }
+  }
+
+  /// Runs the layout passes that each change of shape asks of the next.
+  private func settle(_ window: NSWindow) {
+    for _ in 0..<4 { window.layoutIfNeeded() }
+  }
+
+  /// Whether VoiceOver and the UI tests find the filter's row count.
+  private func listsCount(_ field: FilterField) -> Bool {
+    let children = (field.cell as? NSSearchFieldCell)?.accessibilityChildren() ?? []
+
+    return children.contains { $0 as AnyObject === field.countElement }
+  }
+
+  /// Catches a filter count on its own line that pushes the find field past a short pane's edge.
+  /// While find is open and the field would be cut, the line goes, from VoiceOver too, and it comes
+  /// back when the pane grows. With find closed the line stays.
+  ///
+  /// It reads frames, so it cannot prove how the parts look.
+  func testAShortPaneHidesTheFilterCountLineToKeepTheFindField() async throws {
+    let scratch = try Scratch(self)
+    var text = "city\n"
+    for index in 0..<1_234 { text += "Oslo \(index)\n" }
+
+    let file = try scratch.write("sales.csv", text)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 196, height: 96)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let filter = content.filterField
+
+    applet.session.setFilter("o")
+    _ = await eventually { !filter.count.isEmpty }
+    settle(window)
+
+    XCTAssertTrue(filter.isCountBelow, "the count has no line of its own to give up")
+    XCTAssertFalse(filter.countLabel.isHidden, "the line went with find closed")
+    XCTAssertTrue(listsCount(filter))
+
+    applet.showFind()
+    settle(window)
+
+    let editor = try XCTUnwrap(content.findRow.field.currentEditor())
+
+    for size in [(196, 96), (196, 400), (196, 96), (800, 400), (196, 96)] as [(CGFloat, CGFloat)] {
+      window.setContentSize(NSSize(width: size.0, height: size.1))
+      settle(window)
+
+      let context = "at \(size.0) by \(size.1)"
+      let short = size.1 == 96
+
+      XCTAssertEqual(content.bounds.size, NSSize(width: size.0, height: size.1), context)
+      XCTAssertTrue(
+        content.findRow.field.currentEditor() === editor, "the keyboard left \(context)")
+      XCTAssertEqual(filter.countLabel.isHidden, short, context)
+      XCTAssertEqual(listsCount(filter), !short, context)
+      assertFieldsWhole(content, context)
+    }
+
+    applet.content.hideFind()
+    settle(window)
+
+    XCTAssertFalse(filter.countLabel.isHidden, "closing find left the line hidden")
+    XCTAssertTrue(listsCount(filter))
+  }
+
+  /// Catches a workbook's sheet picker that pushes the find field past a short pane's edge, alone or
+  /// with the filter's count line. While the field would be cut, the picker goes and the sheet
+  /// shown stays. It comes back when the pane grows or find closes, and a focused picker that goes
+  /// does not keep the keyboard.
+  ///
+  /// It reads frames, so it cannot prove how the parts look.
+  func testAShortPaneHidesTheSheetPickerToKeepTheFindField() async throws {
+    let scratch = try Scratch(self)
+    let file = scratch.url.appendingPathComponent("book.xlsx")
+
+    try makeWorkbook([
+      (name: "Sales", rows: [["region"]] + Array(repeating: ["east"], count: 1_234)),
+      (name: "Costs", rows: [["item"], ["rent"]]),
+    ]).write(to: file)
+
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 196, height: 96)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let picker = content.sheetPicker
+
+    applet.showFind()
+    settle(window)
+
+    XCTAssertTrue(picker.isHidden, "the picker stayed with no filter")
+    assertFieldsWhole(content, "with no filter")
+
+    applet.session.setFilter("e")
+    _ = await eventually { !content.filterField.count.isEmpty }
+    settle(window)
+
+    for size in [(196, 96), (196, 400), (196, 96), (800, 400), (196, 96)] as [(CGFloat, CGFloat)] {
+      window.setContentSize(NSSize(width: size.0, height: size.1))
+      settle(window)
+
+      let context = "at \(size.0) by \(size.1)"
+      let short = size.1 == 96
+
+      XCTAssertEqual(content.bounds.size, NSSize(width: size.0, height: size.1), context)
+      XCTAssertEqual(picker.isHidden, short, context)
+      XCTAssertEqual(content.filterField.countLabel.isHidden, short, context)
+      XCTAssertEqual(applet.session.selectedSheet, "Sales", context)
+      XCTAssertEqual(picker.titleOfSelectedItem, "Sales", context)
+      assertFieldsWhole(content, context)
+    }
+
+    content.hideFind()
+    settle(window)
+
+    XCTAssertFalse(picker.isHidden, "closing find left the picker hidden")
+
+    window.setContentSize(NSSize(width: 196, height: 400))
+    applet.showFind()
+    settle(window)
+    XCTAssertTrue(window.makeFirstResponder(picker))
+
+    window.setContentSize(NSSize(width: 196, height: 96))
+    settle(window)
+
+    XCTAssertTrue(picker.isHidden)
+    XCTAssertFalse(window.firstResponder === picker, "a hidden picker kept the keyboard")
   }
 
   // MARK: Color math

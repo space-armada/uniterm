@@ -439,6 +439,7 @@ that file, and never on output that may be remote.
   surface protocol, per ADR-01, beside its open-URL action. A `file:` link is shown as its decoded path. A link with a
   query, a fragment, credentials, or characters that could show as another path is refused. Amended 2026-11-17; see
   Decision Log.
+  Changed by the user on 2026-12-31; see Decision Log.
 - The click is bound to the string that was shown. After the open, the opened descriptor's real path must match that
   string, after normalizing the system's links into `/private`, such as `/tmp` to `/private/tmp`, or the open is
   refused. A printed symlink to another file therefore opens nothing. Amended 2026-11-17; see Decision Log.
@@ -905,6 +906,7 @@ Amended 2026-11-17; see Decision Log.
 - Residual. The router and the viewer open the verified path by name again after the check. A same-user process that
   renames or replaces the path in between changes what opens. ADR-14 accepts this as no isolation from the user's own
   processes.
+  Changed by the user on 2026-12-31; see Decision Log.
 - The terminal applet's host gained `applet(_:open:)`. The default says the host cannot open files. The window posts the
   same message when its set has no router, and otherwise routes through the router the app gave the set.
 - No `test-cost` target exists in this repo. New and changed test classes ran in the package suite:
@@ -1514,6 +1516,16 @@ Amended 2026-11-03 and 2026-11-04; see Decision Log. Moved from M2. This milesto
   saved for its exact type, when that applet can open the extension. A choice saved for the extension's type still
   decides nothing. The answer is recorded under "Decided 2026-12-31" in
   `spec/bugs/20261228-open-with-refuses-a-file-that-open-accepts.md`.
+- 2026-12-31: Changed by the user. Two kinds of character that could show as another path now pass a click in one
+  case each. A joiner or a tag character passes inside a well-formed emoji sequence, and is refused elsewhere. A path
+  that holds U+FFFD is always refused, and the printed link now takes it, so the refusal names the whole text. See the
+  bug "a link in printed text stops at some characters and names another path".
+- 2026-12-31: Changed by the user. A clicked path opens only what was checked, or nothing. This follows the user's
+  standing rule under "Path Correctness" in `CLAUDE.md`, and it ends the residual recorded under M6 "As built". A
+  clicked file is read from what the check opened, also while a large batch holds every place for a checked file. A
+  clicked folder's device and inode go with the open. The File Explorer lists only that folder until it has listed it
+  once. A terminal's child compares the folder it entered with it, and starts nothing in another. A tab follows its
+  path afterwards, as any tab does. See the bug "a path clicked in a terminal is opened again after its check".
 
 ## References
 

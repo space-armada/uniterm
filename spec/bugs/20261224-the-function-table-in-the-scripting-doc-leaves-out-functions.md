@@ -1,6 +1,7 @@
 # The function table in `docs/scripting.md` leaves out registered functions
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** medium; one open design decision, the shape of the browser rows for helpers that are no command. See
 "Triage, 2026-12-31".
 **Observed:** 2026-12-24
@@ -229,3 +230,18 @@ For whoever builds it.
 The user answered on 2026-12-31: the helpers that are no command get one new table, keyed by helper, in a subsection
 of "Browser". Its columns say what each helper needs, takes, and answers. `capabilities` goes in it too. The command
 tables stay as they are. No design call is left open.
+
+## Fixed 2026-12-31
+
+`docs/scripting.md` has the thirteen rows in "The Functions": `api-version`, `post-status`, `read-clipboard`,
+`write-clipboard`, `wait-form`, `discard-form`, and the seven `ask` functions. A new table under "Browser" holds
+`capabilities`, `wait-for`, `each-event`, and the seven `await-` helpers.
+
+`ScriptFunctionDocsTests` fails when a function of the `uniterm` module has no row in "The Functions", or a browser or
+canvas helper is in no table of its module's sections. It also fails when such a table names a function the module does
+not have. It reads the names from the C name arrays, through `uniterm_janet_module_function` and the new
+`uniterm_janet_browser_function` and `uniterm_janet_canvas_function`. One of its tests imports `uniterm/browser` and
+`uniterm/canvas` and fails when an array differs from what a script sees. No names differed on 2026-12-31.
+
+The rule in `docs/interface-guidelines.md` now says that the `uniterm` module's functions have rows in "The Functions",
+and each other module's in that module's own section.

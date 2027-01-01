@@ -5,6 +5,7 @@ import DirectoryTestSupport
 import PaneModel
 import Preferences
 import ScriptHost
+import SourceAccess
 import StatusKit
 import Theme
 import XCTest
@@ -111,7 +112,8 @@ private final class PopOutAuthority: ControllerAuthority {
   func controllerName(_ id: UInt64) -> String? { "fake controller \(id)" }
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? { nil }
 }
 

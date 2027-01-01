@@ -154,6 +154,17 @@ final class TerminalLinkUITests: UnitermUITestCase {
       window.groups["pane-2"].textViews["terminal"].appears(timeout: 20),
       "the click opened no pane beside the first")
     XCTAssertFalse(app.windows["main-window-2"].exists, "the folder opened in a new window")
+
+    // The shell is held to the folder the click checked, so one that starts nothing here took
+    // another folder for it.
+    XCTAssertTrue(
+      waitFor(window.groups["pane-2"], timeout: 10) { $0 == "focused" },
+      "the new terminal did not take the focus. \(focusReport(app))")
+    app.typeText("echo ran > ran\n")
+
+    XCTAssertNotNil(
+      waitForFile(folder.appendingPathComponent("ran").path, timeout: 40),
+      "the clicked folder's terminal ran nothing in it")
   }
 
   /// Catches a click on a relative path that opens something, or fails without a word. The text is

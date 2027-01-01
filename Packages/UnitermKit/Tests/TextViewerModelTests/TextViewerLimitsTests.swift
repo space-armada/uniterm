@@ -32,8 +32,10 @@ final class TextViewerLimitsTests: XCTestCase {
     let limits = TextViewerLimits.standard
     let text = TextViewerLimits.CapViolation.length(limit: 4_000_000).message(fileName: "a.rtf")
 
-    XCTAssertTrue(text.contains("a.rtf"))
-    XCTAssertTrue(text.contains("4,000,000") || text.contains("4.000.000"))
+    // The length cap counts UTF-16 units, which no reader counts, so its message names no number.
+    XCTAssertEqual(
+      text,
+      "\u{201C}a.rtf\u{201D} is too long to show. The text viewer cannot show this much text.")
     XCTAssertTrue(
       limits.tooLargeMessage(fileName: "big.pdf", bytes: 300 << 20, format: .pdf).contains(
         "big.pdf"))

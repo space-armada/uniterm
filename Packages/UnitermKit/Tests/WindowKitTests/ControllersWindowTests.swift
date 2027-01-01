@@ -351,7 +351,7 @@ final class ControllersWindowTests: XCTestCase {
     let bare = ControllerReviewText.summary(
       UndeclaredReview(id: 2, name: "a.janet", capabilities: [], connection: 5, pid: 101))
 
-    XCTAssertTrue(bare.contains("no --allow capabilities"), bare)
+    XCTAssertTrue(bare.contains("no --allow Janet powers"), bare)
     XCTAssertFalse(ControllerReviewText.undeclaredChoices.contains("Trust"))
 
     let everything = ControllerReviewText.summary(

@@ -1,4 +1,5 @@
 import AppKit
+import PasteboardWrite
 
 /// Reads a command's line or output a piece at a time, from any thread.
 protocol TerminalCommandReader: Sendable {
@@ -20,6 +21,8 @@ protocol TerminalCommandReader: Sendable {
 final class TerminalCommandCopier {
   /// The rows one piece reads, which is how long one piece holds the terminal's lock.
   nonisolated static let chunkRows = 512
+
+  var textWriter = PasteboardTextWriter()
 
   private let pasteboard: NSPasteboard
   private let chunkRows: Int
@@ -136,9 +139,11 @@ final class TerminalCommandCopier {
       guard !text.isEmpty else { return .nothingToCopy }
       guard pasteboard.changeCount == changes else { return .clipboardChanged }
 
-      pasteboard.clearContents()
-
-      return pasteboard.setString(text, forType: .string) ? .copied(trimmed: trimmed) : .failed
+      switch textWriter.replace(pasteboard, with: text) {
+      case .written: return .copied(trimmed: trimmed)
+      case .takenByAnotherProgram: return .clipboardChanged
+      case .failed: return .failed
+      }
     }
   }
 }

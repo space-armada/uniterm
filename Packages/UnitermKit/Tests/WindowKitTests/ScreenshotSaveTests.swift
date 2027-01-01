@@ -1,11 +1,11 @@
 import AppKit
 import AppletKit
 import AppletTestSupport
-import AtomicFile
 import DirectoryTestSupport
 import PaneModel
 import XCTest
 
+@testable import AtomicFile
 @testable import WindowKit
 
 /// Save Screenshot As in a window, with the save panel, the clock, the screenshot folder, and the
@@ -137,6 +137,24 @@ final class ScreenshotSaveTests: XCTestCase {
     XCTAssertTrue(alerts[0].message.contains("keep.png"), alerts[0].message)
     XCTAssertEqual(try Data(contentsOf: target), Data("earlier".utf8))
     XCTAssertFalse(texts().contains { $0.contains("Saved") })
+  }
+
+  /// Catches an alert that says the earlier file is unchanged when it may be gone, or that does not
+  /// say where the new one was kept.
+  func testASaveThatDidNotFinishSaysWhereTheNewFileIs() async throws {
+    _ = try addCapturing()
+    let target = folder.appendingPathComponent("keep.png")
+    let failure = FileReplacement.NotFinished(
+      kept: folder.appendingPathComponent(".uniterm-kept"), reason: "Input/output error")
+    answer = { _ in target }
+    service.writeFile = { _, _, _ in .failure(failure) }
+
+    controller.dispatch(.saveScreenshot)
+
+    let alerted = await waitUntil { !self.alerts.isEmpty }
+
+    XCTAssertTrue(alerted)
+    XCTAssertEqual(alerts.first?.detail, failure.errorDescription)
   }
 
   /// Catches a save that replaces a file and drops its permissions.
@@ -362,7 +380,7 @@ final class ScreenshotSaveTests: XCTestCase {
     let elapsed = ContinuousClock().measure {
       large.deliverCopy(
         png, turn: ScreenshotCopyTurn(sequence: 1, changeCount: pasteboard.changeCount),
-        skipped: {}
+        skipped: {}, failed: {}
       ) { wrote = true }
     }
 

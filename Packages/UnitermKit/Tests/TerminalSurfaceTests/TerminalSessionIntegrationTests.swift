@@ -1,5 +1,7 @@
 import AppKit
 import DirectoryTestSupport
+import LookupWire
+import PasteboardWrite
 import ProcessInspection
 import ProcessTestSupport
 import TerminalTestSupport
@@ -619,6 +621,97 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   }
 
   /// Catches a pane that stays open after its shell ends.
+  private func identity(of folder: URL) throws -> LookupFolderID {
+    var info = stat()
+    guard stat(folder.path, &info) == 0 else { throw POSIXError(.ENOENT) }
+
+    return LookupFolderID(device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)
+  }
+
+  /// Starts a program that makes `ran` in the folder it is in, held to the folder `required`.
+  private func startHeld(
+    to required: LookupFolderID, in folder: URL
+  ) throws -> (refused: () -> Bool, exited: () -> Bool) {
+    var launch = TerminalLaunch.program(
+      ["/usr/bin/touch", "ran"], workingDirectory: .testing(folder.path),
+      fallbackDirectory: .testing(passedHome.path))
+    launch.requiredFolder = required
+
+    let session = host(
+      try engine.makeSession(
+        launch: launch, clipboardPolicy: .interactive,
+        area: TerminalArea(filling: window.contentView!)))
+    let seen = Tally()
+    session.onEvent = { seen.take($0) }
+
+    return ({ seen.refusals > 0 }, { seen.exits > 0 })
+  }
+
+  /// The control for the test below: the folder that was checked is the one the program runs in.
+  func testAProgramRunsInTheFolderItIsHeldTo() async throws {
+    let folder = sandbox.appending(path: "work")
+    let session = try startHeld(to: identity(of: folder), in: folder)
+
+    try await waitUntil("the program ends", { session.exited() })
+
+    XCTAssertFalse(session.refused())
+    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "ran").path))
+  }
+
+  /// Catches a program, or a shell, started by path in whatever folder took the place of the one
+  /// that was checked. Nothing runs, and the session says why.
+  func testNothingRunsInAFolderThatTookTheHeldOnesPlace() async throws {
+    let folder = sandbox.appending(path: "work")
+    let other = sandbox.appending(path: "other")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let required = try identity(of: folder)
+
+    try FileManager.default.moveItem(at: folder, to: sandbox.appending(path: "moved"))
+    try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: other)
+
+    let session = try startHeld(to: required, in: folder)
+
+    try await waitUntil("the refusal", { session.refused() && session.exited() })
+
+    for place in [other, sandbox.appending(path: "moved"), passedHome] {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: place.appending(path: "ran").path))
+    }
+  }
+
+  /// Catches the same with the held folder gone, where the launch would otherwise fall to home.
+  func testNothingRunsInTheFallbackWhenTheHeldFolderIsGone() async throws {
+    let folder = sandbox.appending(path: "work")
+    let required = try identity(of: folder)
+    try FileManager.default.removeItem(at: folder)
+
+    let session = try startHeld(to: required, in: folder)
+
+    try await waitUntil("the refusal", { session.refused() && session.exited() })
+
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: passedHome.appending(path: "ran").path))
+  }
+
+  /// A login shell goes through `login`, which must leave it in the folder the child checked.
+  func testALoginShellStartsInTheFolderItIsHeldTo() async throws {
+    let folder = sandbox.appending(path: "work")
+    var launch = TerminalLaunch.loginShell(
+      workingDirectory: .testing(folder.path), fallbackDirectory: .testing(passedHome.path),
+      environment: ["HOME": sandbox.appending(path: "home").path])
+    launch.requiredFolder = try identity(of: folder)
+
+    let session = host(
+      try engine.makeSession(
+        launch: launch, clipboardPolicy: .interactive,
+        area: TerminalArea(filling: window.contentView!)))
+
+    try run("touch ran", in: session)
+
+    try await waitUntil("the shell runs in the folder") {
+      FileManager.default.fileExists(atPath: folder.appending(path: "ran").path)
+    }
+  }
+
   func testShellExitEmitsExited() async throws {
     let session = try startShell()
     var exited = false
@@ -674,6 +767,39 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     try await waitUntil("the pasted command's output") { self.screen(session).contains("P:42:") }
   }
 
+  /// Catches a selection copy, or a program's OSC 52 write, that fails with no word.
+  func testAFailedClipboardWriteReachesTheProtocol() async throws {
+    let session = try startShell()
+    let view = try XCTUnwrap(session as? GhosttySurfaceView)
+    var failures: [TerminalClipboardWriteFailure] = []
+    session.onEvent = { event in
+      if case .clipboardWriteFailed(let failure) = event { failures.append(failure) }
+    }
+    try await waitUntil("an idle prompt") { !session.isRunningSomething }
+
+    view.textWriter.setString = { _, _ in false }
+    session.perform(.selectAll)
+    session.perform(.copy)
+    try await waitUntil("the failed selection copy") { failures.count == 1 }
+
+    view.textWriter.setString = { _, board in
+      board.clearContents()
+      return false
+    }
+
+    let encoded = Data("from a program".utf8).base64EncodedString()
+
+    try run("printf '\\033]52;c;\(encoded)\\a'", in: session)
+    try await waitUntil("the failed program write") { failures.count == 2 }
+
+    XCTAssertEqual(
+      failures,
+      [
+        TerminalClipboardWriteFailure(fromProgram: false, takenByAnotherProgram: false),
+        TerminalClipboardWriteFailure(fromProgram: true, takenByAnotherProgram: true),
+      ])
+  }
+
   /// Catches OSC 9 and OSC 777 notifications that do not reach the protocol.
   func testNotificationsReachTheProtocol() async throws {
     let session = try startShell()
@@ -698,11 +824,15 @@ final class TerminalSessionIntegrationTests: XCTestCase {
   private final class Tally {
     var notes: [String] = []
     var dropped = 0
+    var refusals = 0
+    var exits = 0
 
     func take(_ event: TerminalEvent) {
       switch event {
       case .notification(let title, let body): notes.append("\(title)|\(body)")
       case .notificationsDropped(let count): dropped += count
+      case .startFolderRefused: refusals += 1
+      case .exited: exits += 1
       default: break
       }
     }
@@ -1962,6 +2092,147 @@ final class TerminalSessionIntegrationTests: XCTestCase {
 
     try point(session, row: 10, column: 3, type: .mouseMoved)
     try await waitUntil("the pointer leaving the link") { hovers.last == .some(nil) }
+  }
+
+  /// Catches a printed path that links as a shorter one, or takes what follows it. The pattern runs
+  /// over the cells of a real surface, where a wide character holds two and a joined emoji spans
+  /// several.
+  func testAPrintedPathLinksWholeThroughSymbolsAndEmoji() async throws {
+    let session = try startShell()
+
+    var hovers: [String?] = []
+    var directories = 0
+    session.onEvent = { event in
+      switch event {
+      case .linkHovered(let text): hovers.append(text)
+      case .workingDirectoryChanged: directories += 1
+      default: break
+      }
+    }
+
+    try await waitUntil("an idle prompt") { !session.isRunningSomething && directories > 0 }
+
+    // Every byte is an octal escape, so the command line holds none of the text it prints.
+    func escaped(_ bytes: [UInt8]) -> String {
+      bytes.map { "\\" + String($0, radix: 8) }.joined()
+    }
+
+    func line(_ printed: String, _ linked: String) -> (bytes: [UInt8], linked: String) {
+      (Array(printed.utf8), linked)
+    }
+
+    func whole(_ path: String) -> (bytes: [UInt8], linked: String) { line(path, path) }
+
+    let lines: [(bytes: [UInt8], linked: String)] = [
+      whole("/tmp/u/report\u{1F389}.txt"),
+      whole("/tmp/u/50\u{B0}/a\u{2192}b.csv"),
+      whole("/tmp/u/\u{1F469}\u{200D}\u{1F4BB}.txt"),
+      whole("/tmp/u/\u{2764}\u{FE0F}\u{1F44D}\u{1F3FD}.txt"),
+      whole("/tmp/u/\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.txt"),
+      (Array("/tmp/u/a".utf8) + [0xFF], "/tmp/u/a\u{FFFD}"),
+      whole("/tmp/u/b\u{FFFD}.txt"),
+      line("/tmp/u/build \u{2713} done", "/tmp/u/build"),
+      line("/tmp/u/a.txt \u{2192}/tmp/u/b.txt", "/tmp/u/a.txt"),
+      line("/tmp/u/build \u{2713}done", "/tmp/u/build"),
+      line("/tmp/u/My \u{1F389}Party", "/tmp/u/My"),
+      whole("/tmp/u/My Party\u{1F389}/x.jpg"),
+      line("/tmp/u/x.txt\u{2502}next", "/tmp/u/x.txt"),
+      line("/tmp/u/end\u{1F389}", "/tmp/u/end"),
+      (Array("/tmp/u/My ".utf8) + [0xFF] + Array("x.txt".utf8), "/tmp/u/My \u{FFFD}x.txt"),
+      whole("/tmp/u/a \u{FFFD} b"),
+    ]
+
+    let printed = lines.flatMap { $0.bytes + [UInt8(ascii: "\n")] } + Array("links-printed".utf8)
+
+    try run("printf '\\033[H\\033[2J\(escaped(printed))\\n'", in: session)
+    try await waitUntil("the printed lines") { self.screen(session).contains("links-printed") }
+
+    for (row, entry) in lines.enumerated() {
+      hovers = []
+
+      // libghostty reports a hover once the pointer has moved across cells.
+      var column = 3
+
+      do {
+        try await waitUntil("the hover over row \(row)", timeout: .seconds(10)) {
+          column = column == 3 ? 4 : 3
+          try? self.point(session, row: row, column: column, type: .mouseMoved)
+          return hovers.compactMap { $0 }.last?.utf8.elementsEqual(entry.linked.utf8) == true
+        }
+      } catch {
+        XCTFail(
+          "row \(row) expected \(entry.linked.debugDescription), hovers were \(hovers.debugDescription)"
+        )
+      }
+
+      // The row after the marker holds no link.
+      try point(session, row: lines.count + 1, column: 3, type: .mouseMoved)
+      try await waitUntil("the pointer leaving row \(row)") { hovers.last != .some(entry.linked) }
+    }
+  }
+
+  /// Catches a hover on a real surface over text that is not the path it shows: the rest of a path
+  /// that was cut short, or a name the link would stop partway through. The click opens what the
+  /// hover names.
+  func testAPrintedPathNeverNamesAnotherPath() async throws {
+    let session = try startShell()
+
+    var hovers: [String?] = []
+    var directories = 0
+    session.onEvent = { event in
+      switch event {
+      case .linkHovered(let text): hovers.append(text)
+      case .workingDirectoryChanged: directories += 1
+      default: break
+      }
+    }
+
+    try await waitUntil("an idle prompt") { !session.isRunningSomething && directories > 0 }
+
+    let sentinel = "/tmp/u/sentinel"
+    let lines: [(printed: String, column: Int, linked: String?)] = [
+      ("\u{1F389}/x.txt", 4, nil),
+      ("$(pwd)/x.txt", 8, nil),
+      ("host:/tmp/u/x.txt", 9, nil),
+      ("/tmp/u/Copy (2)/c.txt", 17, nil),
+      ("/tmp/u/My \u{1F389}Party/x.jpg", 14, nil),
+      ("/tmp/u/a'/b.txt", 11, nil),
+      ("/tmp/u/My\\ File.txt", 3, nil),
+      ("/tmp/u/photo[1].jpg", 3, nil),
+      ("~/.config/My App/config", 3, "~/.config/My App/config"),
+      ("src/a.ts(3,5): error", 3, "src/a.ts"),
+      ("--out=/tmp/u/o.txt", 9, "/tmp/u/o.txt"),
+      ("[\"/tmp/u/a.c\",\"/tmp/u/b.c\"]", 18, "/tmp/u/b.c"),
+    ]
+
+    // Every byte is an octal escape, so the command line holds none of the text it prints.
+    let printed = Array(
+      (lines.map(\.printed) + [sentinel, "links-printed"]).joined(separator: "\n").utf8)
+    let escaped = printed.map { "\\" + String($0, radix: 8) }.joined()
+
+    try run("printf '\\033[H\\033[2J\(escaped)\\n'", in: session)
+    try await waitUntil("the printed lines") { self.screen(session).contains("links-printed") }
+
+    func hover(row: Int, column: Int, until reached: @escaping () -> Bool) async throws {
+      var offset = 0
+
+      try await waitUntil("the hover over row \(row)", timeout: .seconds(10)) {
+        offset = offset == 0 ? 1 : 0
+        try? self.point(session, row: row, column: column + offset, type: .mouseMoved)
+        return reached()
+      }
+    }
+
+    for (row, entry) in lines.enumerated() {
+      do {
+        try await hover(row: lines.count, column: 3) { hovers.last == .some(sentinel) }
+        try await hover(row: row, column: entry.column) { hovers.last != .some(sentinel) }
+
+        XCTAssertEqual(hovers.last ?? nil, entry.linked, "row \(row): \(entry.printed)")
+      } catch {
+        XCTFail("row \(row): \(entry.printed), hovers were \(hovers.debugDescription)")
+      }
+    }
   }
 
   /// Catches a closed session's queued exit reaching the session that reuses its address.

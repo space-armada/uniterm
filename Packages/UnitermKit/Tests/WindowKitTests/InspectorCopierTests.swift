@@ -1,5 +1,6 @@
 import AppKit
 import AppletKit
+import PasteboardWrite
 import XCTest
 
 @testable import WindowKit
@@ -149,5 +150,94 @@ final class InspectorCopierTests: XCTestCase {
       InspectorCopier.text(of: .json(.array([.string("x\ny")]))), "[\n  \"x\\ny\"\n]")
     XCTAssertEqual(InspectorCopier.text(of: .bytes(Data([0xFF, 0x41]))), "ff 41")
     XCTAssertEqual(InspectorCopier.text(of: .bytes(Data("hi".utf8))), "hi")
+  }
+
+  /// Catches a Copy that counts a failed write as written and says nothing, and one that gives the
+  /// same words when another program took the clipboard.
+  func testAFailedWriteIsReportedByItsCause() async {
+    var said: [String] = []
+    let copier = InspectorCopier(pasteboard: board, report: { said.append($0) })
+
+    copier.textWriter.setString = { _, _ in false }
+    await copier.copy(.text("A")).value
+
+    copier.textWriter.setString = { _, board in
+      board.clearContents()
+      board.setString("another program's", forType: .string)
+      return false
+    }
+    await copier.copy(.text("B")).value
+
+    XCTAssertEqual(
+      said,
+      [
+        "The value could not be copied.",
+        "Nothing was copied. The clipboard changed while the value was being copied.",
+      ])
+    XCTAssertEqual(copier.written, 0)
+    XCTAssertEqual(board.string(forType: .string), "another program's")
+  }
+
+  /// Catches a Copy of a value with no JSON form that ends with no word, or that empties the
+  /// clipboard and counts as written. A number that is not finite has none. The default render
+  /// runs, and a press that a later one replaced stays silent.
+  func testAValueThatCannotBeEncodedIsReportedAndNothingIsWritten() async {
+    var said: [String] = []
+    let copier = InspectorCopier(pasteboard: board, report: { said.append($0) })
+    let refused = "The value could not be copied. It could not be written as JSON."
+
+    board.clearContents()
+    board.setString("the user's own copy", forType: .string)
+
+    await copier.copy(.undo(AppletUndoState(Double.nan))).value
+    XCTAssertEqual(said, [refused])
+
+    await copier.copy(.json(.array([.number(.infinity)]))).value
+    XCTAssertEqual(said, [refused, refused])
+
+    XCTAssertEqual(board.string(forType: .string), "the user's own copy")
+    XCTAssertEqual(copier.written, 0)
+
+    let replaced = copier.copy(.undo(AppletUndoState(Double.nan)))
+    let latest = copier.copy(.text("B"))
+
+    await replaced.value
+    await latest.value
+
+    XCTAssertEqual(said, [refused, refused])
+    XCTAssertEqual(board.string(forType: .string), "B")
+  }
+
+  /// Catches a Copy dropped with no word because the clipboard changed while its text was made,
+  /// and one that speaks for a press a later press replaced.
+  func testADropForAChangedClipboardIsReportedAndASupersededPressIsNot() async {
+    let gate = Gate()
+    var said: [String] = []
+    let copier = InspectorCopier(
+      pasteboard: board,
+      render: { value in
+        guard case .text(let key) = value else { return nil }
+
+        await gate.wait(for: key)
+
+        return "copied \(key)"
+      }, report: { said.append($0) })
+
+    let first = copier.copy(.text("A"))
+    let second = copier.copy(.text("B"))
+
+    await gate.release("A")
+    await first.value
+
+    XCTAssertEqual(said, [])
+
+    board.clearContents()
+    board.setString("the user's own copy", forType: .string)
+    await gate.release("B")
+    await second.value
+
+    XCTAssertEqual(
+      said, ["Nothing was copied. The clipboard changed while the value was being read."])
+    XCTAssertEqual(board.string(forType: .string), "the user's own copy")
   }
 }

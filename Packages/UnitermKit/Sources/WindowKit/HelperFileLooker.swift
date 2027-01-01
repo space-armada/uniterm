@@ -13,9 +13,44 @@ public enum HelperFileLooker {
 
   /// A looker for a path that a pane showed as text. The path must name the file or folder itself,
   /// with no link anywhere on it, or nothing opens, since a program chose the text and the user
-  /// read only that. One open of the helper is both the check and what the viewer reads.
+  /// read only that. One open of the helper is both the check and what the viewer reads. A folder is
+  /// opened again by its path to list it or start in it, so what it is goes with the open, and
+  /// another folder there by then is refused.
   public static func shown(over pool: LookupPool) -> FileLooker {
     { file, again in await look(atShown: file, again: again, over: pool) }
+  }
+
+  /// A looker for a download to show in Finder. Only what is there is asked, with every link
+  /// followed, and nothing is opened.
+  public static func revealLooker(over pool: LookupPool) -> RevealLooker {
+    { file, again in await look(toReveal: file, again: again, over: pool) }
+  }
+
+  private static func look(toReveal file: URL, again: Bool, over pool: LookupPool) async
+    -> RevealLook
+  {
+    guard let path = LookupPath(file.path) else { return .unchecked(systemReason(EINVAL)) }
+
+    let answer = await pool.answer(
+      .info(path, followsLink: true), for: .noPane, skippingRestartWait: again)
+
+    switch answer {
+    case .yes(.info):
+      return .there
+
+    case .no(.posix(let code)):
+      return refusal(for: .posix(code)) == .missing ? .missing : .unchecked(systemReason(code))
+
+    case .unchecked(let reason):
+      return .unchecked(reason.message)
+
+    case .yes, .no:
+      return .unchecked(LookupUnchecked.failed(EPROTO).message)
+    }
+  }
+
+  private static func systemReason(_ code: Int32) -> String {
+    "\(String(cString: strerror(code)))."
   }
 
   private static func look(atShown file: URL, again: Bool, over pool: LookupPool) async -> FileLook
@@ -38,9 +73,13 @@ public enum HelperFileLooker {
 
       let look = found(opened.info, at: reached, checked: checked(opened))
 
-      if case .refused = look { return .refused(.nothingThere) }
+      guard case .found(var facts) = look else { return .refused(.nothingThere) }
 
-      return look
+      if facts.kind == .folder {
+        facts.folder = LookupFolderID(device: opened.info.device, inode: opened.info.inode)
+      }
+
+      return .found(facts)
 
     case .yes(.link), .no(.posix(ELOOP)):
       return .refused(.leadsElsewhere)

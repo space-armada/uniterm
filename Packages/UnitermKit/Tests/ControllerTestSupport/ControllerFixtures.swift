@@ -86,7 +86,7 @@ public enum ControllerFixtures {
     ("unknown-permission", "\"everything\" is not one this uniterm knows"),
     ("format-one-pane-control", "format 1 is not one this uniterm reads"),
     ("format-two-versioned", "format 2 is not one this uniterm reads"),
-    ("versioned-permission", "the pane-control permission names a version"),
+    ("versioned-permission", "the pane-control power names a version"),
     ("browser-navigation-with-field", "only path-read takes directories"),
     ("host-launch-relative", "executable must be an absolute path"),
     ("duplicate-kind", "pane-control is listed twice"),

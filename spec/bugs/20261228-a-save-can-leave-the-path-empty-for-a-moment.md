@@ -1,6 +1,7 @@
 # A save can leave the path empty for a moment, even when saves take turns
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** a save of a file a person chose is atomic, so the file is whole, old or new, per the doc comment at
 `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift:3-4`,
 `spec/proposals/UTERM-016-map-pin-editing.md:168`, and `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md:133-137`
@@ -284,3 +285,39 @@ The user answered on 2026-12-31:
 
 No design call is left open. The gap on an SMB share stays with either call, and needs a bug of its own when this one
 closes.
+
+## Fix note, 2026-12-31
+
+`FileReplacement` replaces an existing file by one `rename(2)` of the staged file over it. The new
+`Packages/UnitermKit/Sources/AtomicFile/CarriedMetadata.swift` first puts on the staged file what `replaceItemAt` gave
+the new file. On the host, macOS 27.0, that was the mode, the group when the user is in it, the old access list and no
+other, the creation time, the `UF_TRACKED` flag, and each attribute that `xattr_preserve_for_intent` keeps for a save.
+The hidden flag is cleared, as `replaceItemAt` cleared it. This follows "takes what `replaceItemAt` gives it today"
+over the line in "Critique 2026-12-31" that keeps the flag.
+
+The write check is `access(path, W_OK)`. The other changes are in `FileReplacement.swift`, with tests in
+`Packages/UnitermKit/Tests/AtomicFileTests/ReplacedFileTests.swift` and `FileReplacementTests.swift`, and a Decision Log
+entry in UTERM-054.
+
+What a user sees change:
+
+- A program that opens a file on a local drive during a save finds the old file or the new one.
+- A pipe, a socket, or a device that a person agrees to replace is refused as not a file.
+- A folder that takes the name after the last look is refused as a folder.
+- A save succeeds in a folder whose inherited entries forbid changing or deleting the files made in it, when the old
+  file has no such entry.
+
+The gap on an SMB share stays, as
+[a save on an SMB share](20261231-a-save-on-an-smb-share-can-leave-the-file-unopenable-for-a-moment.md) records.
+The new code was not run against a share. A compressed file, a real document identifier, and a system attribute such as
+`com.apple.macl` set by macOS itself were not checked.
+
+2026-12-31, later: a save now keeps the hidden flag. `CarriedMetadata.swift` sets `UF_HIDDEN` on the staged file when
+the old file has it, in the same best-effort call as `UF_TRACKED`, so a volume that refuses the flag does not fail the
+save. The flag also covers a file hidden by the Finder's invisible bit in `com.apple.FinderInfo`: on macOS 27.0 the
+file system set `UF_HIDDEN` when that bit was set. The attribute itself is still dropped.
+
+## Decided 2026-12-31, after the fix, on the hidden flag
+
+The user answered on 2026-12-31: a save keeps the old file's hidden flag. This departs from "what `replaceItemAt`
+gives it today" for this flag alone. It is built as a change of its own after the fix.

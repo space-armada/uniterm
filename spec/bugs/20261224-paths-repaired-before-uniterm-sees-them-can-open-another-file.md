@@ -129,3 +129,9 @@ The text case stays as the 2026-12-28 triage found it. It can change: the link p
 leaves open whether the pattern takes U+FFFD. A pattern that takes it makes the text case reachable.
 
 Still needed to settle the URL case: a network mount that serves such a name, then an open panel pick and a Finder drop.
+
+## Out of date since 2026-12-31
+
+This file says a printed link stops before U+FFFD. Since "Link a printed path through symbols and emoji", the link
+takes U+FFFD, and a click on such a link is refused with a reason. That is this file's second option, for text on
+screen. The rest of this file is not rechecked.

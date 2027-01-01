@@ -6,6 +6,7 @@ import ExecDriver
 import ExecTestSupport
 import LayoutKit
 import PaneModel
+import PasteboardWrite
 import ScriptHost
 import ScriptWire
 import SourceAccess
@@ -85,6 +86,43 @@ final class ConsentWindowTests: XCTestCase {
 
     XCTAssertEqual(controller.execAttachments[pane]?.clipboardGrants, [])
     XCTAssertTrue(fixture.windows.permissionRequests.denials.isEmpty, "a run's denial outlived it")
+  }
+
+  /// Catches a driver told that a write landed when it did not.
+  func testADriverIsToldOfAWriteThatFailed() async throws {
+    let fixture = try makeFixture()
+    let clipboard = MemoryClipboard(text: "synthetic clipboard")
+
+    clipboard.writeOutcome = .takenByAnotherProgram
+    fixture.windows.clipboard = clipboard
+
+    let controller = try fixture.openWindow()
+    let pane = controller.focusedPane
+    let message = #"{"type":"clipboard-write","text":"from the driver"}"#
+
+    try controller.declareExecDriver(fixture.declaration("script", [message]), for: pane)
+    await controller.runSettled(pane)
+    fixture.windows.launchAuthority.decide(
+      try XCTUnwrap(fixture.windows.launchAuthority.requests.first?.id), .allowOnce)
+
+    let writeTitle = ControllerPermissionText.write
+
+    try await waitUntil("the write waits") { self.row(fixture, writeTitle) != nil }
+
+    fixture.windows.permissionRequests.decide(
+      try XCTUnwrap(row(fixture, writeTitle)?.id), .allowOnce)
+
+    let history = { controller.statusCenter.history.map(\.text) }
+
+    try await waitUntil("the driver's log of the reply") {
+      history().contains { $0.contains("got reply") || $0.contains("got error") }
+    }
+
+    XCTAssertTrue(history().contains { $0.contains("got error failed") }, "\(history())")
+    XCTAssertTrue(
+      history().contains {
+        $0.contains("Another program took the clipboard, so the text was not copied.")
+      }, "\(history())")
   }
 
   /// Catches a driver that owns no group and keeps its Allow for This Run clipboard grant with no

@@ -259,7 +259,8 @@ final class DataViewerTabBehaviorTests: XCTestCase {
 
     let popover = ValuePopover(
       ValueRequest(text: "whole", title: "key", rect: .zero, anchor: firstView),
-      palette: applet.palette, pasteboard: NSPasteboard(name: .init("uniterm-test-\(UUID())")))
+      palette: applet.palette, pasteboard: NSPasteboard(name: .init("uniterm-test-\(UUID())")),
+      report: { _ in })
     first.valuePopover = popover
 
     applet.select(second)

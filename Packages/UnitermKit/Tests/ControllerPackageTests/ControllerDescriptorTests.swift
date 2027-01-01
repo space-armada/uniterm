@@ -199,6 +199,17 @@ final class ControllerDescriptorTests: XCTestCase {
       ])
   }
 
+  /// Catches a refusal of a native entry's Janet power that says only Janet entries declare
+  /// powers. A native entry declares every other kind.
+  func testANativeEntryIsRefusedAJanetPowerByThatName() throws {
+    let list = try StrictJSONReader.parse(
+      Data(#"[{"kind": "capability", "name": "fs-read"}]"#.utf8), maxBytes: 1024)
+
+    XCTAssertThrowsError(try ControllerPermissionReader.read(list, allowsCapabilities: false)) {
+      XCTAssertTrue("\($0)".contains("only a Janet entry declares Janet powers"), "\($0)")
+    }
+  }
+
   /// Catches a reader that takes a permission's version after the reset, whatever the number. A
   /// permission always means what the running uniterm says, so a version in a descriptor is an
   /// author's mistake that the reader names.
@@ -212,7 +223,7 @@ final class ControllerDescriptorTests: XCTestCase {
             #"{"format": 0, "id": "dev.uniterm.fixture.two", "name": "X", "entry": {"kind": "janet", "path": "main.janet"}, "files": \#(files), "permissions": [{"kind": "ask-user", "version": \#(version)}]}"#
               .utf8)), version
       ) { error in
-        XCTAssertTrue("\(error)".contains("ask-user permission names a version"), "\(error)")
+        XCTAssertTrue("\(error)".contains("ask-user power names a version"), "\(error)")
       }
     }
   }

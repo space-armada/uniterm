@@ -20,19 +20,19 @@ public enum DownloadName {
 
   /// A name safe to create in the Downloads folder. A separator or another reserved character
   /// becomes an underscore, so `../x` cannot climb out of the folder and keeps its readable tail.
-  /// Control characters, format characters such as zero-width marks and the byte order mark, line
-  /// and paragraph separators, and the invisible filler letters are dropped. Every kind of space
-  /// becomes one plain space, and a run of spaces becomes one, so a long gap cannot push the real
-  /// extension out of view. Leading dots and spaces, and trailing dots and spaces, are trimmed. An
-  /// empty result is `download`. A name over `maximumBytes` is cut in its stem and keeps its
-  /// extension.
+  /// What `ShownName` reads as showing nothing is dropped. Every kind of space becomes one plain
+  /// space, and a run of spaces becomes one, so a long gap cannot push the real extension out of
+  /// view. Leading dots and spaces, and trailing dots and spaces, are trimmed. An empty result is
+  /// `download`, and a stem that showed nothing before an extension is `download` too, so the file
+  /// keeps its type. A name over `maximumBytes` is cut in its stem and keeps its extension.
+  ///
+  /// The trim reads scalars, as the file system does, so a dot goes even when a character joins it to
+  /// what stands beside it. A combining mark left at the start is kept.
   public static func sanitize(_ suggested: String) -> String {
     var scalars = String.UnicodeScalarView()
     var lastWasSpace = false
 
-    for scalar in suggested.unicodeScalars {
-      if isInvisible(scalar) { continue }
-
+    for scalar in ShownName.scalars(of: suggested) {
       if scalar.properties.generalCategory == .spaceSeparator {
         if !lastWasSpace { scalars.append(" ") }
 
@@ -49,13 +49,17 @@ public enum DownloadName {
       }
     }
 
+    let isOnlyExtension = hasBlankStem(suggested)
+
+    while let first = scalars.first, isTrimmed(first) { scalars.removeFirst() }
+
+    while let last = scalars.last, isTrimmed(last) { scalars.removeLast() }
+
     var name = String(scalars)
 
-    while let first = name.first, first == "." || first == " " { name.removeFirst() }
-
-    while let last = name.last, last == "." || last == " " { name.removeLast() }
-
     guard !name.isEmpty else { return fallback }
+
+    if isOnlyExtension { name = "\(fallback).\(name)" }
 
     return cut(name)
   }
@@ -89,45 +93,40 @@ public enum DownloadName {
     }
 
     let room = maximumBytes - ext.utf8.count
-    var kept = ""
+    var kept = ShownName.prefix(stem, maximumBytes: room)
 
-    for character in stem {
-      guard kept.utf8.count + String(character).utf8.count <= room else { break }
+    while let last = kept.unicodeScalars.last, isTrimmed(last) { kept.unicodeScalars.removeLast() }
 
-      kept.append(character)
-    }
-
-    while let last = kept.last, last == "." || last == " " { kept.removeLast() }
-
-    return kept.isEmpty ? fallback : kept + ext
+    return (kept.isEmpty ? fallback : kept) + ext
   }
 
   /// The stem and the extension with its dot. A dot at the start or end is not an extension
-  /// separator.
+  /// separator. The dot is found as a scalar, as the file system reads it.
   private static func split(_ name: String) -> (stem: String, ext: String) {
-    guard let dot = name.lastIndex(of: "."), dot != name.startIndex,
-      name.index(after: dot) != name.endIndex
+    let scalars = name.unicodeScalars
+
+    guard let dot = scalars.lastIndex(of: "."), dot != scalars.startIndex,
+      scalars.index(after: dot) != scalars.endIndex
     else { return (name, "") }
 
-    return (String(name[..<dot]), String(name[dot...]))
+    return (String(scalars[..<dot]), String(scalars[dot...]))
   }
 
-  /// Scalars that show nothing, or reorder what shows. The general categories cover controls,
-  /// format characters, and the line and paragraph separators. The fillers and the blank braille
-  /// pattern are letters and symbols that draw as blank.
-  private static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
-    switch scalar.properties.generalCategory {
-    case .control, .format, .lineSeparator, .paragraphSeparator:
-      return true
+  /// True when what stands before the last dot shows nothing, such as a filler letter. Plain spaces
+  /// alone do not count, since they are trimmed like the dot itself.
+  private static func hasBlankStem(_ name: String) -> Bool {
+    let scalars = name.unicodeScalars
 
-    default:
-      break
-    }
+    guard let dot = scalars.lastIndex(of: ".") else { return false }
 
-    switch scalar.value {
-    case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800: return true
-    default: return false
-    }
+    let stem = scalars[..<dot]
+    let shown = ShownName.scalars(of: String(stem))
+
+    return shown.count < stem.count && shown.allSatisfy(\.properties.isWhitespace)
+  }
+
+  private static func isTrimmed(_ scalar: Unicode.Scalar) -> Bool {
+    scalar == "." || scalar == " "
   }
 }
 
@@ -149,20 +148,27 @@ public enum DownloadMessage {
   public static func moved(_ name: String) -> String {
     "Could not show \(AddressDisplay.bounded(name)). It was moved or deleted."
   }
+
+  public static func notShown(_ name: String, reason: String) -> String {
+    "Could not show \(AddressDisplay.bounded(name)). \(AddressDisplay.bounded(reason))"
+      .trimmingCharacters(in: .whitespaces)
+  }
 }
 
 /// A page's own words, made fit for a question. A page chooses its tab title, so the dialog that
 /// names a tab drops bidirectional controls, turns other control characters and runs of
-/// whitespace into one space, and cuts the result.
+/// whitespace into one space, and cuts the result. A title that then shows nothing is no title.
 public enum RunningLabel {
   public static let maximumCharacters = 80
 
   public static func clean(_ text: String, fallback: String) -> String {
-    let words = AddressDisplay.bounded(text)
-      .split(whereSeparator: \.isWhitespace)
+    // Split by scalar, so a mark after a space is not taken for part of the space.
+    let words = AddressDisplay.bounded(text).unicodeScalars
+      .split(whereSeparator: \.properties.isWhitespace)
+      .map { String($0) }
       .joined(separator: " ")
 
-    guard !words.isEmpty else { return fallback }
+    guard ShownName.showsSomething(words) else { return fallback }
 
     guard words.count > maximumCharacters else { return words }
 

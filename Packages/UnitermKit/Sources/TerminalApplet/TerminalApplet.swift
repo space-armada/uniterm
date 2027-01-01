@@ -2,7 +2,9 @@ import AppKit
 import AppletKit
 import BrowserModel
 import DirectoryResolution
+import LookupWire
 import OSLog
+import SourceAccess
 import StatusKit
 import TerminalSurface
 import Theme
@@ -55,6 +57,10 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     /// Why the tab's folder could not be checked, while the tab offers Try Again. Nil while it
     /// waits for an answer. A check that starts by itself leaves it in place until it answers.
     var unchecked: UncheckedFolder?
+
+    /// The folder a click checked, which the tab's shell may start in and no other. Nil for any
+    /// other tab, and once the user chose home instead.
+    var clickedFolder: ClickedFolder?
 
     /// How many checks uniterm has made by itself since the user last asked, and when the next may
     /// start.
@@ -174,6 +180,13 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
       refreshRecord()
     }
 
+    /// Waits again for `path`, after its session started nothing.
+    func waitAgain(for path: String) {
+      start = .waiting(DirectoryHint(reported: path, starting: path))
+      workingDirectory = path
+      refreshRecord()
+    }
+
     /// Takes the launch the session starts from, and the directory it starts in.
     func started(from launch: TerminalLaunch) {
       start = .ready(launch)
@@ -221,11 +234,22 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
   /// A folder that could not be checked, or is not there, and why the tab still waits.
   struct UncheckedFolder: Equatable {
     static let goneReason = "No folder is at this path now."
+    static let refusedReason =
+      "It is not the folder that was clicked, so nothing was started there."
 
     var path: String
     var reason: String
     var isGone = false
     var answers = false
+
+    /// A refusal, which no check uniterm makes by itself tries again.
+    var isRefused = false
+  }
+
+  /// A folder as a click checked it: the path it showed, and what was there.
+  struct ClickedFolder {
+    var path: String
+    var folder: LookupFolderID
   }
 
   /// Where a tab is in starting its session.
@@ -477,6 +501,21 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
       directories: directories, scrollbackStore: scrollbackStore)
   }
 
+  /// A shell in the folder of a routed source. It starts as a held start does, once `startDirectory`
+  /// was checked. A clicked source's shell starts only in the folder the click checked.
+  public convenience init(
+    engine: any TerminalEngine, opening source: SourceFile, startDirectory: String,
+    directories: DirectoryResolver, scrollbackStore: ScrollbackStore? = nil
+  ) {
+    self.init(
+      engine: engine, start: .held(startDirectory), directories: directories,
+      scrollbackStore: scrollbackStore)
+
+    tabs[0].clickedFolder = source.clickedFolder.map {
+      ClickedFolder(path: startDirectory, folder: $0)
+    }
+  }
+
   /// One program in one tab. The line is split into words, and no shell interprets the user's
   /// text. It throws when the line is empty, has an unclosed quote, or holds shell syntax that is
   /// not quoted. The directory is chosen as for a shell.
@@ -712,7 +751,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     guard let first = words.first else { return defaultTitle }
 
     let name = (first as NSString).lastPathComponent
-    return name.isEmpty ? first : sanitized(name, limit: 80)
+    let title = sanitized(name.isEmpty ? first : name, limit: 80)
+
+    return ShownName.showsSomething(title) ? title : defaultTitle
   }
 
   // MARK: Applet
@@ -1001,6 +1042,31 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     guard let tab = selectedTab, tab.awaitingRun else { return }
 
     end(tab)
+  }
+
+  /// The session entered another folder than the clicked one and started nothing. The tab stays,
+  /// says so, and waits for the user, who may try again or start in home.
+  private func refuseStart(of tab: Tab) {
+    guard let clicked = tab.clickedFolder, let session = tab.session else { return }
+
+    let hadFocus = tab === selectedTab && hasFocus
+
+    session.onEvent = nil
+    session.view.removeFromSuperview()
+    session.close()
+    tab.session = nil
+    tab.remoteWatcher?.stop()
+    tab.remoteWatcher = nil
+    tab.unchecked = UncheckedFolder(
+      path: clicked.path, reason: UncheckedFolder.refusedReason, isRefused: true)
+    tab.waitAgain(for: clicked.path)
+
+    refreshTabs()
+    updateSegments()
+    host?.appletDidChange(self)
+    reportTabs()
+
+    if hadFocus { focus() }
   }
 
   /// Removes a tab whose program is over, or the whole pane when it is the last tab.
@@ -1571,7 +1637,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
   /// starts the count over. It needs no limit on its tries: it is one check at a time, at most one
   /// in each wait, and it ends with its tab.
   private func checkAgainForFocus() {
-    guard started, canTryAgain, let tab = selectedTab, pendingStarts[tab.id] == nil else { return }
+    guard started, canTryAgain, let tab = selectedTab, pendingStarts[tab.id] == nil,
+      tab.unchecked?.isRefused != true
+    else { return }
 
     let time = now()
 
@@ -1672,7 +1740,10 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     tab.unchecked = nil
 
     do {
-      try startSession(for: tab, launch: launch(in: resolved))
+      var held = launch(in: resolved)
+      held.requiredFolder = tab.clickedFolder?.folder
+
+      try startSession(for: tab, launch: held)
     } catch {
       alerts.deliver(
         .warning, "The terminal could not start: \(error)", from: self, to: host)
@@ -1715,6 +1786,7 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     }
 
     tab.unchecked = nil
+    tab.clickedFolder = nil
     refreshTabs()
     updateSegments()
     host?.appletDidChange(self)
@@ -1789,6 +1861,7 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
       } ?? ""
     waitingView.isFolderGone = unchecked?.isGone == true
     waitingView.isFolderAnswering = unchecked?.answers == true
+    waitingView.isFolderRefused = unchecked?.isRefused == true
     waitingView.failure = unchecked?.reason
     retryButton?.isHidden = unchecked == nil
     waitingView.isHidden = !isWaitingForDirectory
@@ -1863,7 +1936,7 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     switch event {
     case .titleChanged(let value):
       let cleaned = Self.sanitized(value, limit: 80)
-      tab.title = cleaned.isEmpty ? Self.defaultTitle : cleaned
+      tab.title = ShownName.showsSomething(cleaned) ? cleaned : Self.defaultTitle
       publish(tab)
       tabBar.update(list: publishedTabs, canOpenTab: canOpenTab)
 
@@ -1907,6 +1980,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
 
       if let click = openLink(text, in: tab) { linkClick = click }
 
+    case .startFolderRefused:
+      refuseStart(of: tab)
+
     case .remoteHostReported(let host):
       markRemote(.host(host), in: tab)
 
@@ -1939,6 +2015,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
 
     case .clipboardRequest(let request):
       confirm(request, from: tab)
+
+    case .clipboardWriteFailed(let failure):
+      alerts.deliver(.warning, failure.message, from: self, to: host)
 
     case .bell:
       break
@@ -2183,7 +2262,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
   static func droppedText(count: Int, tab: String) -> String {
     let noun = count == 1 ? "notification" : "notifications"
     let name = sanitized(tab, limit: 40)
-    let from = name.isEmpty ? "a terminal tab" : "the terminal tab \u{2018}\(name)\u{2019}"
+    let from =
+      ShownName.showsSomething(name)
+      ? "the terminal tab \u{2018}\(name)\u{2019}" : "a terminal tab"
 
     let verb = count == 1 ? "was" : "were"
 
@@ -2525,15 +2606,20 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     }
   }
 
-  /// Removes control characters and caps the length. Text from a program is untrusted, so it must
-  /// not forge a second line in the status bar.
+  /// Turns control characters and line breaks into spaces, drops what `ShownName` drops, and caps
+  /// the length. Text from a program is untrusted, so it must not forge a second line in the status
+  /// bar or reorder what shows there.
   static func sanitized(_ text: String, limit: Int = maximumMessageLength) -> String {
-    let cleaned = text.unicodeScalars.map { scalar -> Character in
-      CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar)
-        ? " " : Character(scalar)
+    // A control separates words, so it becomes a space before `ShownName` would drop it.
+    let spaced = text.unicodeScalars.map { scalar -> Unicode.Scalar in
+      switch scalar.properties.generalCategory {
+      case .control, .lineSeparator, .paragraphSeparator: return " "
+      default: return scalar
+      }
     }
 
-    let collapsed = String(cleaned).split(separator: " ", omittingEmptySubsequences: true)
+    let shown = String(ShownName.scalars(of: String(String.UnicodeScalarView(spaced))))
+    let collapsed = shown.split(separator: " ", omittingEmptySubsequences: true)
       .joined(separator: " ")
     return String(collapsed.prefix(limit))
   }

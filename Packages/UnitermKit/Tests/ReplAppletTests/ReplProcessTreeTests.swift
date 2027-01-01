@@ -34,6 +34,7 @@ private final class SessionRecordingHost: AppletHost {
     return nil
   }
 
+  func applet(_ applet: any Applet, revealDownload file: URL) {}
   func appletDidExit(_ applet: any Applet) {}
   func appletDidChange(_ applet: any Applet) {}
   func appletTabsDidChange(_ applet: any Applet, change: AppletTabChange) {}

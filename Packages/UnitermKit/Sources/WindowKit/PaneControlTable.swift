@@ -3,6 +3,7 @@ import ControllerPackage
 import LayoutKit
 import PaneModel
 import ScriptHost
+import SourceAccess
 
 /// What the window asks the scripting host about controllers. The host knows which connection acts
 /// for which pane. The window knows which groups each connection owns.
@@ -64,8 +65,13 @@ public protocol ControllerAuthority: AnyObject {
   /// What covers the launch when the connection's live controller run may start this program as a
   /// driver in a pane of a group it owns, without asking, and nil when it may not. It may look at the
   /// disk, so it never blocks the main actor.
+  ///
+  /// `limiting` goes around whatever looks each folder up, so the caller says how long a folder's
+  /// drive may take. No overload leaves it out, so a conformer cannot drop it by forwarding to a
+  /// shorter one.
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover?
 
   /// Whether that approval still stands. It never suspends, so it is asked right before a start.

@@ -111,4 +111,28 @@ final class HelperFileLookerTests: XCTestCase {
     XCTAssertEqual(pipe, .refused(.special(kind: "a FIFO")))
     XCTAssertEqual(unreadable, text(.regularFile, extension: "txt"), "its viewer says why")
   }
+
+  /// Catches a download under a linked Downloads folder called missing or refused, a missing one
+  /// called unchecked, and a refused one called moved or deleted.
+  func testADownloadToRevealIsThereMissingOrUnchecked() async throws {
+    let kept = folder.appendingPathComponent("kept", isDirectory: true)
+    try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: kept.appendingPathComponent("report.txt"))
+    let downloads = folder.appendingPathComponent("Downloads")
+    try FileManager.default.createSymbolicLink(at: downloads, withDestinationURL: kept)
+    let reveal = HelperFileLooker.revealLooker(over: liveLookupPool())
+
+    let there = await reveal(downloads.appendingPathComponent("report.txt"), false)
+    let gone = await reveal(downloads.appendingPathComponent("gone.txt"), false)
+    let underAFile = await reveal(kept.appendingPathComponent("report.txt/x"), false)
+
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: kept.path)
+    let refused = await reveal(kept.appendingPathComponent("report.txt"), false)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kept.path)
+
+    XCTAssertEqual(there, .there)
+    XCTAssertEqual(gone, .missing)
+    XCTAssertEqual(underAFile, .missing)
+    XCTAssertEqual(refused, .unchecked("Permission denied."))
+  }
 }

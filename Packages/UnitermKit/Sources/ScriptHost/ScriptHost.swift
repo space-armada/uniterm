@@ -1,3 +1,4 @@
+import BrowserModel
 import ControllerPackage
 import Foundation
 import PaneModel
@@ -1457,7 +1458,7 @@ public final class ScriptHost {
   static func label(for name: String) -> String {
     let cleaned = StatusText.bounded(name, maximumBytes: maxLabelBytes)
 
-    return cleaned.isEmpty ? "script" : cleaned
+    return ShownName.showsSomething(cleaned) ? cleaned : "script"
   }
 
   /// Records a terminal session root for authority checking. The identity comes from the

@@ -42,6 +42,8 @@ Terms used across uniterm's docs and specs. Each entry links to the proposal or 
   program declares the powers it wants. Each power is separate, and holding one never grants another. See ADR-14.
 - **Permission.** The user's approval of a power, for one program. A power is what a program asks for, and a
   permission is what the user gave. See ADR-14.
+- **Janet power.** A power that names an entry of Janet's sandbox, such as `fs-read`. These are the powers that
+  `uniterm run --allow` and a REPL restart grant. A declaration writes one as `{:kind :capability}`.
 - **Capability.** A feature a browser has, which a browser command may need. It never means a power or a permission.
 
 ## Wires and versions
@@ -58,7 +60,7 @@ Terms used across uniterm's docs and specs. Each entry links to the proposal or 
 - **External version.** A version that a program or file uniterm does not build names or checks. These are
   ScriptWire's, the exec wire's, each applet command schema's, `uniterm/api-version`, the controller descriptor
   format. It stays at 0 until uniterm's maintainers declare it version 1, per UTERM-063.
-- **Internal version.** A version only uniterm reads, such as an internal wire's, the layout file's, and a permission
+- **Internal version.** A version only uniterm reads, such as an internal wire's, the layout file's, and a power
   kind's edition. It keeps its own rules.
 - **Declared stable.** An external version uniterm's maintainers have declared version 1. Its compatibility promise
   holds from then on.

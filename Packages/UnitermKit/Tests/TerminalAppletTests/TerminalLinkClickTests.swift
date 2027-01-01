@@ -327,6 +327,32 @@ final class TerminalLinkClickTests: XCTestCase {
     XCTAssertEqual(previewText(of: applet), file)
   }
 
+  /// Catches a click on a path with U+FFFD that opens the file of that name, or that says nothing.
+  func testAClickOnAPathWithTheReplacementCharacterOpensNothingAndSaysWhy() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let file = try makeFile("a\u{FFFD}.txt")
+
+    await click(file, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.replacedCharacter.message])
+  }
+
+  /// Catches a click on a link that holds U+FFFD after a space and opens the file the text names up
+  /// to the space.
+  func testAClickOnAPathWithTheReplacementCharacterAfterASpaceOpensNothing() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let shorter = try makeFile("My")
+    let file = try makeFile("My \u{FFFD}x.txt")
+
+    XCTAssertTrue(file.hasPrefix(shorter + " "))
+
+    await click(file, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.replacedCharacter.message])
+  }
+
   // MARK: Click
 
   /// Catches a click that does not open the shown file, or opens a different path.
@@ -352,6 +378,19 @@ final class TerminalLinkClickTests: XCTestCase {
     await click(link, in: applet, session)
 
     XCTAssertEqual(host.openedFiles, [URL(fileURLWithPath: file)])
+  }
+
+  /// Catches a click on a file link with an escaped slash that opens the file the decoded path names.
+  func testAClickOnAFileLinkWithAnEscapedSlashOpensNothing() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let file = try makeFile("a.txt")
+    let folder = URL(filePath: file).deletingLastPathComponent().path(percentEncoded: false)
+    let link = "file://" + folder.dropLast() + "%2Fa.txt"
+
+    await click(link, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.notPlain.message])
   }
 
   /// Catches a folder that needs no matching open, or one that does not open.
@@ -743,6 +782,7 @@ private final class BareHost: AppletHost {
     return nil
   }
 
+  func applet(_ applet: any Applet, revealDownload file: URL) {}
   func appletDidExit(_ applet: any Applet) {}
   func appletDidChange(_ applet: any Applet) {}
   func appletTabsDidChange(_ applet: any Applet, change: AppletTabChange) {}

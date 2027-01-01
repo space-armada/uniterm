@@ -616,7 +616,7 @@ enum ControllerReviewText {
   static func summary(_ review: UndeclaredReview) -> String {
     let allowed =
       review.capabilities.isEmpty
-      ? "  no --allow capabilities"
+      ? "  no --allow Janet powers"
       : review.capabilities.map { "  --allow \(LaunchApprovalText.escaped($0))" }
         .joined(separator: "\n")
 
@@ -625,7 +625,7 @@ enum ControllerReviewText {
         "Undeclared program: \(LaunchApprovalText.escaped(review.name)), which talks to uniterm "
           + "directly",
         "It declares nothing, so uniterm cannot tell what it will do. A program that declares its "
-          + "permissions with the declaration message is reviewable.",
+          + "powers with the declaration message is reviewable.",
       ]
 
       if let path = program.path { lines.append("Path: \(LaunchApprovalText.escaped(path))") }

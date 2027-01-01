@@ -510,7 +510,7 @@ extension ControllerPermission {
       text = "Show an icon and a drop-down in the menu bar, over every app"
 
     case .capability(let name):
-      text = "Janet capability \(name)"
+      text = "Janet power \(name)"
 
     case .clipboardRead:
       text = "Read the clipboard"

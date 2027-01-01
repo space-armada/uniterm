@@ -256,6 +256,29 @@ final class ScriptCommandTests: XCTestCase {
     XCTAssertTrue(ScriptHelperMain.usageText.contains("hrtime"))
   }
 
+  /// Catches an `--allow` message that calls a Janet power a capability, or a bare power, which
+  /// would invite `--allow pane-control`.
+  func testTheAllowMessagesNameJanetPowers() {
+    XCTAssertEqual(
+      ScriptCapabilities.UnknownName(name: "all").description,
+      "--allow all is not a Janet power. Name the Janet powers the script needs.")
+    XCTAssertEqual(
+      ScriptCapabilities.UnknownName(name: "pane-control").description,
+      "--allow does not know the Janet power \"pane-control\". Use a name Janet's sandbox "
+        + "accepts, such as fs-read.")
+
+    let usage = ScriptHelperMain.usageText
+
+    for phrase in [
+      "[--allow JANET-POWER]", "Each --allow must name a Janet power the declaration lists.",
+      "Janet powers that --allow can grant:",
+    ] {
+      XCTAssertTrue(usage.contains(phrase), phrase)
+    }
+
+    XCTAssertFalse(usage.lowercased().contains("capabilit"), usage)
+  }
+
   /// Catches a main executable named by a path into a folder of `MacOS`, which a slash before a
   /// combining mark hides from a test of characters.
   func testAMainExecutableNameWithAHiddenSlashIsRefused() throws {

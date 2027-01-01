@@ -21,6 +21,7 @@ enum SurfaceNotice: Sendable {
   /// Nil when the link is not valid UTF-8.
   case linkOpenRequested(String?)
   case remoteHost(String)
+  case startFolderRefused
   case exited
 }
 
@@ -158,6 +159,9 @@ enum GhosttyCallbacks {
     // The query waits for the main queue's next turn, as every notice does.
     case GHOSTTY_ACTION_COMMANDS_CHANGED:
       notice = .commandsChanged
+
+    case GHOSTTY_ACTION_START_DIRECTORY_REFUSED:
+      notice = .startFolderRefused
 
     case GHOSTTY_ACTION_RING_BELL:
       notice = .bell

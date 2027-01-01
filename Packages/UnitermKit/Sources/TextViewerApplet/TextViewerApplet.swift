@@ -193,8 +193,12 @@ final class TextTab: ViewerTab {
   /// judged by as well. They are kept apart, so an image outside a scope hides only the pixels.
   let imageTrail = ReadTrail()
 
-  /// How many characters the shown RTF or Word document holds.
+  /// The length of the shown RTF or Word document in UTF-16 units, which a character anchor
+  /// indexes into.
   private(set) var textLength: Int?
+
+  /// How many characters a reader sees in that document, which the status bar reports.
+  private var characterCount: Int?
 
   /// The record the tab saves, as the layout file holds it. A change check copies a tree and
   /// encodes nothing. A tab restored from a file and never loaded keeps the tree it was read from.
@@ -969,7 +973,7 @@ final class TextTab: ViewerTab {
 
       switch decoded {
       case .success(let document):
-        show(text: document.text, contents: document.contents, anchor: anchor)
+        show(document, anchor: anchor)
 
       case .failure(.overCap(let violation)):
         fail(violation.message(fileName: name), .tooLarge)
@@ -1092,6 +1096,7 @@ final class TextTab: ViewerTab {
     opening = nil
     messageText = nil
     textLength = nil
+    characterCount = nil
     loadSucceeded()
     content.pdfView.document = nil
     content.textView.textStorage?.setAttributedString(NSAttributedString())
@@ -1186,6 +1191,7 @@ final class TextTab: ViewerTab {
     opening = nil
     messageText = nil
     textLength = nil
+    characterCount = nil
     loadSucceeded()
     content.pdfView.document = document
     content.show(.pdf)
@@ -1205,18 +1211,19 @@ final class TextTab: ViewerTab {
     settleLoad()
   }
 
-  func show(text: NSAttributedString, contents found: Contents, anchor asked: TextViewerAnchor?) {
+  func show(_ document: DecodedDocument, anchor asked: TextViewerAnchor?) {
     let anchor = placeToKeep(over: asked)
     content.removeMarkdown()
     opening = nil
     messageText = nil
-    textLength = text.length
+    textLength = document.text.length
+    characterCount = document.characterCount
     loadSucceeded()
     content.pdfView.document = nil
-    content.textView.textStorage?.setAttributedString(text)
+    content.textView.textStorage?.setAttributedString(document.text)
     content.show(.text)
     finder.documentChanged()
-    setContents(found)
+    setContents(document.contents)
     content.sidebar.isReady = true
     pendingAnchor = anchor
     scrollsToTop = false
@@ -1279,9 +1286,9 @@ final class TextTab: ViewerTab {
       closeStandby()
       show(pdf: document, anchor: nil)
 
-    case .text(let text, let contents):
+    case .text(let document):
       closeStandby()
-      show(text: text, contents: contents, anchor: nil)
+      show(document, anchor: nil)
 
     case .markdown(let view):
       standby = nil
@@ -1299,6 +1306,7 @@ final class TextTab: ViewerTab {
     opening = nil
     messageText = nil
     textLength = nil
+    characterCount = nil
     loadSucceeded()
     content.pdfView.document = nil
     content.textView.textStorage?.setAttributedString(NSAttributedString())
@@ -1402,6 +1410,7 @@ final class TextTab: ViewerTab {
     content.pdfView.document = nil
     content.textView.textStorage?.setAttributedString(NSAttributedString())
     textLength = nil
+    characterCount = nil
 
     showMessage(text, offersOpen: true)
     if unansweredFollows != nil || currentSource?.isUnanswered == true { content.offerTryAgain() }
@@ -1893,10 +1902,10 @@ final class TextTab: ViewerTab {
       ]
 
     case .text:
-      guard let textLength else { return [] }
+      guard let characterCount else { return [] }
 
       return [
-        AppletSegment(symbolName: "doc.text", text: Self.counted(textLength, "character"))
+        AppletSegment(symbolName: "doc.text", text: Self.counted(characterCount, "character"))
       ]
 
     case .markdown:

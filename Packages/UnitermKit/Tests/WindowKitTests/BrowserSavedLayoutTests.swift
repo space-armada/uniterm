@@ -8,11 +8,6 @@ import XCTest
 @testable import BrowserApplet
 @testable import WindowKit
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// The window's save of a real browser pane. The window decides from the pane's saved-state
 /// revision, and a change that does not reach its report is a save that never happens. This runs the
 /// window's own check and its own snapshot against the real applet.
@@ -32,7 +27,7 @@ final class BrowserSavedLayoutTests: XCTestCase {
   private var services: BrowserServices {
     BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]))
   }
 

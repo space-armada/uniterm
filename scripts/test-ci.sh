@@ -2715,7 +2715,16 @@ ghostty=gone
 echo "lock ghostty=$ghostty" >>"$MODULE_LOG"
 exec "$@"
 EOF
-printf '#!/bin/sh\necho "{\\"totalTestCount\\": 1}"\n' >"$modules/bin/xcrun"
+cat >"$modules/bin/xcrun" <<'EOF'
+#!/bin/sh
+# The result bundle of a run of one test, TabsUITests/testA.
+case "$*" in
+  *"test-results tests"*)
+    echo '{"testNodes":[{"nodeType":"Test Suite","name":"TabsUITests","children":[{"nodeType":"Test Case","nodeIdentifier":"TabsUITests/testA()"}]}]}'
+    ;;
+  *) echo '{"totalTestCount": 1}' ;;
+esac
+EOF
 chmod +x "$modules/bin/xcodebuild" "$modules/bin/xcrun" "$modules/app/scripts/run-ui-tests.sh"
 
 plant_modules() {
@@ -2766,6 +2775,40 @@ expect_modules "make test-app-shard-here" \
   test-app-shard-here SHARD=0 SHARDS=1
 echo "PASS: every Xcode build starts without the compiled GhosttyKit modules"
 
+# xcodebuild runs what it can of a UI selection and says nothing of a name that matches no test, so
+# each name is checked against the tests the result bundle holds.
+#
+# Arguments: the names, then the ones the run must report, if any.
+expect_ui_selection() {
+  local tests="$1" name code=0
+  shift
+  HOME="$modules/home" PATH="$modules/bin:$PATH" MODULE_DIR="$module_dir" MODULE_LOG="$modules/log" \
+    UI_DERIVED="$modules/app/DerivedData-test" \
+    make -C "$modules/app" -o ghostty TEST_DERIVED_DATA="$modules/app/DerivedData-test" \
+    test-app-select-here UI_TESTS="$tests" >"$scratch/log" 2>&1 || code=$?
+
+  if (($# == 0)); then
+    [[ $code -eq 0 ]] && return 0
+  elif [[ $code -ne 0 && "$(grep -c '^Error: no test matches' "$scratch/log")" == "$#" ]]; then
+    for name in "$@"; do
+      grep -qxF "Error: no test matches '$name'" "$scratch/log" || break
+      shift
+    done
+    (($# == 0)) && return 0
+  fi
+
+  echo "FAIL: test-app-select-here UI_TESTS='$tests': exit $code" >&2
+  cat "$scratch/log" >&2
+  exit 1
+}
+
+expect_ui_selection "TabsUITests"
+expect_ui_selection "TabsUITests/testA TabsUITests/testA()"
+expect_ui_selection "TabsUITests TabUITests" TabUITests
+expect_ui_selection "TabsUITests/testB TabsUITests/testA" TabsUITests/testB
+expect_ui_selection "TabsUI TabsUITests/test" TabsUI TabsUITests/test
+echo "PASS: a UI selection fails for each name that matches no test"
+
 # SwiftPM can keep its build when the link to the Ghostty artifact moves, and test the library the
 # link named before. So every recipe that runs `swift test` first deletes the objects of the two
 # targets that import Ghostty, in the scratch folder it builds in.
@@ -2792,6 +2835,10 @@ done
 cat >"$objects/bin/swift" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1 $2" == "test list" ]]; then
+  echo 'ATests.ALogStoreTests/testA'
+  exit 0
+fi
 while (($#)) && [[ "$1" != --scratch-path ]]; do shift; done
 debug="$2/arm64-apple-macosx/debug"
 state() {
@@ -2856,7 +2903,7 @@ expect_fresh_objects() {
 expect_fresh_objects 2 test-package
 expect_fresh_objects 1 test-package-shard SHARD=0
 expect_fresh_objects 2 test-package-shard SHARD=1
-expect_fresh_objects 1 test-package-select PACKAGE_TESTS=ATests
+expect_fresh_objects 2 test-package-select PACKAGE_TESTS=ATests
 expect_fresh_objects 2 test-package-planned PACKAGE_TARGETS=ATests
 expect_fresh_objects 1 test-helper-sandbox
 expect_fresh_objects 1 test-webkit-smoke
@@ -3034,7 +3081,12 @@ fake_swift="$scratch/fake-swift"
 mkdir -p "$fake_swift"
 cat >"$fake_swift/swift" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$@" >"$FAKE_SWIFT_ARGS"
+# The listed tests are ones that the names below match.
+if [[ "$1 $2" == "test list" ]]; then
+  printf '%s\n' 'M.OpenWithTests/testA' 'M.Foo' 'Foo.bar' "M.it's/testA" 'M.`echo`/testA'
+  exit 0
+fi
+printf '%s\n' "$@" >>"$FAKE_SWIFT_ARGS"
 EOF
 chmod +x "$fake_swift/swift"
 
@@ -3048,7 +3100,9 @@ expect_filters() {
   PATH="$fake_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
     make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
     test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
-  if [[ $status -ne 0 ]] || [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -- --filter)" != "$expected" ]]; then
+  # The main run and the log store run each get every name. grep puts a `--` between the two.
+  if [[ $status -ne 0 ]] ||
+    [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -e --filter -e --)" != "$expected"$'\n'"$expected" ]]; then
     echo "FAIL: test-package-select: $name: exit $status, swift got:" >&2
     cat "$scratch/swift-args" "$scratch/log" >&2
     exit 1
@@ -3065,10 +3119,62 @@ planned_swift="$scratch/planned-swift"
 mkdir -p "$planned_swift"
 cat >"$planned_swift/swift" <<'FAKE'
 #!/usr/bin/env bash
+if [[ "$1 $2" == "test list" ]]; then
+  printf '%s\n' 'ATests.ATests/testA' 'BTests.BLogStoreTests/testB'
+  exit 0
+fi
 printf '%s ' "$@" >>"$FAKE_SWIFT_ARGS"
 printf '\n' >>"$FAKE_SWIFT_ARGS"
 FAKE
 chmod +x "$planned_swift/swift"
+
+: >"$scratch/swift-args"
+PATH="$planned_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
+  make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+  test-package-select PACKAGE_TESTS='ATests BLogStoreTests' >"$scratch/log" 2>&1 ||
+  { echo "FAIL: test-package-select: a run failed" >&2; cat "$scratch/log" >&2; exit 1; }
+if [[ "$(wc -l <"$scratch/swift-args" | tr -d ' ')" != 2 ]] ||
+  ! sed -n 1p "$scratch/swift-args" | grep -qF -- '--filter ATests --filter BLogStoreTests --skip LogStoreTests ' ||
+  ! sed -n 2p "$scratch/swift-args" |
+    grep -qF -- '--filter ATests --filter BLogStoreTests --skip ^(?!.*LogStoreTests) '; then
+  echo "FAIL: test-package-select does not run the selected log store classes in a process of their own:" >&2
+  cat "$scratch/swift-args" "$scratch/log" >&2
+  exit 1
+fi
+echo "PASS: test-package-select runs the selected log store classes in a process of their own"
+
+# `swift test` passes when a filter matches nothing, so each name is checked against the listed tests.
+#
+# Arguments: the names, then the ones the run must report, if any.
+expect_package_selection() {
+  local tests="$1" name code=0
+  shift
+  : >"$scratch/swift-args"
+  PATH="$planned_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
+    make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+    test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || code=$?
+
+  if (($# == 0)); then
+    [[ $code -eq 0 ]] && return 0
+  elif [[ $code -ne 0 && "$(grep -c '^Error: no test matches' "$scratch/log")" == "$#" ]]; then
+    for name in "$@"; do
+      grep -qxF "Error: no test matches '$name'" "$scratch/log" || break
+      shift
+    done
+    (($# == 0)) && return 0
+  fi
+
+  echo "FAIL: test-package-select PACKAGE_TESTS='$tests': exit $code" >&2
+  cat "$scratch/log" >&2
+  exit 1
+}
+
+expect_package_selection 'ATests'
+expect_package_selection 'BLogStoreTests'
+expect_package_selection 'ATsts' ATsts
+expect_package_selection 'ATests BLogStoreTsts' BLogStoreTsts
+expect_package_selection 'Nope ^ATests\. Gone' Nope Gone
+echo "PASS: a package selection fails for each name that matches no test"
 
 run_planned() {
   : >"$scratch/swift-args"

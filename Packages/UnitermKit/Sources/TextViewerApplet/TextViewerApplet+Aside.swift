@@ -19,7 +19,7 @@ struct AsideFailure: LocalizedError, Equatable {
 /// in a view the pane does not show yet.
 enum AsideContent {
   case pdf(PDFDocument)
-  case text(NSAttributedString, Contents)
+  case text(DecodedDocument)
   case markdown(MarkdownView)
 }
 
@@ -455,7 +455,7 @@ extension TextTab {
 
       switch decoded {
       case .success(let document):
-        return .text(document.text, document.contents)
+        return .text(document)
 
       case .failure(.overCap(let violation)):
         throw AsideFailure(message: violation.message(fileName: name), code: .tooLarge)

@@ -857,6 +857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windows.imageFolderLookup = WindowScripting.imageFolderLookup(over: lookupPool)
     windows.folderResolver = LookupFolderResolver.resolving(over: lookupPool)
     windows.linkResolver = LookupFolderResolver.tracing(over: lookupPool)
+    windows.driverPathLooker = HelperDriverPathLooker.looking(over: lookupPool)
 
     // UI tests set `UNITERM_PRESENTER_DISPLAYS` to `one`. The presenter then sees one display, so a
     // test run never moves a window onto a second screen or into full screen on the host.
@@ -878,8 +879,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     startScripting(windows: windows, scripting: scripting, command: command)
 
     let sourceFactories: [String: AppletSourceFactory] = [
-      TerminalDescription.typeID: { _, startDirectory in
-        try makeApplet(.terminalShell, .held(startDirectory))
+      TerminalDescription.typeID: { folder, startDirectory in
+        TerminalApplet(
+          engine: engine, opening: folder, startDirectory: startDirectory,
+          directories: directories, scrollbackStore: scrollbackStore)
       },
       DataViewerDescription.typeID: { file, startDirectory in
         try DataViewerApplet.opening(
@@ -903,7 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           picker: picker)
       },
       FileExplorerApplet.typeDeclaration.typeID: { folder, _ in
-        FileExplorerApplet(showing: folder.url.path, home: directories.home, lister: folderLister)
+        FileExplorerApplet(showing: folder, home: directories.home, lister: folderLister)
       },
     ]
 
@@ -917,6 +920,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windows: windows, declarations: BuiltInApplets.declarations, factories: sourceFactories,
       look: Self.makeFileLooker(debugEnvironment, looking: lookupPool),
       lookShown: HelperFileLooker.shown(over: lookupPool),
+      lookForReveal: HelperFileLooker.revealLooker(over: lookupPool),
+      showInFinder: FinderProcess.revealer(),
       preparations: preparations, tabbedTypes: BuiltInApplets.filesAsTabs,
       pageLoadingTypes: BuiltInApplets.pageLoadingTypes,
       store: SavedChoiceStore(defaults: defaults))

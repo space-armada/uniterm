@@ -108,7 +108,7 @@ public struct PackageManifest: Sendable {
 
     if let undeclared = capabilities.first(where: { !listed.capabilities.contains($0) }) {
       throw ControllerPackageError.contents(
-        "--allow \(undeclared) is not a capability the controller declares, so it cannot be "
+        "--allow \(undeclared) is not a Janet power the controller declares, so it cannot be "
           + "granted.")
     }
 

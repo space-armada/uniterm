@@ -2224,11 +2224,11 @@ extension MapTab {
       var onDisk: Data?
 
       switch answer {
-      case .bytes(let bytes, let url):
-        target = (url, .bytes(bytes))
+      case .bytes(let bytes, _):
+        target = await saveTarget(at: path, holding: bytes)
         onDisk = bytes
       case .missing, .unreadable:
-        target = await Self.unreadTarget(at: path)
+        target = await saveTarget(at: path, holding: nil)
       case .unchecked, .withdrawn:
         target = nil
       }
@@ -2267,16 +2267,26 @@ extension MapTab {
       // bytes to differ from.
       var isUnread = false
       var isFolder = false
+      var isRefusedLink = false
+      var there = expected
 
-      if case .unreadable(let stamp) = expected {
+      if case .through(let link, let found) = expected {
+        isRefusedLink = link.isRefused
+        there = found
+      }
+
+      if case .unreadable(let stamp) = there {
         isUnread = true
         isFolder = stamp.isFolder
       }
 
-      // No answer lets a write take a folder's place, so nothing is asked. The write says why.
-      if isFolder {
-        isKept = true
-        refresh()
+      // No answer lets a write take a folder's place, or go through a link that is refused, so
+      // nothing is asked. The write says why.
+      if isFolder || isRefusedLink {
+        if isFolder || onDisk != document {
+          isKept = true
+          refresh()
+        }
       } else if onDisk != savedDocument || isUnread {
         // Some drives report no change, so a save may be what finds it.
         if onDisk != document {
@@ -2290,7 +2300,7 @@ extension MapTab {
 
         // Nothing at the name is a removed file, with nothing to revert to. A file that is there
         // and cannot be read is a changed one.
-        let resolve = expected == .nothing ? pane.resolveRemoved : pane.resolveConflict
+        let resolve = there == .nothing ? pane.resolveRemoved : pane.resolveConflict
         let choice = await prompting(run) { await resolve(self.displayName, pane.window) }
 
         guard !run.ticket.isStopped else { return false }
@@ -2332,23 +2342,43 @@ extension MapTab {
     return await reading.value
   }
 
-  /// Where a save writes when the read gave no bytes, and what it may replace there. No bytes stand
-  /// for a missing file and for one that cannot be read, so the file is looked at again to tell
-  /// them apart. The links are followed off Swift's threads, since the drive may stop answering.
-  private static func unreadTarget(at path: String) async
+  /// Where a save of `path` writes, and what it may replace there, by the bytes the read gave or nil
+  /// when it gave none. A link at `path` is written through, as every save writes one.
+  ///
+  /// The links are looked at here, not taken from the read, so the place written and the owners of
+  /// the links that lead there come from one look.
+  private func saveTarget(at path: String, holding bytes: Data?) async
     -> (url: URL, expected: FileReplacement.Expected)
   {
-    let url: URL = await withCheckedContinuation { continuation in
+    let chosen = URL(fileURLWithPath: path, isDirectory: false)
+    let seen = await seenFile(chosen)
+
+    // No bytes stand for a missing file and for one that cannot be read, which the look tells apart.
+    func expected(_ stamp: FileReplacement.Stamp?) -> FileReplacement.Expected {
+      if let bytes { return .bytes(bytes) }
+
+      return stamp.map { .unreadable($0) } ?? .nothing
+    }
+
+    switch seen {
+    case .link(let link):
+      return (chosen, .through(link, expected(link.target)))
+
+    case .file(let stamp):
+      return (await Self.inResolvedFolder(path), expected(stamp))
+
+    default:
+      return (await Self.inResolvedFolder(path), expected(nil))
+    }
+  }
+
+  /// The folder's links are followed off Swift's threads, since the drive may stop answering.
+  private static func inResolvedFolder(_ path: String) async -> URL {
+    await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
-        continuation.resume(returning: MapOnDisk.writtenURL(for: path))
+        continuation.resume(returning: AtomicFile.inResolvedFolder(path))
       }
     }
-
-    guard case .file(let stamp) = await FileReplacement.seen(at: url) else {
-      return (url, .nothing)
-    }
-
-    return (url, .unreadable(stamp))
   }
 
   /// A closed tab's save goes on with no words, since nothing is left to show them.
@@ -2595,9 +2625,9 @@ extension MapTab {
   }
 
   /// Writes `bytes` to `url`. They become what the map last saved when the pane still shows `path`,
-  /// the pane's own path the save started from. That path may be a link, and `url` its resolved
-  /// target, so the two are never compared. Save As passes nil, since it records its bytes once the
-  /// pane takes the new file.
+  /// the pane's own path the save started from. `url` is that path where it is a link, and may spell
+  /// it otherwise where it is not, so the two are never compared. Save As passes nil, since it records
+  /// its bytes once the pane takes the new file.
   ///
   /// The route is taken before the write, since the pane, its window, and its host may all be gone
   /// by the time it ends.

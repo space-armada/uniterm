@@ -8,7 +8,7 @@ import SourceAccess
 /// Nothing is concluded from `unchecked` or `withdrawn`. Neither says that the file is gone, cannot
 /// be read, or is as it was.
 enum MapOnDisk: Equatable, Sendable {
-  /// The file's bytes, and where it is with its links followed, which is where a save writes.
+  /// The file's bytes, and where it is with its links followed. A save looks at the links again.
   case bytes(Data, at: URL)
 
   /// The drive says that nothing is there.
@@ -59,25 +59,8 @@ extension MapOnDisk {
 
   /// Where a save of `path` writes: the file its links lead to, there or not, in that file's folder
   /// with the folder's links resolved. It asks the file system, which may never answer.
-  ///
-  /// The last name is never asked for, since a file being swapped can be reported under the staged
-  /// file's name. So it keeps the letter case the path or the link gave it.
   static func writtenURL(for path: String) -> URL {
-    let followed = AtomicFile.followingLinks(path) as NSString
-    var folder = followed.deletingLastPathComponent
-
-    // Foundation may drop a `..` as text, so the file system resolves the folder first. Foundation
-    // then spells the result as it spells other paths, such as without a leading `/private`.
-    if let real = realpath(folder, nil) {
-      defer { free(real) }
-
-      folder =
-        URL(fileURLWithPath: String(cString: real), isDirectory: true)
-        .resolvingSymlinksInPath().path
-    }
-
-    return URL(fileURLWithPath: folder, isDirectory: true)
-      .appendingPathComponent(followed.lastPathComponent, isDirectory: false)
+    AtomicFile.inResolvedFolder(AtomicFile.followingLinks(path))
   }
 
   /// Reads an open map file whole, however large it is, since a save compares every byte. It stops

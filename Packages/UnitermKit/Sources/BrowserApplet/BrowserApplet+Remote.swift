@@ -259,7 +259,7 @@ extension BrowserApplet: AppletCommandHandling {
     guard !kinds.isEmpty else {
       throw AppletCommandError(
         .permissionMissing,
-        "the next-events command needs a permission that covers an event kind, such as browser read"
+        "the next-events command needs a power that covers an event kind, such as browser read"
       )
     }
 
@@ -284,7 +284,7 @@ extension BrowserApplet: AppletCommandHandling {
     else {
       throw AppletCommandError(
         .permissionMissing,
-        "the list-frames command needs a permission that covers frames, such as browser read")
+        "the list-frames command needs a power that covers frames, such as browser read")
     }
 
     var listed: [JSONValue] = []
@@ -559,7 +559,7 @@ extension BrowserApplet: AppletCommandHandling {
   }
 
   public var programOpenRefusal: String? {
-    "a browser pane opens tabs with its open command, which needs the browser-navigation permission"
+    "a browser pane opens tabs with its open command, which needs the browser-navigation power"
   }
 
   // MARK: Schema
@@ -1117,7 +1117,7 @@ extension BrowserApplet: AppletCommandHandling {
       AppletMessageSchema(
         name: "capabilities",
         summary:
-          "Answers with the capabilities this build of the browser has, as a record keyed by capability name. Needs no permission and takes no arguments. Names the pane.",
+          "Answers with the capabilities this build of the browser has, as a record keyed by capability name. Needs no power and takes no arguments. Names the pane.",
         example: .object([:]), actsOnPane: true),
     ],
     events: [])

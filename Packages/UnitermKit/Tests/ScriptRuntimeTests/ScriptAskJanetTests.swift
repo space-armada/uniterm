@@ -323,6 +323,36 @@ final class ScriptAskJanetTests: XCTestCase {
         waiting: .value(.record(["form": .string("h5"), "outcome": .string("dismissed")]))))
   }
 
+  /// Catches a `wait-form` that spells a result another way than `ask` does, so a comparison with
+  /// a keyword is silently false once code moves from one to the other. It is checked for a
+  /// submission, a cancel press, and a close.
+  func testWaitFormAnswersTheResultAskAnswers() {
+    let results: [(ScriptValue, check: String)] = [
+      (Self.submitted, "(assert (= (waited :action) :go) (string/format \"%q\" waited))"),
+      (
+        .record([
+          "form": .string("h5"), "outcome": .string("cancelled"), "action": .string("cancel"),
+        ]),
+        "(assert (= [(waited :outcome) (waited :action)] [:cancelled :cancel]))"
+      ),
+      (
+        .record(["form": .string("h5"), "outcome": .string("dismissed")]),
+        "(assert (= (waited :outcome) :dismissed) (string/format \"%q\" waited))"
+      ),
+    ]
+
+    for (result, check) in results {
+      assertRuns(
+        """
+        (def form ((uniterm/open-form "{}") :form))
+        (def waited (uniterm/wait-form form))
+        \(check)
+        (def asked (uniterm/ask {:items [{:id :answer :text "x" :type :string}]}))
+        (assert (= waited asked) (string/format "%q is not %q" waited asked))
+        """, host: host(waiting: .value(result)))
+    }
+  }
+
   // MARK: Discard
 
   /// Catches a handle left behind. After a result, the helper discards the form. The REPL's next

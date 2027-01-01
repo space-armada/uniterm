@@ -1,3 +1,4 @@
+import BrowserModel
 import Foundation
 import PathNames
 
@@ -11,9 +12,10 @@ public enum ScreenshotNaming {
 
   static let extensionText = ".png"
 
-  /// `title` made safe for a file name, a timestamp, and `.png`. `/` and `:` become `-`. Control
-  /// characters are stripped, leading dots are dropped, and the title is cut on a character boundary
-  /// so the whole name fits `nameLimit` bytes. An empty title falls back to `fallback`.
+  /// `title` made safe for a file name, a timestamp, and `.png`. `/` and `:` become `-`. What
+  /// `ShownName` reads as showing nothing is stripped, leading dots are dropped, and the title is
+  /// cut on a character boundary so the whole name fits `nameLimit` bytes. An empty title falls back
+  /// to `fallback`.
   public static func fileName(
     title: String, fallback: String, date: Date, timeZone: TimeZone = .current
   ) -> String {
@@ -37,36 +39,17 @@ public enum ScreenshotNaming {
   static func safeTitle(_ title: String, room: Int) -> String {
     var scalars = String.UnicodeScalarView()
 
-    for scalar in title.unicodeScalars {
-      switch scalar {
-      case "/", ":":
-        scalars.append("-")
-      default:
-        switch scalar.properties.generalCategory {
-        case .control, .format, .lineSeparator, .paragraphSeparator: continue
-        default: break
-        }
-
-        scalars.append(scalar)
-      }
+    for scalar in ShownName.scalars(of: title) {
+      scalars.append(scalar == "/" || scalar == ":" ? "-" : scalar)
     }
 
-    var text = String(scalars)
-
-    while let first = text.first, first == "." || first.isWhitespace { text.removeFirst() }
-
-    var kept = ""
-    var used = 0
-
-    for character in text {
-      let size = String(character).utf8.count
-      guard used + size <= room else { break }
-
-      kept.append(character)
-      used += size
+    // By scalar, as the file system reads the name: a dot that a mark joins still hides the file.
+    while let first = scalars.first, first == "." || first.properties.isWhitespace {
+      scalars.removeFirst()
     }
 
-    return kept.trimmingCharacters(in: .whitespaces)
+    return ShownName.prefix(String(scalars), maximumBytes: room)
+      .trimmingCharacters(in: .whitespaces)
   }
 
   /// The folder the save panel is asked to open in: the system screenshot folder, which

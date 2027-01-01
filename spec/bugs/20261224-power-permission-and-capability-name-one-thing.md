@@ -1,6 +1,7 @@
 # "Power", "permission", and "capability" name one thing in the messages a script author sees
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** large; needs-design. It changes wording alone, with no typed name, key, wire, or saved format, but it
 crosses nine modules and no test can prove that every string was caught. One decision is open: the word for the
 powers that `--allow` grants, where "power" alone would make several messages false. The exact REPL title is settled
@@ -309,3 +310,26 @@ are the contract, and they stay. New assertions pin the full new phrase.
 The user answered on 2026-12-31: the powers that `--allow` grants are called "Janet power" wherever a message means
 that subset. Other powers stay "power". The REPL's menu item is titled "Restart REPL with Janet Powers…", and its
 sheet's title matches. No design call is left open.
+
+## Fix note 2026-12-31
+
+Messages, docstrings, and docs call a declared thing a "power" and the user's approval of it a "permission". A message
+that means only what `--allow` grants says "Janet power", including the `uniterm run` help, whose placeholder is now
+`JANET-POWER`. The REPL menu item is "Restart REPL with Janet Powers…", and its sheet title and the inspector label
+"Helper Janet powers" follow. A remap made in App Shortcuts under the old title no longer applies. Every typed or
+program-read name stays, and so does "capability" for a browser feature.
+
+Files changed, under `Packages/UnitermKit/Sources/`:
+
+- `AppletKit/ControlDispatcher.swift`, `BrowserApplet/BrowserApplet+Remote.swift`
+- `CJanet/uniterm_janet.c`, `CJanet/uniterm_janet_declaration.c`
+- `ControllerPackage/ControllerPermissionReader.swift`, `DeclaredFile.swift`, `PackageManifest.swift`
+- `ControllerTrust/ControllerPolicy.swift`, `ControllerPolicyFile.swift`
+- `ReplApplet/ReplApplet.swift`, `ReplCommands.swift`
+- `ScriptHost/ScriptDirect.swift`, `ScriptFiles.swift`, `ScriptMenuBarCalls.swift`
+- `ScriptRuntime/ControllerCommands.swift`, `ScriptCapabilities.swift`, `ScriptHelperMain.swift`,
+  `ScriptLintCommand.swift`, `ScriptReplMain.swift`
+- `WindowKit/ControllerReviewText.swift`, `LayoutRequest.swift`, `PendingRequestsWindowController.swift`,
+  `WindowScripting.swift`
+
+Docs: `docs/scripting.md`, `docs/repl.md`, `docs/glossary.md`, and `docs/interface-guidelines.md`.

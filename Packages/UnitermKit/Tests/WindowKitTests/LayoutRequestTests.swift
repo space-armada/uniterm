@@ -7,6 +7,7 @@ import LayoutKit
 import PaneModel
 import ScriptHost
 import ScriptWire
+import SourceAccess
 import StatusKit
 import XCTest
 
@@ -892,7 +893,8 @@ final class FakeControllerAuthority: ControllerAuthority {
   private(set) var asked = 0
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? {
     asked += 1
 

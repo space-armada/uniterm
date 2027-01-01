@@ -10,6 +10,20 @@ struct DecodedDocument: @unchecked Sendable {
 
   /// The headings the reader marked, found off the main thread with the rest of the decode.
   let contents: Contents
+
+  /// What a reader sees as characters: extended grapheme clusters, so an emoji or an accented
+  /// letter is one, and so is a CRLF line break. The text's `length` counts UTF-16 units instead.
+  /// Counting walks the whole text, so a document is counted where it is decoded.
+  let characterCount: Int
+
+  init(text: NSAttributedString, contents: Contents) {
+    self.text = text
+    self.contents = contents
+
+    var string = text.string
+    string.makeContiguousUTF8()
+    characterCount = string.count
+  }
 }
 
 enum DocumentReplyError: Error, Equatable, Sendable {

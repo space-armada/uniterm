@@ -350,20 +350,23 @@ prepare_source() {
 }
 
 # Runs every test that a patch adds, and Ghostty's own tests that its C header agrees with its Zig
-# types, which a patch can break. Ghostty's other tests are its own to pass. One of them fails in the
-# plain pinned source too.
+# types and of which text is a link, which a patch can break. Ghostty's other tests are its own to pass.
+# One of them fails in the plain pinned source too.
 #
 # A filter that matches nothing passes, so each name is then looked up in the list that the test
 # program prints as it runs them.
 test_patches() {
   local header_test="ghostty.h"
+  # Ghostty's own test of which text is a link. A patch changes the pattern, and this holds the links it
+  # must keep.
+  local link_test="url regex"
   local names=() name
   while IFS= read -r name; do
     names+=("$name")
   done < <(sed -n 's/^+test "\(.*\)" {$/\1/p' "$ROOT/ThirdParty/ghostty-patches"/*.patch)
   [ ${#names[@]} -gt 0 ] || die "no patch in ThirdParty/ghostty-patches adds a test."
 
-  local filters=("-Dtest-filter=$header_test")
+  local filters=("-Dtest-filter=$header_test" "-Dtest-filter=$link_test")
   for name in "${names[@]}"; do filters+=("-Dtest-filter=$name"); done
 
   prepare_source
@@ -390,6 +393,7 @@ test_patches() {
     grep -qF ".test.$name..." "$ran" || die "the test \"$name\" did not run."
   done
   grep -qF ".test.$header_test" "$ran" || die "no test of ghostty.h ran."
+  grep -qF ".test.$link_test" "$ran" || die "the test \"$link_test\" did not run."
 
   echo "Ghostty patch tests passed."
 }

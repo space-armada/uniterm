@@ -195,6 +195,14 @@ final class ReplAppletTests: XCTestCase {
     XCTAssertTrue(applet.publishedTabs.first.markers.isEmpty)
   }
 
+  /// Catches a menu item that calls the Janet powers a restart grants capabilities, or bare
+  /// powers.
+  func testTheRestartThatGrantsPowersIsTitledForJanetPowers() {
+    XCTAssertEqual(
+      ReplApplet.commandSet.commands.first { $0.name == "restart-with-capabilities" }?.title,
+      "Restart REPL with Janet Powers\u{2026}")
+  }
+
   /// Catches a REPL that offers the terminal's command menu, though it marks no commands.
   func testTheReplOffersNoCommandMenu() {
     let applet = makeApplet()
@@ -665,6 +673,20 @@ final class ReplAppletTests: XCTestCase {
     XCTAssertEqual(scopes[0], scopes[1], "two reads in one generation asked apart")
     XCTAssertNotEqual(scopes[0], scopes[2], "a read and a write share a denial")
     XCTAssertNotEqual(scopes[0], scopes[3], "a denial outlived its control generation")
+  }
+
+  /// Catches a REPL that drops its terminal's failed copy.
+  func testAFailedClipboardWriteWarns() async throws {
+    let recorder = RecordingHost()
+    _ = makeApplet(host: recorder)
+    let session = try XCTUnwrap(engine.sessions.first)
+
+    session.onEvent?(
+      .clipboardWriteFailed(
+        TerminalClipboardWriteFailure(fromProgram: false, takenByAnotherProgram: false)))
+
+    XCTAssertTrue(
+      recorder.sent.contains { $0.text == "The selection could not be copied." })
   }
 
   // MARK: Helper death

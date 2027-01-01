@@ -2,6 +2,7 @@ import AppKit
 import ChildGuardWire
 internal import GhosttyKit
 import OSLog
+import PasteboardWrite
 import ProcessInspection
 import UniformTypeIdentifiers
 
@@ -66,6 +67,8 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
   /// The clipboard that copies, pastes, and programs' clipboard requests use. The app passes the
   /// system's. Tests pass a private one, so another program's copy cannot change what they see.
   private let pasteboard: NSPasteboard
+
+  var textWriter = PasteboardTextWriter()
 
   /// The kinds of clipboard request the user allowed for the rest of the session, under the
   /// current policy. A new policy clears them.
@@ -140,6 +143,12 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
 
     config.working_directory = UnsafePointer(copy(launch.workingDirectory.path))
     config.fallback_directory = UnsafePointer(copy(launch.fallbackDirectory.path))
+
+    if let required = launch.requiredFolder {
+      config.has_required_directory = true
+      config.required_directory_device = required.device
+      config.required_directory_inode = required.inode
+    }
 
     // libghostty runs a command through `/bin/sh -c` and has no call for an argument list. Every
     // word is quoted, so the shell sees the program and its arguments exactly as uniterm has them.
@@ -690,6 +699,9 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
     case .remoteHost(let host):
       onEvent?(.remoteHostReported(host))
 
+    case .startFolderRefused:
+      onEvent?(.startFolderRefused)
+
     case .exited:
       guard !hasExited else { return }
 
@@ -851,15 +863,16 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
     }
   }
 
-  /// A copy the user made always lands. A program's OSC 52 write lands at once in an interactive
-  /// session. In a controlled session it asks, unless the user allowed writes for the session. A
-  /// write that arrives while another write's prompt waits is dropped. A denied or stale write
-  /// leaves the clipboard as it was.
+  /// A copy the user made is written at once, with no question, and so is a program's OSC 52 write
+  /// in an interactive session. In a controlled session a program's write asks, unless the user
+  /// allowed writes for the session. A write that arrives while another write's prompt waits is
+  /// dropped. A denied or stale write leaves the clipboard as it was. A write that fails is reported
+  /// as an event, and the clipboard holds what another program put there, or nothing.
   func writeClipboard(_ text: String, fromProgram: Bool) {
     let asked = clipboardPolicy
 
     guard fromProgram, asked.controlled, !sessionAllowed.contains(.write) else {
-      store(text)
+      store(text, fromProgram: fromProgram)
       return
     }
 
@@ -885,12 +898,18 @@ final class GhosttySurfaceView: NSView, TerminalSession, TerminalMenuActions, NS
 
     if answer == .allowForSession { sessionAllowed.insert(.write) }
 
-    store(text)
+    store(text, fromProgram: true)
   }
 
-  private func store(_ text: String) {
-    pasteboard.clearContents()
-    pasteboard.setString(text, forType: .string)
+  private func store(_ text: String, fromProgram: Bool) {
+    let outcome = textWriter.replace(pasteboard, with: text)
+
+    guard outcome != .written else { return }
+
+    let failure = TerminalClipboardWriteFailure(
+      fromProgram: fromProgram, takenByAnotherProgram: outcome == .takenByAnotherProgram)
+
+    onEvent?(.clipboardWriteFailed(failure))
   }
 
   // MARK: Menu actions

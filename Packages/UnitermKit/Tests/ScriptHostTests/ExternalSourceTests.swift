@@ -459,6 +459,14 @@ final class ExternalSourceTests: XCTestCase {
       "Started in a tab, no longer attached")
   }
 
+  /// Catches a name that shows nothing, which would leave a prompt naming nobody.
+  func testANameThatShowsNothingIsNoName() {
+    XCTAssertEqual(ScriptHost.label(for: "\u{200B}\u{2060}"), "script")
+    XCTAssertEqual(
+      ProgramOrigin(place: .tab(title: "\u{200B}"), attachment: .detached).line,
+      "Started in a tab, no longer attached")
+  }
+
   /// Catches a program started in a tab that an external program opened gaining a tab source. Its
   /// trust is never the trust of a tab the user opened, so it stays unbound, and it is external.
   func testATabAnExternalProgramOpenedMakesItsProgramsExternal() async throws {

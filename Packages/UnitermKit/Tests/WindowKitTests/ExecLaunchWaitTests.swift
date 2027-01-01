@@ -1,5 +1,6 @@
 import AppletFixtures
 import AppletKit
+import BrowserTestSupport
 import ControllerPackage
 import ExecTestSupport
 import Foundation
@@ -84,6 +85,13 @@ final class ExecLaunchWaitTests: XCTestCase {
 
     XCTAssertEqual(attachment?.run, 0, "the driver started", file: file, line: line)
     XCTAssertNil(attachment?.channel, file: file, line: line)
+
+    // A reason that names a button names the one the strip shows.
+    if let status = controller.execStatus(of: pane), let action = status.action,
+      status.text.contains("Choose ")
+    {
+      XCTAssertTrue(status.text.contains("Choose \(action)"), status.text, file: file, line: line)
+    }
   }
 
   /// Moves the folder away and puts a link to another one in its place.
@@ -279,6 +287,33 @@ final class ExecLaunchWaitTests: XCTestCase {
     host.otherFolder = (other, held.resolving)
 
     return (controller, pane, host, other)
+  }
+
+  /// Catches a start that waits without end on another folder of the controller's approval.
+  func testAnApprovedFolderThatNeverAnswersDoesNotHoldTheStart() async throws {
+    let (controller, pane, host, other) = try await ownedWithASlowSecondFolder()
+    let clock = ManualClock()
+
+    defer { withExtendedLifetime(host) {} }
+
+    controller.driverChecks.clock = clock
+    held.hold(other)
+    controller.runExecDriver(pane)
+
+    // The launch is judged once before the start and once at it.
+    for judged in 1...2 {
+      await waitUntil("the approved folder is looked up") {
+        self.held.waiting.contains(other) && clock.sleeping > 0
+      }
+      clock.advance(by: .seconds(5))
+
+      // The next lookup of it may be held before a poll sees that this one is gone.
+      await waitUntil("the lookup is given up") {
+        self.held.withdrawn.filter { $0 == other }.count == judged
+      }
+    }
+
+    await waitUntil("the driver starts") { controller.execAttachments[pane]?.run == 1 }
   }
 
   /// Catches a driver that starts in a folder replaced by a link while another approved folder was

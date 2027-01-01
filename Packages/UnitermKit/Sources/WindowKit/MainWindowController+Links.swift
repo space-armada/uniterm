@@ -20,6 +20,19 @@ extension MainWindowController {
   }
 
   /// A click on a path in a pane's text, which walks as a listed file does, once checked.
+  /// A pane asked to see a downloaded file in Finder. The wait shows in this window's banner.
+  func revealDownload(_ file: URL, outcome: (any AppletOutcomeRoute)?) {
+    guard let routedOpener else {
+      outcome?.deliver(
+        AppletNotice(
+          .warning, "uniterm cannot show \u{201C}\(file.lastPathComponent)\u{201D} right now."))
+
+      return
+    }
+
+    routedOpener.revealDownload(file, in: self, outcome: outcome)
+  }
+
   func applet(_ applet: any Applet, in pane: NodeID, openShown shown: ShownPath) async {
     guard let routedOpener else {
       statusCenter.post(level: .warning, text: "uniterm cannot open files from this pane.")

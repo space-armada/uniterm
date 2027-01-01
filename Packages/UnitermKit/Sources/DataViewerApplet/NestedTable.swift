@@ -116,7 +116,10 @@ final class NestedTable: NSObject, NSPopoverDelegate {
     child = nil
     valuePopover?.close()
 
-    let popover = ValuePopover(request, palette: palette, pasteboard: pasteboard)
+    let popover = ValuePopover(request, palette: palette, pasteboard: pasteboard) {
+      [weak self] text in
+      self?.onNotice?(AppletNotice(.warning, text))
+    }
     valuePopover = popover
     popover.present(relativeTo: request.rect, of: request.anchor)
   }

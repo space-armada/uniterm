@@ -68,12 +68,19 @@ An applet that needs something the app already has uses the shared one. It adds 
   the step the open is on.
 - A line about something that went wrong while the content stays on screen, with a button, uses `NoticeBar` in
   `AppletKit`.
+- Text goes to the clipboard through `PasteboardTextWriter` in `PasteboardWrite`. A copy that does not land is never
+  shown as copied. The user reads that the text could not be copied, or that another program took the clipboard, and a
+  script or a driver gets the failure.
 - Tabs use the shared tab bar, `AppletTabBar` in `AppletKit`.
 - New Tab, Select Next Tab, Select Previous Tab, and Select Tab 1 to 9 come from the shared tab commands in
   `AppletKit/ViewerTabCommands.swift`. An applet does not declare its own copies.
-- Find uses one find bar, with the titles Find…, Find Next, and Find Previous on Cmd-F, Cmd-G, and Shift-Cmd-G.
+- Find uses one find bar, `FindBar` in `AppletKit`, with the titles Find…, Find Next, and Find Previous on Cmd-F,
+  Cmd-G, and Shift-Cmd-G. An applet gives it a placeholder, and a caption and a tint where its find has to be told
+  from a control beside it. VoiceOver names its Done button "Done", as the button reads.
   Where the bar cannot hold the field and the longest count on one line, the count and the buttons go on a line under
   the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip keep the whole of it.
+  In a pane too short for the two lines, the content below gives way, and the fields and what is typed in them stay
+  whole. The buttons may fall below the pane's edge, where the keys and Edit > Find still work.
 - A filter shows its row count inside its field. Where the field cannot hold the longest count and a short word, the
   count goes on a line under the field. A count longer than that line is cut at its end, and VoiceOver and a tooltip
   keep the whole of it.
@@ -105,6 +112,15 @@ An applet that needs something the app already has uses the shared one. It adds 
 - One open asks one question at a time. A file that waited takes its pane before the next question comes up.
 - A window too short for the banner and its panes grows while the banner shows, as far as the screen allows. It goes
   back after, keeping where the user moved it. A window the user resized is left as it is.
+- A command that shows a file in Finder asks the host with `revealDownload`, and looks at the file nowhere itself. Past
+  half a second the banner says `Still looking for the download "<name>".` in a row of its own, whose Cancel stops only
+  that. A found file that answers late takes Finder to the front only when the user has not moved on and uniterm is
+  still the active app. Otherwise the row offers Show in Finder. A user who moves on while a late `open` still runs
+  ends it, and gets the same offer. Only a missing file is said to be moved or deleted.
+  Any other failure of the check stays in the banner with the system's reason and Try Again. These rows outlive the
+  pane that asked.
+- uniterm shows a file in Finder by running `open -R` as a process it can end. AppKit's reveal reads the file on the
+  calling thread, so a drive that stopped answering would hold the app.
 
 ## Script and Program Interfaces
 
@@ -115,6 +131,8 @@ reference for authors. This section is for whoever adds to those interfaces.
 - One thing has one word. A word the user sees on screen means the same thing in a script.
 - A power is one kind of thing a program may do. A permission is the user's approval of a power. A capability is a
   feature a browser has. None of the three words stands in for another, on screen or in a message.
+- A message that means only the powers `--allow` grants calls them Janet powers. A name a program types or reads keeps
+  its word, such as `declare-permissions`, `{:kind :capability}`, and `permission-missing`.
 - A script and a driver use the same words for the same thing. A driver's message is not a second vocabulary.
 - A place is named `window-id`, `pane-id`, or `tab-id` in every message, in both directions. The short forms
   `window`, `pane`, and `tab` are retired as keys for a place.
@@ -127,4 +145,5 @@ reference for authors. This section is for whoever adds to those interfaces.
 - An error is a kind and a message, in the same shape from every call.
 - Sibling commands in different applets take the same shape. Two applets that both open a file, wait on a handle, or
   read a kept result take the same arguments and answer the same way.
-- Every function uniterm offers has a row in the function table of `docs/scripting.md`.
+- Every function uniterm offers has a row in a table of `docs/scripting.md`. The `uniterm` module's functions are in
+  "The Functions", and each other module's are in that module's own section.

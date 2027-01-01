@@ -1664,7 +1664,7 @@ public final class WindowScripting: ScriptWindowAPI {
   }
 
   static let captureNeedsPower = ScriptCallError.refused(
-    "A capture needs the pane-capture permission. The controller must declare it, and the user "
+    "A capture needs the pane-capture power. The controller must declare it, and the user "
       + "must have approved it.")
 
   public func capture(

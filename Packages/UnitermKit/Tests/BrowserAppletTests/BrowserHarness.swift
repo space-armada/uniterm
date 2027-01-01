@@ -46,6 +46,10 @@ final class EventHost: AppletHost {
 
   func appletDidExit(_ applet: any Applet) { recording.appletDidExit(applet) }
 
+  func applet(_ applet: any Applet, revealDownload file: URL) {
+    recording.applet(applet, revealDownload: file)
+  }
+
   func applet(_ applet: any Applet, loadFailure notice: LoadFailureNotice?) {
     recording.applet(applet, loadFailure: notice)
     events.continuation.yield()
@@ -161,18 +165,8 @@ final class EventHost: AppletHost {
   }
 }
 
-/// A reveal that shows nothing in Finder. It records what the browser asked it to show.
-@MainActor
-final class FakeRevealer: FileRevealing {
-  private(set) var revealed: [URL] = []
-
-  func reveal(_ url: URL) {
-    revealed.append(url)
-  }
-}
-
 extension BrowserServices {
-  /// Services for a test: an engine the test can change, a list in memory, a reveal that opens no Finder window, and a Downloads folder under the
+  /// Services for a test: an engine the test can change, a list in memory, and a Downloads folder under the
   /// temporary directory. No test writes to the user's Downloads. The folder is made when a
   /// download needs it, and the harness removes it.
   @MainActor
@@ -182,7 +176,7 @@ extension BrowserServices {
     contentBlocking: ContentBlockingCatalog = ContentBlockingCatalog(),
     downloads: URL = FileManager.default.temporaryDirectory.appending(
       path: "uniterm-test-downloads-\(UUID().uuidString)", directoryHint: .isDirectory),
-    reveal: FakeRevealer = FakeRevealer(), files: DownloadFileOperations = .live,
+    files: DownloadFileOperations = .live,
     sweeper: DownloadSweeper = DownloadSweeper(), cancelGrace: Duration = .seconds(30),
     clock: @escaping @Sendable () -> Date = Date.init, hang: HangPolicy = .live,
     privateCapabilities: PrivateCapabilityReport = PrivateCapabilityReport(
@@ -195,7 +189,7 @@ extension BrowserServices {
   ) -> BrowserServices {
     var services = BrowserServices(
       searchEngine: engine, hsts: hsts, contentBlocking: contentBlocking,
-      downloadsDirectory: { downloads }, reveal: reveal,
+      downloadsDirectory: { downloads },
       downloadFiles: files, downloadSweeper: sweeper,
       downloadCancelGrace: cancelGrace, clock: clock, hang: hang,
       capabilities: capabilities ?? BrowserCapabilities.set(adding: privateCapabilities),

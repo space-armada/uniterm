@@ -52,7 +52,7 @@ struct LayoutRequest: Equatable {
 
   /// What a layout that seeds a page says when the controller lacks the power.
   static let navigationRefusal =
-    "a layout that gives a browser pane a url needs the browser-navigation permission, which this "
+    "a layout that gives a browser pane a url needs the browser-navigation power, which this "
     + "caller does not hold"
 
   /// The longest address a layout may seed a browser pane with.

@@ -1,4 +1,5 @@
 import AppKit
+import PasteboardWrite
 import Theme
 
 /// A cell that the user asked to read in full: its whole text, the column it sits in, and where the
@@ -23,15 +24,22 @@ final class ValuePopover: NSObject, NSPopoverDelegate {
   let text: String
   let textView = NSTextView()
   let copyButton = NSButton(title: "Copy", target: nil, action: nil)
+  var textWriter = PasteboardTextWriter()
 
   private let popover = NSPopover()
   private let pasteboard: NSPasteboard
+  private let report: (String) -> Void
   private let titleLabel: NSTextField
   private var closed = false
 
-  init(_ request: ValueRequest, palette: ThemePalette, pasteboard: NSPasteboard) {
+  /// `report` takes what to tell the user of a Copy that did not land.
+  init(
+    _ request: ValueRequest, palette: ThemePalette, pasteboard: NSPasteboard,
+    report: @escaping (String) -> Void
+  ) {
     text = request.text
     self.pasteboard = pasteboard
+    self.report = report
     titleLabel = NSTextField(labelWithString: request.title)
 
     super.init()
@@ -122,8 +130,17 @@ final class ValuePopover: NSObject, NSPopoverDelegate {
   }
 
   @objc func copyValue() {
-    pasteboard.clearContents()
-    pasteboard.setString(text, forType: .string)
-    copyButton.title = "Copied"
+    let outcome = textWriter.replace(pasteboard, with: text)
+
+    // An earlier press may have left "Copied" on the button.
+    copyButton.title = outcome == .written ? "Copied" : "Copy"
+
+    switch outcome {
+    case .written: break
+    case .takenByAnotherProgram:
+      report("Nothing was copied. The clipboard changed while the value was being copied.")
+    case .failed:
+      report("The value could not be copied.")
+    }
   }
 }

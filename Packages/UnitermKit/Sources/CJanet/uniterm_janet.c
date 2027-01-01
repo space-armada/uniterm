@@ -298,7 +298,7 @@ static void require_input(const char *function) {
     }
 
     if (active_input_run == INPUT_RUN_FILE_WITHOUT_INPUT) {
-        janet_panicf("uniterm/%s needs the input-file permission, which this file's "
+        janet_panicf("uniterm/%s needs the input-file power, which this file's "
                      "(declare-permissions ...) form does not declare. Add {:kind :input-file} to "
                      "it",
                      function);
@@ -1922,15 +1922,46 @@ static JanetString string_handle(Janet value) {
     return handle;
 }
 
-static Janet cfun_wait_form(int32_t argc, Janet *argv) {
-    janet_fixarity(argc, 1);
+/* Spells the result's `:action` and `:outcome` as keywords, as the spec spells an id. */
+static Janet form_result(Janet decoded) {
+    if (!janet_checktype(decoded, JANET_STRUCT)) return decoded;
 
+    const JanetKV *entries = janet_unwrap_struct(decoded);
+    int32_t count = janet_struct_length(entries);
+    int32_t capacity = janet_struct_capacity(entries);
+    JanetKV *copy = janet_struct_begin(count);
+
+    for (const JanetKV *entry = janet_dictionary_next(entries, capacity, NULL); entry != NULL;
+         entry = janet_dictionary_next(entries, capacity, entry)) {
+        Janet value = entry->value;
+
+        if ((janet_keyeq(entry->key, "action") || janet_keyeq(entry->key, "outcome"))
+            && janet_checktype(value, JANET_STRING)) {
+            JanetString text = janet_unwrap_string(value);
+
+            value = janet_wrap_keyword(janet_keyword(text, janet_string_length(text)));
+        }
+
+        janet_struct_put(copy, entry->key, value);
+    }
+
+    return janet_wrap_struct(janet_struct_end(copy));
+}
+
+/* The one wait on a form, so `ask` and `wait-form` answer a result in the same shape. */
+static Janet wait_for_form(JanetString handle) {
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_WAIT_FORM);
-    put_text(request, string_handle(argv[0]));
+    put_text(request, handle);
 
-    return invoke_call(request, 1);
+    return form_result(invoke_call(request, 1));
+}
+
+static Janet cfun_wait_form(int32_t argc, Janet *argv) {
+    janet_fixarity(argc, 1);
+
+    return wait_for_form(string_handle(argv[0]));
 }
 
 static Janet cfun_discard_form(int32_t argc, Janet *argv) {
@@ -2260,32 +2291,6 @@ static JanetBuffer *form_json(Janet spec) {
     return json;
 }
 
-/* Spells the result's `:action` and `:outcome` as keywords, as the spec spells an id. */
-static Janet form_result(Janet decoded) {
-    if (!janet_checktype(decoded, JANET_STRUCT)) return decoded;
-
-    const JanetKV *entries = janet_unwrap_struct(decoded);
-    int32_t count = janet_struct_length(entries);
-    int32_t capacity = janet_struct_capacity(entries);
-    JanetKV *copy = janet_struct_begin(count);
-
-    for (const JanetKV *entry = janet_dictionary_next(entries, capacity, NULL); entry != NULL;
-         entry = janet_dictionary_next(entries, capacity, entry)) {
-        Janet value = entry->value;
-
-        if ((janet_keyeq(entry->key, "action") || janet_keyeq(entry->key, "outcome"))
-            && janet_checktype(value, JANET_STRING)) {
-            JanetString text = janet_unwrap_string(value);
-
-            value = janet_wrap_keyword(janet_keyword(text, janet_string_length(text)));
-        }
-
-        janet_struct_put(copy, entry->key, value);
-    }
-
-    return janet_wrap_struct(janet_struct_end(copy));
-}
-
 /*
  * Frees a form's handle after the form is done or the wait failed. A failure here, such as a
  * handle the app already freed, changes nothing the script needs, so it is dropped.
@@ -2340,11 +2345,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     call_interrupted = 0;
 
     if (janet_try(&state) == JANET_SIGNAL_OK) {
-        JanetBuffer *wait = janet_buffer(16);
-
-        put_u16(wait, CALL_WAIT_FORM);
-        put_text(wait, handle);
-        result = invoke_call(wait, 1);
+        result = wait_for_form(handle);
         janet_restore(&state);
     } else {
         Janet failure = state.payload;
@@ -2365,7 +2366,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     discard_form_quietly(handle);
     janet_gcunroot(janet_wrap_string(handle));
 
-    return form_result(result);
+    return result;
 }
 
 
@@ -2626,7 +2627,7 @@ static const JanetReg uniterm_cfuns[] = {
      "the icon changed at once, or held when the script is out of turns and the change waits for "
      "the next refill, which then applies the newest state. A symbol the running macOS lacks, a "
      "tint that is not named, and a script past its icon caps are refused, and the icon stays as "
-     "it was. The script needs the :menu-bar permission. The icon leaves when the run ends or "
+     "it was. The script needs the :menu-bar power. The icon leaves when the run ends or "
      "loses its grant."},
     {"set-menu-bar-menu", cfun_set_menu_bar_menu,
      "(uniterm/set-menu-bar-menu elements)\n\nReplaces the script's whole part of its menu bar "
@@ -2642,7 +2643,7 @@ static const JanetReg uniterm_cfuns[] = {
      "entry. A struct with two kind keys, another bare keyword, a command the file did not "
      "declare, a symbol the running macOS lacks, a second title, text or a value past its "
      "bound, and more than the row cap are refused, and the drop-down stays as it was. The call "
-     "spends no turns. The script needs the :menu-bar permission. The drop-down goes when the "
+     "spends no turns. The script needs the :menu-bar power. The drop-down goes when the "
      "run ends or loses its grant."},
     {"adopt-group", cfun_adopt_group,
      "(uniterm/adopt-group)\n\nAsks to take back the group an earlier run of this script left "
@@ -2674,29 +2675,31 @@ static const JanetReg uniterm_cfuns[] = {
      "script is still being prepared, or :rate-limited when the script is out of opening turns."},
     {"read-clipboard", cfun_read_clipboard,
      "(uniterm/read-clipboard)\n\nReturns the clipboard's plain text, or nil when it holds none. "
-     "Reading is a permission of its own, apart from writing and from pane control. The user "
+     "Reading is a power of its own, apart from writing and from pane control. The user "
      "approves it in uniterm, and the call waits until the user answers. A failure raises a struct "
      "of :kind and :message, where :kind is :refused when the user denied it or the script may not "
      "ask, :busy while too many of the script's requests wait, or :failed."},
     {"write-clipboard", cfun_write_clipboard,
      "(uniterm/write-clipboard text)\n\nReplaces the clipboard with plain text, at most 32 KiB. "
-     "Writing is a permission of its own, apart from reading and from pane control. The user "
+     "Writing is a power of its own, apart from reading and from pane control. The user "
      "approves it in uniterm, and the call waits until the user answers. A failure raises a struct "
-     "of :kind and :message, as uniterm/read-clipboard does, and leaves the clipboard as it was."},
+     "of :kind and :message, as uniterm/read-clipboard does, and leaves the clipboard as it was. "
+     "A write that does not land, as when another program takes the clipboard during it, raises "
+     ":failed. The clipboard then holds what that program put there, or nothing."},
     {"open-form", cfun_open_form,
      "(uniterm/open-form spec)\n\nShows a form to the user and returns {:form handle :window-id "
      "id :pane-id id :tab-id id} at once. The "
      "handle is a string, which wait-form and discard-form take. The "
      "spec is the form's JSON text, at most 32 KiB, which uniterm reads strictly. Asking is a "
-     "permission of its own, :ask-user, which gives no pane control. A failure raises a struct of "
+     "power of its own, :ask-user, which gives no pane control. A failure raises a struct of "
      ":kind and :message, where :kind is :bad-argument for a spec uniterm refuses, :busy while "
      "this program or this window holds as many forms as it may, :refused, or :failed."},
     {"wait-form", cfun_wait_form,
      "(uniterm/wait-form form)\n\nWaits for the user to finish a form and returns the result as a "
-     "struct. Reading does not consume the result, so it may be read again until the handle is "
-     "discarded. The wait has no deadline. A failure raises a struct of :kind and :message, where "
-     ":kind is :ended when the form ended before the user answered it, or :not-found for a handle "
-     "that is not open."},
+     "struct, in the shape uniterm/ask answers: :action and :outcome are keywords. Reading does "
+     "not consume the result, so it may be read again until the handle is discarded. The wait has "
+     "no deadline. A failure raises a struct of :kind and :message, where :kind is :ended when the "
+     "form ended before the user answered it, or :not-found for a handle that is not open."},
     {"read-command-events", cfun_read_command_events,
      "(uniterm/read-command-events cursor timeout)\n\nReads the events of the commands this "
      "script declared, and returns {:events [...] :cursor n :dropped n :commands [...]}. The cursor "
@@ -2719,7 +2722,7 @@ static const JanetReg uniterm_cfuns[] = {
      ":own-tab for the tab the script runs in, and shows that tab's content alone. A pane capture "
      "names a pane identity, and shows the whole pane with its tab bar. The image may show only "
      "tabs the script opened and the tab it runs in, and only files it may read. The call waits "
-     "until the image is ready, at most ten seconds. Capturing needs the pane-capture permission, "
+     "until the image is ready, at most ten seconds. Capturing needs the pane-capture power, "
      "and the pane's remote control. A failure raises a struct of :kind and :message, where the "
      "message begins with the reason, such as outside-tab-scope. Read the PNG with "
      "uniterm/read-capture, and free it with uniterm/discard-capture."},
@@ -2978,6 +2981,12 @@ static const char *const browser_helper_names[] = {"capabilities", "events", "wa
                                                     "next-raw-events", "await-raw-result",
                                                     "save-tabs", "wait-save", "discard-save"};
 
+const char *uniterm_janet_browser_function(size_t index) {
+    size_t count = sizeof(browser_helper_names) / sizeof(browser_helper_names[0]);
+
+    return index < count ? browser_helper_names[index] : NULL;
+}
+
 static const char browser_helper_source[] =
     "(defn capabilities\n"
     "  \"(browser/capabilities pane)\n"
@@ -3106,7 +3115,7 @@ static const char browser_helper_source[] =
     "(defn each-event\n"
     "  \"(browser/each-event reader handler &named :deadline :stop-on :on-dialog :on-drop)\n"
     "\n"
-    "Calls handler with each event, in order, until the handler returns :stop, an event of kind :stop-on has been handled, or :deadline milliseconds pass, which is 30000 when not given. It returns :stopped or :deadline. A :stop-on kind that uniterm retired raises a :bad-argument failure that names the new one, before any event is handled. A dialog goes to :on-dialog, and with no handler raises a :dialog failure that carries it. Dropped events go to :on-drop, and with no handler raise a :dropped failure. A handler may call wait-for on the same reader. A change of control of the pane ends the reader, and the call raises an :ended failure that carries :change, the number of the change, when the pane reports one.\"\n"
+    "Calls handler with each event, in order, until the handler returns :stop, an event of kind :stop-on has been handled, or :deadline milliseconds pass, which is 30000 when not given. It returns :stopped or :deadline. A :stop-on kind that uniterm retired raises a :bad-argument failure that names the new one, before any event is handled. A dialog goes to :on-dialog, and with no handler raises a :dialog failure that carries it. When :stop-on is \\\"dialog-opened\\\" and there is no :on-dialog, handler gets the dialog instead, and the loop then stops. Dropped events go to :on-drop, and with no handler raise a :dropped failure. A handler may call wait-for on the same reader. A change of control of the pane ends the reader, and the call raises an :ended failure that carries :change, the number of the change, when the pane reports one.\"\n"
     "  [reader handler &named deadline stop-on on-dialog on-drop]\n"
     "  (when stop-on (refuse-retired-kind (string stop-on)))\n"
     "  (default deadline 30000)\n"
@@ -3119,14 +3128,17 @@ static const char browser_helper_source[] =
     "        (if (<= left 0)\n"
     "          (set outcome :deadline)\n"
     "          (fetch reader (min longest-wait left) on-drop)))\n"
-    "      (let [event (queue 0)]\n"
+    "      (let [event (queue 0)\n"
+    "            named (and stop-on (= (event :kind) (string stop-on)))]\n"
     "        (array/remove queue 0)\n"
-    "        (if (= (event :kind) \"dialog-opened\")\n"
-    "          (if on-dialog\n"
-    "            (on-dialog event)\n"
-    "            (failure :dialog \"a dialog opened while waiting\" :dialog event))\n"
-    "          (when (or (= (handler event) :stop) (and stop-on (= (event :kind) (string stop-on))))\n"
-    "            (set outcome :stopped))))))\n"
+    "        (def answer\n"
+    "          (cond\n"
+    "            (not= (event :kind) \"dialog-opened\") (handler event)\n"
+    "            on-dialog (do (on-dialog event) nil)\n"
+    "            named (handler event)\n"
+    "            (failure :dialog \"a dialog opened while waiting\" :dialog event)))\n"
+    "        (when (or (= answer :stop) named)\n"
+    "          (set outcome :stopped)))))\n"
     "  outcome)\n"
     "\n"
     "(defn- parse-one [text]\n"
@@ -3664,6 +3676,12 @@ static const char browser_helper_source[] =
 static const char *const canvas_helper_names[] = {
     "diagram",     "node",       "connect", "update-node", "move-node", "remove-node",
     "disconnect", "batch",      "graph",   "box",         "revision",  "layout"};
+
+const char *uniterm_janet_canvas_function(size_t index) {
+    size_t count = sizeof(canvas_helper_names) / sizeof(canvas_helper_names[0]);
+
+    return index < count ? canvas_helper_names[index] : NULL;
+}
 
 static const char canvas_helper_source[] =
     "(def- state @{:next 0 :current @{}})\n"

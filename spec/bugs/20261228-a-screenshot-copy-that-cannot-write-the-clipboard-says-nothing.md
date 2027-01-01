@@ -1,16 +1,14 @@
 # A screenshot copy that cannot write the clipboard says nothing
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** Copy Screenshot puts a PNG of the pane or tab on the general pasteboard, and a status message says it did,
 per `spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83` and `:1219`
 **Reach:** a user who runs Copy Screenshot while a second writer, such as a `pbcopy` in a pane, another app, or a
 clipboard synced from another device, takes the clipboard between uniterm's `clearContents` and `setData`. Two writers
 at once is normal use. The window is narrow, and nobody has seen it happen without forcing the timing. No path is shown
-to a false answer with the clipboard count unchanged
-**Estimate:** small; needs-design. The mechanism named under "Decided 2026-12-31", the count the clear returned, does
-not tell another program's write apart in about half of the failed writes measured, and would let a held Copy
-overwrite what the other program copied. The correction goes back to the user, since the answer names that mechanism.
-See "Critique 2026-12-31".
+to a failed write that no other program caused
+**Estimate:** small; no open design decisions
 
 ## Observed
 
@@ -166,3 +164,20 @@ Other points.
 The user answered on 2026-12-31, after the measurement in "Critique 2026-12-31": the count to compare with, and to
 move the held and pending copies to, is the count before the clear plus one. It replaces the count the clear returned,
 which the earlier answer named. Every outcome chosen under "Decided 2026-12-31" stays. No design call is left open.
+
+## Fix note, 2026-12-31
+
+A Copy Screenshot whose write fails now says so. When another program took the clipboard, it posts "Nothing was
+copied. The clipboard changed while the screenshot of “NAME” was being taken." Otherwise it posts "The screenshot of
+“NAME” could not be copied." A held or pending Copy still writes after a failure of uniterm's own, and leaves what
+another program wrote.
+
+The cause is read from the count before the clear plus one, by `PasteboardReplacement` in a new module,
+`PasteboardWrite`, which code outside the screenshot path can use.
+
+Changed, under `Packages/UnitermKit`: `Package.swift`, `Sources/PasteboardWrite/PasteboardReplacement.swift`,
+`Sources/WindowKit/Screenshots/ScreenshotService.swift`, `Sources/WindowKit/MainWindowController+Screenshots.swift`,
+`Tests/WindowKitTests/ScreenshotCommandTests.swift`, and `Tests/WindowKitTests/ScreenshotSaveTests.swift`. Also
+`scripts/ui-test-map.txt`.
+
+The tests stand in for the other program with a fake. No two-process run of the built fix was made.

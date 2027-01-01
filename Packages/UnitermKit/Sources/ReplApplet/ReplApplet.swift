@@ -352,10 +352,10 @@ public final class ReplApplet: Applet, InputOwning, ControllerSuspending {
 
     let alert = NSAlert()
 
-    alert.messageText = "Restart REPL with Capabilities"
+    alert.messageText = "Restart REPL with Janet Powers"
     alert.informativeText =
       "The REPL restarts, and every definition in it is lost. The new REPL may use only the "
-      + "capabilities you select. They last until it ends."
+      + "Janet powers you select. They last until it ends."
     alert.alertStyle = .warning
 
     let names = ScriptCapabilityNames.grantable
@@ -626,6 +626,9 @@ public final class ReplApplet: Applet, InputOwning, ControllerSuspending {
     case .clipboardRequest(let request):
       confirm(request)
 
+    case .clipboardWriteFailed(let failure):
+      host?.applet(self, post: .warning, text: failure.message)
+
     case .processStarted(let identity):
       processIdentity = (pid: identity.pid, started: identity.started)
       host?.applet(
@@ -637,7 +640,7 @@ public final class ReplApplet: Applet, InputOwning, ControllerSuspending {
 
     case .titleChanged, .workingDirectoryChanged, .commandFinished, .commandsChanged, .notification,
       .notificationsDropped,
-      .bell, .linkHovered, .linkOpenRequested, .remoteHostReported:
+      .bell, .linkHovered, .linkOpenRequested, .remoteHostReported, .startFolderRefused:
       break
     }
   }
@@ -820,7 +823,7 @@ extension ReplApplet {
           .text("ended-reason", "Why the helper ended", reason),
           .number("pid", "Helper process ID", processIdentity.map { Int($0.pid) }),
           .number("started", "Helper start time", processIdentity?.started),
-          .list("capabilities", "Helper capabilities", helperCapabilities.sorted()),
+          .list("capabilities", "Helper Janet powers", helperCapabilities.sorted()),
           .flag("evaluating", "Evaluating", evaluating),
           .flag("suspended", "Showing the suspended view", showsSuspended),
           .number("history-lines", "History lines", history.lines.count),

@@ -113,12 +113,13 @@ enum InspectorText {
     return "\"" + escaped + "\""
   }
 
-  /// The pretty-printed JSON of the whole value, for Copy. It is raw and uncapped.
-  static func copyText(of value: JSONValue) -> String {
+  /// The pretty-printed JSON of the whole value, for Copy. It is raw and uncapped. Nil when the
+  /// value has no JSON form.
+  static func copyText(of value: JSONValue) -> String? {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
 
-    guard let data = try? encoder.encode(value) else { return "" }
+    guard let data = try? encoder.encode(value) else { return nil }
 
     return String(decoding: data, as: UTF8.self)
   }

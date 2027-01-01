@@ -6,6 +6,7 @@ import PaneModel
 import ProcessInspection
 import ProcessTestSupport
 import ScriptHost
+import SourceAccess
 import XCTest
 
 @testable import WindowKit
@@ -24,7 +25,8 @@ private final class StoppedByShellAuthority: ControllerAuthority {
   func controllerProcessState(_ id: UInt64) -> ControllerProcessState { .other(stopped: true) }
 
   func coversLaunch(
-    connection: UInt64, executable: String, directory: String, environmentKeys: [String]
+    connection: UInt64, executable: String, directory: String, environmentKeys: [String],
+    limiting: @escaping FolderLimiting
   ) async -> LaunchCover? { nil }
 }
 

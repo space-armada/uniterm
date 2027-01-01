@@ -90,3 +90,9 @@ the rename failed with errno 13 and so did the removal of the staged file. Witho
 removal worked. The "Critique 2026-12-31" there changes which extended attributes are copied, not the access list.
 
 A new file already goes through a rename, so that case does not change either.
+
+## Out of date since 2026-12-31
+
+"Cause" names a `replaceItemAt` call and line numbers that are gone. Since "Replace a saved file with one rename over
+it", a save renames the staged file over the old one. The fault is reported as unchanged, by the agent that built
+that change: the copied access list still denies removing the staged file. It was not rerun.

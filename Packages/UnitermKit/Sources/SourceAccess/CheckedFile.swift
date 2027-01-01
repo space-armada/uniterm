@@ -184,6 +184,10 @@ public final class SourceFile: Sendable, Equatable {
 
   public let url: URL
 
+  /// The folder a click checked at `url`, or nil for any other source. Whoever lists the folder or
+  /// starts in it holds to this one, and shows nothing of another that took its path.
+  public let clickedFolder: LookupFolderID?
+
   /// Bounds the files that `lookAhead()` keeps open.
   private let budget: CheckedFileBudget?
 
@@ -194,9 +198,10 @@ public final class SourceFile: Sendable, Equatable {
 
   private init(
     _ url: URL, held: Held, budget: CheckedFileBudget?, asksAtOnce: Bool = false,
-    reread: Reread? = nil, why: (any Error)? = nil
+    reread: Reread? = nil, why: (any Error)? = nil, clickedFolder: LookupFolderID? = nil
   ) {
     self.url = url
+    self.clickedFolder = clickedFolder
     self.budget = budget
     self.reread = reread
     state = Mutex(State(held: held, asksAtOnce: asksAtOnce, why: why))
@@ -208,8 +213,10 @@ public final class SourceFile: Sendable, Equatable {
   }
 
   /// A source to read by its path, for an open that already knows why it has no file.
-  public convenience init(_ url: URL, without why: any Error) {
-    self.init(url, held: .nothing, budget: nil, why: why)
+  public convenience init(
+    _ url: URL, without why: any Error, clickedFolder: LookupFolderID? = nil
+  ) {
+    self.init(url, held: .nothing, budget: nil, why: why, clickedFolder: clickedFolder)
   }
 
   public convenience init(_ url: URL, checked: CheckedFile) {

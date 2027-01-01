@@ -1,5 +1,6 @@
 import AppKit
 import AppletKit
+import BrowserModel
 import OSLog
 import WebKit
 
@@ -496,7 +497,8 @@ final class FullscreenBound {
   /// The words of the question for `subject`. The panel never claims the screen is covered when
   /// WebKit's window is gone or on another Space, and a closed page promises no reload.
   static func words(for subject: any FullscreenSubject) -> FullscreenQuestion {
-    let name = subject.title.isEmpty ? "This page" : "\u{201C}\(subject.title)\u{201D}"
+    let shown = RunningLabel.clean(subject.title, fallback: "")
+    let name = shown.isEmpty ? "This page" : "\u{201C}\(shown)\u{201D}"
     let covers = subject.coversScreen
 
     let title =

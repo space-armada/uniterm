@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 import WebKit
 import XCTest
 
+@testable import AtomicFile
 @testable import BrowserApplet
 
 /// Save Tabs As through the applet, with the panel answered by the test. Each test reads the file
@@ -312,6 +313,25 @@ final class BrowserTabSaveTests: XCTestCase {
     XCTAssertTrue(
       posts(host).last?.text.contains("\u{201C}kept.uniterm-tabs\u{201D} could not be saved")
         ?? false, posts(host).last?.text ?? "")
+  }
+
+  /// Catches a notice that says the earlier file is unchanged when it may be gone, or that does not
+  /// say where the new one was kept.
+  func testASaveThatDidNotFinishSaysWhereTheNewFileIs() async throws {
+    let (applet, host) = try restored([("https://example.com/", "Ex")], selected: 0)
+    let folder = folder()
+    let failure = FileReplacement.NotFinished(
+      kept: folder.appending(path: ".uniterm-kept"), reason: "Input/output error")
+
+    answer(applet, with: folder.appending(path: "kept.uniterm-tabs"), as: .tabSet)
+    applet.tabSaving.write = { _, _, _ in .failure(failure) }
+
+    await applet.saveTabsAs()
+
+    XCTAssertEqual(posts(host).last?.level, .error)
+    XCTAssertEqual(
+      posts(host).last?.text,
+      "\u{201C}kept.uniterm-tabs\u{201D} could not be saved. \(failure.localizedDescription)")
   }
 
   /// Catches a second save that starts while a write is in flight, and a write failure lost when

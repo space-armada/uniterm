@@ -436,7 +436,7 @@ static void convert_declaration(JanetTuple form) {
 
             describe(form[position], found, sizeof(found));
             fail("the declaration holds only structs: an optional header with :id and :name, then "
-                 "one struct for each permission. It has %s",
+                 "one struct for each power. It has %s",
                  found);
         }
     }

@@ -30,6 +30,37 @@ combination is proven here.
 - Whenever implicit inheritance or hidden state flow turns up, raise it with the user as an explicit decision, either
   way. Do not silently keep it or silently replace it.
 
+## Path Correctness
+
+How uniterm treats a path, a file name, a printed link, a symbol, an emoji, a Unicode form, or a byte that is not text
+is a correctness question, not a design question.
+
+- Text on screen never opens, saves to, or names a path other than the one it shows. A name is never hidden, cut, or
+  moved by how characters are counted.
+- A doubtful case is refused with a reason, or not linked at all. It is never guessed.
+- When one option meets these rules and another does not, build the one that does. Do not ask the user to rule on it,
+  and do not file it as a bug and wait. Fix it where it is found, with its regression test, in a commit of its own.
+- Report each such choice in one line after it is built. The user reviews the result, not the question.
+- Brief a subagent with this section, so it does not return these cases as open choices.
+- Ask only when no option is more correct than another and the difference is a product preference.
+
+## Questions to the User
+
+Real design questions go to the user. Everything below that bar is fixed without one.
+
+- A design question is a choice between behaviors a user would notice and could reasonably want either way: what a
+  feature does, what a control is called, how a contract changes. Ask these, as `decision-making.md` says.
+- These are not design questions, and are fixed where they are found: a typo, a misspelled name that passes where it
+  should fail, a message that names the wrong button, a stale line in a doc, a gap a test missed. So is any case that
+  "Path Correctness" above or another stated rule already answers.
+- A choice an agent made while building is not a question either. Mention it in one line only when it changes what a
+  user sees. Never list it as something to rule on.
+- Never ask the same thing twice. A choice the user left to judgment stays decided.
+- Write a question in plain words that stand alone. No function names, no internal terms, no reference to an earlier
+  report. When the user cannot tell what is being asked, the question was the fault.
+- A report lists what changed. It does not pad itself with small things found and left alone: fix them, or file
+  them, and keep them out of the user's way.
+
 ## Interface Guidelines
 
 - Read [docs/interface-guidelines.md](docs/interface-guidelines.md) before adding or changing a command, a key, a

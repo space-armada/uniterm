@@ -1,3 +1,4 @@
+import BrowserModel
 import Foundation
 import PaneModel
 import ProcessInspection
@@ -59,7 +60,7 @@ public struct ProgramOrigin: Sendable, Equatable {
     case .tab(let title):
       let name =
         title.map { StatusText.bounded($0, maximumBytes: Self.maxTitleBytes) }.flatMap {
-          $0.isEmpty ? nil : $0
+          ShownName.showsSomething($0) ? $0 : nil
         }
 
       let tab = name.map { "tab \u{2018}\($0)\u{2019}" } ?? "a tab"

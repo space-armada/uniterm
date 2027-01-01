@@ -1,4 +1,5 @@
 import AppKit
+import PasteboardWrite
 import XCTest
 import os
 
@@ -119,6 +120,29 @@ final class TerminalCommandCopierTests: XCTestCase {
 
     XCTAssertEqual(outcome, .clipboardChanged)
     XCTAssertEqual(clipboard, "later")
+  }
+
+  /// Catches a command copy that blames the command's text when another program took the
+  /// clipboard during the write.
+  func testAWriteAnotherProgramTookReadsAsAChangedClipboard() async {
+    let copier = TerminalCommandCopier(pasteboard: pasteboard)
+
+    copier.textWriter.setString = { _, _ in false }
+
+    let failed = await copy(ScriptedReader([piece("output\n")]), with: copier)
+
+    XCTAssertEqual(failed, .failed)
+
+    copier.textWriter.setString = { _, board in
+      board.clearContents()
+      board.setString("another program's", forType: .string)
+      return false
+    }
+
+    let taken = await copy(ScriptedReader([piece("output\n")]), with: copier)
+
+    XCTAssertEqual(taken, .clipboardChanged)
+    XCTAssertEqual(clipboard, "another program's")
   }
 
   /// Catches an older copy that writes over a newer one, or goes on reading once replaced. It also
