@@ -298,7 +298,7 @@ static void require_input(const char *function) {
     }
 
     if (active_input_run == INPUT_RUN_FILE_WITHOUT_INPUT) {
-        janet_panicf("uniterm/%s needs the input-file permission, which this file's "
+        janet_panicf("uniterm/%s needs the input-file power, which this file's "
                      "(declare-permissions ...) form does not declare. Add {:kind :input-file} to "
                      "it",
                      function);
@@ -2626,7 +2626,7 @@ static const JanetReg uniterm_cfuns[] = {
      "the icon changed at once, or held when the script is out of turns and the change waits for "
      "the next refill, which then applies the newest state. A symbol the running macOS lacks, a "
      "tint that is not named, and a script past its icon caps are refused, and the icon stays as "
-     "it was. The script needs the :menu-bar permission. The icon leaves when the run ends or "
+     "it was. The script needs the :menu-bar power. The icon leaves when the run ends or "
      "loses its grant."},
     {"set-menu-bar-menu", cfun_set_menu_bar_menu,
      "(uniterm/set-menu-bar-menu elements)\n\nReplaces the script's whole part of its menu bar "
@@ -2642,7 +2642,7 @@ static const JanetReg uniterm_cfuns[] = {
      "entry. A struct with two kind keys, another bare keyword, a command the file did not "
      "declare, a symbol the running macOS lacks, a second title, text or a value past its "
      "bound, and more than the row cap are refused, and the drop-down stays as it was. The call "
-     "spends no turns. The script needs the :menu-bar permission. The drop-down goes when the "
+     "spends no turns. The script needs the :menu-bar power. The drop-down goes when the "
      "run ends or loses its grant."},
     {"adopt-group", cfun_adopt_group,
      "(uniterm/adopt-group)\n\nAsks to take back the group an earlier run of this script left "
@@ -2674,13 +2674,13 @@ static const JanetReg uniterm_cfuns[] = {
      "script is still being prepared, or :rate-limited when the script is out of opening turns."},
     {"read-clipboard", cfun_read_clipboard,
      "(uniterm/read-clipboard)\n\nReturns the clipboard's plain text, or nil when it holds none. "
-     "Reading is a permission of its own, apart from writing and from pane control. The user "
+     "Reading is a power of its own, apart from writing and from pane control. The user "
      "approves it in uniterm, and the call waits until the user answers. A failure raises a struct "
      "of :kind and :message, where :kind is :refused when the user denied it or the script may not "
      "ask, :busy while too many of the script's requests wait, or :failed."},
     {"write-clipboard", cfun_write_clipboard,
      "(uniterm/write-clipboard text)\n\nReplaces the clipboard with plain text, at most 32 KiB. "
-     "Writing is a permission of its own, apart from reading and from pane control. The user "
+     "Writing is a power of its own, apart from reading and from pane control. The user "
      "approves it in uniterm, and the call waits until the user answers. A failure raises a struct "
      "of :kind and :message, as uniterm/read-clipboard does, and leaves the clipboard as it was. "
      "A write that does not land, as when another program takes the clipboard during it, raises "
@@ -2690,7 +2690,7 @@ static const JanetReg uniterm_cfuns[] = {
      "id :pane-id id :tab-id id} at once. The "
      "handle is a string, which wait-form and discard-form take. The "
      "spec is the form's JSON text, at most 32 KiB, which uniterm reads strictly. Asking is a "
-     "permission of its own, :ask-user, which gives no pane control. A failure raises a struct of "
+     "power of its own, :ask-user, which gives no pane control. A failure raises a struct of "
      ":kind and :message, where :kind is :bad-argument for a spec uniterm refuses, :busy while "
      "this program or this window holds as many forms as it may, :refused, or :failed."},
     {"wait-form", cfun_wait_form,
@@ -2721,7 +2721,7 @@ static const JanetReg uniterm_cfuns[] = {
      ":own-tab for the tab the script runs in, and shows that tab's content alone. A pane capture "
      "names a pane identity, and shows the whole pane with its tab bar. The image may show only "
      "tabs the script opened and the tab it runs in, and only files it may read. The call waits "
-     "until the image is ready, at most ten seconds. Capturing needs the pane-capture permission, "
+     "until the image is ready, at most ten seconds. Capturing needs the pane-capture power, "
      "and the pane's remote control. A failure raises a struct of :kind and :message, where the "
      "message begins with the reason, such as outside-tab-scope. Read the PNG with "
      "uniterm/read-capture, and free it with uniterm/discard-capture."},

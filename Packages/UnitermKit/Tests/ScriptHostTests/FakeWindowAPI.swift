@@ -618,7 +618,7 @@ final class FakeWindowAPI: ScriptWindowAPI {
 
     if let needed = commandPowers[command], !powers().contains(needed) {
       throw ScriptCallError.refused(
-        "the \(command) command needs the \(needed.kindName) permission")
+        "the \(command) command needs the \(needed.kindName) power")
     }
 
     commandCounts[command, default: 0] += 1

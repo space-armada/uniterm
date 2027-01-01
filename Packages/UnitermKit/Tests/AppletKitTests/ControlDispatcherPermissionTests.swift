@@ -79,7 +79,8 @@ final class ControlDispatcherPermissionTests: XCTestCase {
     XCTAssertTrue(pending.isEmpty)
 
     if case .failure(let error)? = result {
-      XCTAssertTrue(error.message.contains("browser-navigation"), error.message)
+      XCTAssertTrue(
+        error.message.contains("needs the browser-navigation power."), error.message)
     }
   }
 

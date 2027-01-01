@@ -375,7 +375,7 @@ final class DeclaredScriptTests: XCTestCase {
   /// refuses with the same words.
   func testUnknownKindsNamedVersionsAndRepeatsReachTheSharedReader() {
     assertInvalid(
-      "(declare-permissions {:kind :everything})", saying: "not a permission kind")
+      "(declare-permissions {:kind :everything})", saying: "not a power kind")
     assertInvalid(
       "(declare-permissions {:kind :pane-control :version 2})", saying: "names a :version")
     assertInvalid(
@@ -421,7 +421,7 @@ final class DeclaredScriptTests: XCTestCase {
       "(declare-permissions {:kynd :pane-control})", saying: "misspelled :kind")
     assertInvalid(
       "(declare-permissions {:kind :clipboard-read} {:kidn :pane-control})",
-      saying: "permission 2 has no :kind")
+      saying: "power 2 has no :kind")
   }
 
   /// Catches text that is not valid UTF-8 or holds a NUL reaching the app, and a file that nests

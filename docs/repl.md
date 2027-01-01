@@ -6,7 +6,7 @@ the first prompt. See the [Janet documentation](https://janet-lang.org/docs/inde
 ## Inspecting the Environment
 
 The REPL keeps your definitions in its own environment, and `(curenv)` returns it. Janet's core library sits behind
-it as its prototype. Everything below is core Janet, and none of it needs a sandbox capability.
+it as its prototype. Everything below is core Janet, and none of it needs a Janet power.
 
 ### Listing Bindings
 

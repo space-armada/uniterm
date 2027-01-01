@@ -320,7 +320,7 @@ final class ProgramCaptureTests: XCTestCase {
       let error = await failure { try await self.capture(powers: held) }
 
       XCTAssertEqual(error?.kind, .refused)
-      XCTAssertTrue(error?.text.contains("pane-capture") ?? false, error?.text ?? "")
+      XCTAssertTrue(error?.text.contains("pane-capture power") ?? false, error?.text ?? "")
     }
 
     XCTAssertEqual(applet.requests.count, 0)
@@ -1003,7 +1003,7 @@ final class ProgramCaptureTests: XCTestCase {
     let error = await failure { try await call.value }
 
     XCTAssertEqual(error?.kind, .refused)
-    XCTAssertTrue(error?.text.contains("pane-capture") ?? false, error?.text ?? "")
+    XCTAssertTrue(error?.text.contains("pane-capture power") ?? false, error?.text ?? "")
     XCTAssertEqual(controller.programCaptures.store.count, 0)
   }
 

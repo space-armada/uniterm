@@ -616,7 +616,7 @@ final class DeclaredFileRunTests: XCTestCase {
     XCTAssertEqual(undeclared.standardOutput, "")
     XCTAssertTrue(
       undeclared.standardError.contains(
-        "--allow net-connect is not a capability the file declares"),
+        "--allow net-connect is not a Janet power the file declares"),
       undeclared.standardError)
 
     let denied = try await run(file)

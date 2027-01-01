@@ -107,7 +107,7 @@ final class ScriptLintCommandTests: XCTestCase {
     let badRun = try await lint([badDeclaration.path])
 
     XCTAssertEqual(badRun.status, 65)
-    XCTAssertTrue(badRun.standardError.contains("not a permission kind"), badRun.standardError)
+    XCTAssertTrue(badRun.standardError.contains("not a power kind"), badRun.standardError)
 
     let missing = try await lint([directory.appendingPathComponent("none.janet").path])
 

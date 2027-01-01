@@ -12,11 +12,11 @@ enum ScriptCapabilities {
 
     var description: String {
       if name == "all" {
-        return "--allow all is not a capability. Name the capabilities the script needs."
+        return "--allow all is not a Janet power. Name the Janet powers the script needs."
       }
 
       return
-        "--allow does not know the capability \"\(name)\". Use a name Janet's sandbox accepts, "
+        "--allow does not know the Janet power \"\(name)\". Use a name Janet's sandbox accepts, "
         + "such as fs-read."
     }
   }

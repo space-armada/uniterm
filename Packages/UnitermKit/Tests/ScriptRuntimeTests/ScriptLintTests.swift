@@ -889,7 +889,7 @@ final class ScriptLintTests: XCTestCase {
         "(declare-permissions {:kind :pane-control :kind :pane-control})",
         "repeats a key"
       ),
-      ("(declare-permissions {:kind :nope})", "not a permission kind"),
+      ("(declare-permissions {:kind :nope})", "not a power kind"),
       ("(print 1)\n(declare-permissions)\n", "must be the first form"),
       ("(declare-permissions {:kind :capability :name :ffi})", "ffi"),
     ]

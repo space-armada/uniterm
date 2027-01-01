@@ -79,8 +79,8 @@ public enum ScriptHelperMain {
     let always = ScriptCapabilities.alwaysAllowed.joined(separator: ", ")
 
     return """
-      usage: uniterm run [--allow CAPABILITY]... [--socket PATH] file.janet [argument...]
-             uniterm run [--allow CAPABILITY]... [--socket PATH] package [argument...]
+      usage: uniterm run [--allow JANET-POWER]... [--socket PATH] file.janet [argument...]
+             uniterm run [--allow JANET-POWER]... [--socket PATH] package [argument...]
              uniterm lint file.janet
              uniterm open [--socket PATH] [--] path...
              uniterm ask --help
@@ -89,26 +89,26 @@ public enum ScriptHelperMain {
       Runs a Janet script against the running uniterm. Given a controller package's folder, it
       reads the package with your own access and sends the bytes to uniterm. uniterm verifies them,
       and a Janet entry runs from those same bytes. A native entry runs from a verified copy that
-      uniterm writes from them. Each --allow must name a capability the package's controller.json
+      uniterm writes from them. Each --allow must name a Janet power the package's controller.json
       declares.
 
       A file whose first form is (declare-permissions ...) declares the powers it needs. uniterm
       shows them for review, then runs its own copy of the file with no import of any other file.
-      Each --allow must name a capability the declaration lists.
+      Each --allow must name a Janet power the declaration lists.
 
       A file that declares nothing is refused while uniterm's Scripts and programs setting is
       Strict, which is the default. In Unsafe mode, uniterm asks you about it each time before it
       runs.
 
-        --allow CAPABILITY  let the script use a capability. Repeat it to allow more. The
-                            names are Janet's own, and each is denied by default.
-        --socket PATH       connect to the uniterm at PATH, which wins over UNITERM_SOCKET.
-        -h, --help          show this text.
+        --allow JANET-POWER  let the script use a Janet power. Repeat it to allow more.
+                             The names are Janet's own, and each is denied by default.
+        --socket PATH        connect to the uniterm at PATH, which wins over UNITERM_SOCKET.
+        -h, --help           show this text.
 
-      Capabilities that --allow can grant:
+      Janet powers that --allow can grant:
         \(grantable)
 
-      Capabilities every script has, which --allow refuses because it would grant nothing:
+      Janet powers every script has, which --allow refuses because it would grant nothing:
         \(always)
 
       The script reads its arguments with (dyn :args), its own path first.

@@ -350,7 +350,7 @@ final class ScriptInputKindTests: XCTestCase {
 
     for index in 8...11 {
       XCTAssertEqual(result[index].0, UNITERM_SCRIPT_RUNTIME_ERROR)
-      XCTAssertTrue(result[index].1.contains("needs the input-file permission"), result[index].1)
+      XCTAssertTrue(result[index].1.contains("needs the input-file power"), result[index].1)
     }
   }
 }

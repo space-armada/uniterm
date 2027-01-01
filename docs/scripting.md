@@ -440,7 +440,7 @@ After a relaunch, the layout a program's earlier run left comes back as panes wi
 again can ask to take that group back, so its next layout places the restored panes and opens no second set.
 
 - `adopt-group` asks to adopt the restored group on the program's own pane. It takes nothing. It needs the declared
-  `:pane-control` permission, and it spends no turns.
+  `:pane-control` power, and it spends no turns.
 - It answers `{:outcome ...}`. The outcome is `none-waiting` when no restored group on that pane names this controller.
   It is `cannot-adopt` when one does and cannot be adopted as it stands. It is `denied-earlier` when the user denied that
   group before and has not chosen Ask Again.
@@ -1248,7 +1248,7 @@ beside its terminal. The app does not bundle it. Run it with
 
 ## Captures
 
-`capture` takes an image of a tab or a pane as a PNG. It needs the `pane-capture` permission and pane control.
+`capture` takes an image of a tab or a pane as a PNG. It needs the `pane-capture` power and pane control.
 
 - `:of` is `:tab`, the default, `:pane`, or `:full-page`. A tab or full-page capture names a tab identity, or `:own-tab`.
   A pane capture names a pane identity and no tab. Naming the wrong kind of place is refused by name.
@@ -1277,7 +1277,7 @@ beside its terminal. The app does not bundle it. Run it with
 
 A browser pane is driven with `send-command` on a tab the program opened, and the `uniterm/browser` module's helpers
 send those commands for you. Every command needs pane control of the tab, and the table of each part names the one
-further permission it needs.
+further power it needs.
 
 - **Ownership.** A program acts only on tabs it opened. `open` makes a tab, selects it, and answers with its identity.
   The other commands name a tab by that identity. A tab the user opened, or another program did, is refused with
@@ -1286,7 +1286,7 @@ further permission it needs.
 - **Tab commands.** `open`, `navigate`, `reload`, `back`, `forward`, and `select` need `browser-navigation`. `read`
   answers with a tab's address and title and needs `browser-read`.
 - **Events.** A tab keeps a bounded buffer of page events, and a reader takes them past a cursor. Each kind needs the
-  permission whose data it shows: `browser-read` for navigation, redirect, process-loss, and frame events,
+  power whose data it shows: `browser-read` for navigation, redirect, process-loss, and frame events,
   `browser-script` for dialog, frame, and script-finished events, `pane-capture` for capture-finished,
   `browser-cookies` for cookies-finished, `browser-network-read` for resource-loaded, network-request-sent,
   network-response-received, network-finished, network-watch-changed, and body-finished, `browser-console` for
@@ -1297,12 +1297,12 @@ further permission it needs.
   with `read-result` in chunks of at most 48 KiB. A tab holds 16 handles at once, pending or done, and the next is
   refused with `busy`. One result is at most 16 MiB, and one program's results together at most 32 MiB. A result over a
   cap reads as an error. `discard-result` frees a handle, and the run's end, a revocation, and a pane close free the
-  rest. A read needs the permission of the command that made the handle.
-- **Needs.** Each table below has a Needs column. It names the permission beyond pane control.
+  rest. A read needs the power of the command that made the handle.
+- **Needs.** Each table below has a Needs column. It names the power beyond pane control.
 
 ### Capabilities
 
-`capabilities` needs no browser permission. It answers with the features this build has, keyed by name, such as
+`capabilities` needs no browser power. It answers with the features this build has, keyed by name, such as
 `browser/events`. A name that is absent is not available, and a command whose capability is off fails with `failed`.
 `(browser/capabilities pane)` returns the set, and reads `:bad-argument` from an older uniterm as empty. A name joins
 the set only once its command works.
@@ -1311,7 +1311,7 @@ the set only once its command works.
 
 | Command       | Needs                                                          | Helper                                      |
 | ------------- | -------------------------------------------------------------- | ------------------------------------------- |
-| `next-events` | `browser-read`, or any permission that shows an event kind     | `(browser/events pane tab)` and the waits   |
+| `next-events` | `browser-read`, or any power that shows an event kind          | `(browser/events pane tab)` and the waits   |
 | `list-frames` | `browser-read` or `browser-script`                             | `send-command` only                         |
 
 - `next-events` takes a cursor and a timeout. With no cursor it answers at once with the newest position, and with
@@ -1408,7 +1408,7 @@ run ends, or the grant is revoked. There is no helper. Use `send-command`.
   dialog, such as a pop-up whose opener waits in `alert()`. The message names the waiting tab when it is in the same
   pane, and says only that it is in another pane otherwise. A page process that ends fails a handle still waiting on it.
 - `find` selects the match in the page and scrolls it into view, so it changes what the tab shows. A tab that is not
-  selected is searched too. Repeated finds reveal any text the page holds, which the permission's sheet says.
+  selected is searched too. Repeated finds reveal any text the page holds, which the power's sheet says.
 - `set-page-settings` names at least one of `user-agent` (printable ASCII, up to 512 bytes, empty to restore the
   browser's own), `zoom` (0.25 to 5), and `print-media` (true to match print media queries). The settings apply to
   loads that start after the reply. They are never saved in the layout, and the run's end or a revocation restores the
@@ -1564,8 +1564,8 @@ and a deadline is in milliseconds.
 | Helper                                                | Needs                                   | Takes | Answers |
 |-------------------------------------------------------|-----------------------------------------|-------|---------|
 | `(browser/capabilities pane)`                         | Nothing more                            | A browser pane identity | A struct of the features this build has |
-| `(browser/wait-for reader kind deadline)`             | The permission that shows the kind      | A reader, an event kind, milliseconds, and `:on-dialog` and `:on-drop` | The next event of that kind |
-| `(browser/each-event reader handler)`                 | Any permission that shows an event kind | A reader, a function of the event, and `:deadline`, `:stop-on`, `:on-dialog`, and `:on-drop` | `:stopped` or `:deadline` |
+| `(browser/wait-for reader kind deadline)`             | The power that shows the kind           | A reader, an event kind, milliseconds, and `:on-dialog` and `:on-drop` | The next event of that kind |
+| `(browser/each-event reader handler)`                 | Any power that shows an event kind      | A reader, a function of the event, and `:deadline`, `:stop-on`, `:on-dialog`, and `:on-drop` | `:stopped` or `:deadline` |
 | `(browser/await-result reader handle deadline)`       | `browser-script`                        | A reader, a handle from `run-script` or `run-gesture-script`, milliseconds, and `:on-dialog` and `:on-drop` | The value the script returned |
 | `(browser/await-bytes reader handle deadline)`        | `pane-capture`                          | A reader, a handle from `pdf`, milliseconds, and `:on-dialog` and `:on-drop` | The PDF's bytes, as a string |
 | `(browser/await-find reader handle deadline)`         | `pane-capture`                          | A reader, a handle from `find-text`, milliseconds, and `:on-dialog` and `:on-drop` | `{"match-found" true}` or `{"match-found" false}` |

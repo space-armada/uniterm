@@ -17,7 +17,7 @@ enum ScriptLintCommand {
 
     It reports a call whose power the file does not declare, a declared power the file never uses,
     and any way the file could make a call the lint cannot see, such as eval or a name built with
-    symbol. A declared capability is never reported as unused. A file with no declaration is
+    symbol. A declared Janet power is never reported as unused. A file with no declaration is
     checked as well, and the lint suggests the form to add.
 
     Each finding is one line, file:line:column: text. The exit status is 0 when the file is clean,

@@ -71,7 +71,7 @@ extension ScriptHost {
     _ = try requireCaller(connection)
 
     guard let commands = commandRuns[connection.id]?.menuBarCommands else {
-      throw ScriptCallError.refused("This run holds no :menu-bar permission.")
+      throw ScriptCallError.refused("This run holds no :menu-bar power.")
     }
 
     let rows = try MenuBarLayout.parse(

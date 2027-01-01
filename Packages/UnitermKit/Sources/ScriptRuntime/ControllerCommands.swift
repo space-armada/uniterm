@@ -32,7 +32,7 @@ enum ControllerCommands {
              place.
     keygen   makes a new signing key NAME in your login Keychain. It never replaces a key.
 
-    A package with a Janet entry runs with uniterm run instead: uniterm run [--allow CAPABILITY]...
+    A package with a Janet entry runs with uniterm run instead: uniterm run [--allow JANET-POWER]...
     package [argument...].
     """
   }

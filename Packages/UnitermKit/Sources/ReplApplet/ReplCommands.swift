@@ -19,7 +19,7 @@ extension ReplApplet {
         isAvailable: { ($0 as? ReplApplet)?.isEnded == true },
         run: { ($0 as? ReplApplet)?.restart() }),
       AppletCommand(
-        name: "restart-with-capabilities", title: "Restart REPL with Capabilities\u{2026}",
+        name: "restart-with-capabilities", title: "Restart REPL with Janet Powers\u{2026}",
         home: .applet,
         isAvailable: { ($0 as? ReplApplet)?.isEnded == false },
         run: { ($0 as? ReplApplet)?.showCapabilityRestartSheet() }),

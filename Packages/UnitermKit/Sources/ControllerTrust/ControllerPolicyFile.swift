@@ -408,7 +408,7 @@ public enum ControllerPolicyFile {
 
     switch kind {
     case "capability":
-      fields = try value.members(of: "a capability scope", required: ["kind", "edition", "name"])
+      fields = try value.members(of: "a Janet power scope", required: ["kind", "edition", "name"])
 
     case "host-launch":
       fields = try value.members(
@@ -551,10 +551,11 @@ public enum ControllerPolicyFile {
       }
 
     case "capability":
-      let name = try fields["name"]!.string("a capability's name")
+      let name = try fields["name"]!.string("a Janet power's name")
 
       guard ControllerDescriptor.isDeclarableCapability(name) else {
-        throw ControllerPolicyFileError.unreadable("\(name) is not a capability a controller holds")
+        throw ControllerPolicyFileError.unreadable(
+          "\(name) is not a Janet power a controller holds")
       }
 
       permission = .capability(name)
@@ -834,7 +835,7 @@ public enum ControllerPolicyFile {
       break
 
     case .inputFile:
-      preconditionFailure("a policy drops a declaration-only permission when it is built")
+      preconditionFailure("a policy drops a declaration-only power when it is built")
 
     case .inputFolder(let scope):
       members += [

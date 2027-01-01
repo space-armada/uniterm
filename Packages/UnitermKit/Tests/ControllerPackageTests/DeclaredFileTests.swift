@@ -297,8 +297,13 @@ final class DeclaredFileTests: XCTestCase {
   /// version, a kind listed twice, a native capability, and a field a kind does not take.
   func testEachBrokenPermissionIsRefusedWithAMessageNamingIt() {
     XCTAssertTrue(
+      refusal(#"{"kind":"capability","name":"hrtime"}"#).contains(
+        "hrtime is not a Janet power uniterm run --allow can grant"))
+    XCTAssertTrue(
+      refusal(#"{"kind":"capability"}"#).contains("a Janet power needs a name"))
+    XCTAssertTrue(
       refusal(#"{"kind":"everything"}"#).contains(
-        ":everything is not a permission kind"))
+        ":everything is not a power kind"))
     XCTAssertTrue(
       refusal(#"{"kind":"pane-control","version":2}"#).contains(
         ":pane-control names a :version"))
@@ -357,7 +362,7 @@ final class DeclaredFileTests: XCTestCase {
       #"{"kind":"pane-control"},{"kidn":"clipboard-read","version":1}"#,
       typos: #"{"struct":2,"key":"kidn"}"#)
 
-    XCTAssertTrue(later.contains("permission 2 has no :kind"), later)
+    XCTAssertTrue(later.contains("power 2 has no :kind"), later)
     XCTAssertTrue(later.contains(":kidn, which looks like a misspelled :kind"), later)
 
     let unrelated = refusal("", header: #"{"color":"red"}"#)

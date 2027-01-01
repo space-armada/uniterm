@@ -328,7 +328,7 @@ final class ExternalApprovalTests: XCTestCase {
       case .controllerRefused(let capabilityText) = try await ScriptFixtures.readMessage(capable)
     else { return XCTFail("the capability was not refused") }
 
-    XCTAssertTrue(capabilityText.contains("capabilit"), capabilityText)
+    XCTAssertTrue(capabilityText.contains("no Janet powers to declare"), capabilityText)
     XCTAssertEqual(host.controllerReviews.count, 0)
   }
 

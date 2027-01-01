@@ -339,7 +339,7 @@ final class PackageProtocolTests: XCTestCase {
     try await expectRefusalBeforeFiles(
       try nativePackage(), entry: .janet, saying: "This package's entry is native")
     try await expectRefusalBeforeFiles(
-      try package(), capabilities: ["net"], saying: "--allow net is not a capability")
+      try package(), capabilities: ["net"], saying: "--allow net is not a Janet power")
   }
 
   /// Catches a driver package that `uniterm run` or `uniterm controller run` would start, which

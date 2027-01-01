@@ -21,11 +21,11 @@ public enum ScriptReplMain {
 
   static var usageText: String {
     """
-    usage: uniterm repl [--allow CAPABILITY]... --socket PATH
+    usage: uniterm repl [--allow JANET-POWER]... --socket PATH
 
     Runs a Janet REPL that uniterm started. It needs the token that uniterm passes in the
-    environment, and the socket of the uniterm instance that started it. Each --allow lifts one
-    capability that the REPL's sandbox denies by default.
+    environment, and the socket of the uniterm instance that started it. Each --allow lifts one Janet
+    power that the REPL's sandbox denies by default.
     """
   }
 
@@ -47,7 +47,7 @@ public enum ScriptReplMain {
 
       case "--allow":
         guard index + 1 < arguments.count else {
-          return fail("--allow needs a capability name", .usage)
+          return fail("--allow needs a Janet power name", .usage)
         }
 
         allowed.append(arguments[index + 1])

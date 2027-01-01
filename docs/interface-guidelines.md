@@ -122,6 +122,8 @@ reference for authors. This section is for whoever adds to those interfaces.
 - One thing has one word. A word the user sees on screen means the same thing in a script.
 - A power is one kind of thing a program may do. A permission is the user's approval of a power. A capability is a
   feature a browser has. None of the three words stands in for another, on screen or in a message.
+- A message that means only the powers `--allow` grants calls them Janet powers. A name a program types or reads keeps
+  its word, such as `declare-permissions`, `{:kind :capability}`, and `permission-missing`.
 - A script and a driver use the same words for the same thing. A driver's message is not a second vocabulary.
 - A place is named `window-id`, `pane-id`, or `tab-id` in every message, in both directions. The short forms
   `window`, `pane`, and `tab` are retired as keys for a place.

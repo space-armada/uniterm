@@ -195,6 +195,14 @@ final class ReplAppletTests: XCTestCase {
     XCTAssertTrue(applet.publishedTabs.first.markers.isEmpty)
   }
 
+  /// Catches a menu item that calls the Janet powers a restart grants capabilities, or bare
+  /// powers.
+  func testTheRestartThatGrantsPowersIsTitledForJanetPowers() {
+    XCTAssertEqual(
+      ReplApplet.commandSet.commands.first { $0.name == "restart-with-capabilities" }?.title,
+      "Restart REPL with Janet Powers\u{2026}")
+  }
+
   /// Catches a REPL that offers the terminal's command menu, though it marks no commands.
   func testTheReplOffersNoCommandMenu() {
     let applet = makeApplet()

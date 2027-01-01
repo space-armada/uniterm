@@ -561,7 +561,7 @@ public final class ControlDispatcher {
 
     return AppletCommandError(
       .permissionMissing,
-      "the \(command?.name ?? "") command needs the \(needed.rawValue) permission. The "
+      "the \(command?.name ?? "") command needs the \(needed.rawValue) power. The "
         + "controller must declare it, and the user must have approved it")
   }
 
