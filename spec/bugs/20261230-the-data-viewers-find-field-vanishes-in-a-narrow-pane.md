@@ -246,6 +246,12 @@ Still open, measured in a package test: in a pane 100 points high, where the fil
 find field is 12 points past the pane's edge. With the sheet picker showing, it is 18 points past. The table has already
 given way there, so the 2026-12-31 answers do not say what else does.
 
+Added 2026-12-31: that case is covered, as decided in the last section. While find is open, the data viewer compares the
+pane's height with where the find field's bottom edge falls with the sheet picker and the filter's count line both
+shown. That is where the field is laid out, plus the height of each one that is hidden. When the field would fall past
+the edge, both are hidden. The status bar still gives the filtered count. The change is in `DataViewerView.swift` and
+`FilterFindChrome.swift`, with its tests in `DataViewerViewTests.swift`.
+
 ## Decided 2026-12-31, after the fix, on a short pane with a count line or a sheet picker
 
 The user answered on 2026-12-31: while the find field would not fit, the filter's count line and the sheet picker

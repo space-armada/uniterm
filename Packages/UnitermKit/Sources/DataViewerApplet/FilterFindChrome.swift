@@ -163,7 +163,7 @@ final class FilterField: NSSearchField {
       guard newValue != countLabel.stringValue else { return }
 
       countLabel.stringValue = newValue
-      countLabel.isHidden = newValue.isEmpty
+      countLabel.isHidden = newValue.isEmpty || isCountLineDropped
       countElement.setAccessibilityValue(newValue)
       placementChanged()
     }
@@ -182,6 +182,18 @@ final class FilterField: NSSearchField {
     get { countLabel.isBelowField }
     set {
       countLabel.isBelowField = newValue
+      placementChanged()
+    }
+  }
+
+  /// True while the count belongs on a line under the field and the pane has no room for that line.
+  /// The count is then not drawn, and the cell does not list it for VoiceOver.
+  var isCountLineDropped = false {
+    didSet {
+      guard isCountLineDropped != oldValue else { return }
+
+      countLabel.isHidden = count.isEmpty || isCountLineDropped
+      (cell as? FilterFieldCell)?.countElement = isCountLineDropped ? nil : countElement
       placementChanged()
     }
   }
@@ -275,7 +287,8 @@ func makeCaption(_ text: String, label: String, identifier: String) -> NSTextFie
 
 /// The open file's name, the filter, and the Open button. They share one line while the filter field
 /// has room to type. In a narrower pane the filter moves to a line of its own, below the other two.
-/// The row count is inside the field, or on one more line under it when the field cannot hold it.
+/// The row count is inside the field, or on one more line under it when the field cannot hold it. A
+/// pane with no room for that line can have the row leave it out.
 ///
 /// Only the constraints change between the shapes. The field never leaves its superview, which would
 /// take the keyboard from it while a pane is resized.
@@ -304,6 +317,18 @@ final class FilterRow: NSView {
 
   /// True while the filter sits on a line of its own.
   private(set) var isFilterOnOwnLine = false
+
+  /// Set while the pane has no room for a line under the field. A count inside the field stays.
+  var dropsCountLine = false {
+    didSet {
+      if dropsCountLine != oldValue { needsUpdateConstraints = true }
+    }
+  }
+
+  /// The height the row is short of while it leaves the count's line out.
+  var droppedHeight: CGFloat {
+    field.isCountLineDropped ? Self.lineGap + field.countLabel.intrinsicContentSize.height : 0
+  }
 
   /// A nested table passes no name and no button, so its filter always has the whole line.
   init(name: NSTextField?, caption: NSTextField, field: FilterField, open: NSButton?) {
@@ -440,11 +465,15 @@ final class FilterRow: NSView {
     }
 
     let below = wantsCountBelow
+    let dropped = below && dropsCountLine
 
-    if below != field.isCountBelow {
+    if below != field.isCountBelow || dropped != field.isCountLineDropped {
       field.isCountBelow = below
-      NSLayoutConstraint.deactivate(below ? countInside : countBelow)
-      NSLayoutConstraint.activate(below ? countBelow : countInside)
+      field.isCountLineDropped = dropped
+
+      let takesLine = below && !dropped
+      NSLayoutConstraint.deactivate(takesLine ? countInside : countBelow)
+      NSLayoutConstraint.activate(takesLine ? countBelow : countInside)
     }
 
     super.updateConstraints()

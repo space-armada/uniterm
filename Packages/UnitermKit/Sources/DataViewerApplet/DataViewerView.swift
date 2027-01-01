@@ -103,6 +103,12 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
   private let header = NSStackView()
   private var findVisible = false
 
+  /// True while the workbook has another sheet to pick.
+  private var offersSheets = false
+
+  /// True while the sheet picker and the filter's count line make way for the find field.
+  private var isCrowded = false
+
   /// True while this tab's find bar is shown. Each tab's view keeps its own.
   var isFindVisible: Bool { findVisible }
   private let scrollView = NSScrollView()
@@ -227,6 +233,12 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     NotificationCenter.default.addObserver(
       self, selector: #selector(columnResized), name: NSTableView.columnDidResizeNotification,
       object: tableView)
+
+    // A line that comes or goes in the header moves the find field without resizing this view.
+    header.postsFrameChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(headerResized), name: NSView.frameDidChangeNotification,
+      object: header)
 
     scrollView.hasVerticalScroller = true
     scrollView.hasHorizontalScroller = true
@@ -504,6 +516,9 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     showSheets(sheets)
 
+    // A dropped line adds no height, so its count can go with nothing in the header moving.
+    needsLayout = true
+
     if filterField.currentEditor() == nil, filterField.stringValue != filter {
       filterField.stringValue = filter
     }
@@ -594,9 +609,53 @@ final class DataViewerView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
   }
 
+  override func layout() {
+    super.layout()
+    makeRoomForFind()
+  }
+
+  @objc private func headerResized() {
+    needsLayout = true
+  }
+
+  /// While find is open and the pane would cut its field, the sheet picker and the filter's count
+  /// line are hidden.
+  ///
+  /// The pane's height is compared with where the field's bottom edge falls with both of them shown:
+  /// where it is laid out now, plus the height of each one that is hidden. The answer is then the
+  /// same before and after they go.
+  private func makeRoomForFind() {
+    guard bounds.height > 0 else { return }
+
+    var crowded = false
+
+    if !findRow.isHidden {
+      header.layoutSubtreeIfNeeded()
+
+      var bottom = convert(findField.alignmentRect(forFrame: findField.frame), from: findRow).maxY
+      bottom += fileRow.droppedHeight
+
+      if offersSheets, sheetPicker.isHidden {
+        bottom += sheetPicker.intrinsicContentSize.height + header.spacing
+      }
+
+      crowded = bottom > bounds.height + 0.5
+    }
+
+    guard crowded != isCrowded else { return }
+
+    isCrowded = crowded
+    fileRow.dropsCountLine = crowded
+
+    if crowded, window?.firstResponder === sheetPicker { focusBody() }
+
+    sheetPicker.isHidden = !offersSheets || crowded
+  }
+
   /// The picker stays up beside a message too, so a sheet with no rows never traps the user on it.
   private func showSheets(_ sheets: SheetDisplay) {
-    sheetPicker.isHidden = sheets.names.count < 2
+    offersSheets = sheets.names.count > 1
+    sheetPicker.isHidden = !offersSheets || isCrowded
 
     guard sheetPicker.itemTitles != sheets.names else {
       sheetPicker.selectItem(withTitle: sheets.selected ?? "")

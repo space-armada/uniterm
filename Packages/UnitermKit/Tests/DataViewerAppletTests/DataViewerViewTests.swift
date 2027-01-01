@@ -1092,6 +1092,161 @@ final class DataViewerViewTests: XCTestCase {
     XCTAssertEqual(scroll.frame.maxY, content.bounds.maxY, accuracy: 0.5)
   }
 
+  /// Asserts that both fields are whole and inside the pane.
+  private func assertFieldsWhole(
+    _ content: DataViewerView, _ what: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for (name, view) in [
+      ("filter", content.filterField as NSView), ("find", content.findRow.field),
+    ] {
+      let frame = alignmentFrame(view, in: content)
+
+      XCTAssertGreaterThanOrEqual(
+        frame.height, view.intrinsicContentSize.height - 0.5, "\(name) \(what)", file: file,
+        line: line)
+      XCTAssertTrue(
+        content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(name) at \(frame) \(what)",
+        file: file, line: line)
+    }
+  }
+
+  /// Runs the layout passes that each change of shape asks of the next.
+  private func settle(_ window: NSWindow) {
+    for _ in 0..<4 { window.layoutIfNeeded() }
+  }
+
+  /// Whether VoiceOver and the UI tests find the filter's row count.
+  private func listsCount(_ field: FilterField) -> Bool {
+    let children = (field.cell as? NSSearchFieldCell)?.accessibilityChildren() ?? []
+
+    return children.contains { $0 as AnyObject === field.countElement }
+  }
+
+  /// Catches a filter count on its own line that pushes the find field past a short pane's edge.
+  /// While find is open and the field would be cut, the line goes, from VoiceOver too, and it comes
+  /// back when the pane grows. With find closed the line stays.
+  ///
+  /// It reads frames, so it cannot prove how the parts look.
+  func testAShortPaneHidesTheFilterCountLineToKeepTheFindField() async throws {
+    let scratch = try Scratch(self)
+    var text = "city\n"
+    for index in 0..<1_234 { text += "Oslo \(index)\n" }
+
+    let file = try scratch.write("sales.csv", text)
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 196, height: 96)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let filter = content.filterField
+
+    applet.session.setFilter("o")
+    _ = await eventually { !filter.count.isEmpty }
+    settle(window)
+
+    XCTAssertTrue(filter.isCountBelow, "the count has no line of its own to give up")
+    XCTAssertFalse(filter.countLabel.isHidden, "the line went with find closed")
+    XCTAssertTrue(listsCount(filter))
+
+    applet.showFind()
+    settle(window)
+
+    let editor = try XCTUnwrap(content.findRow.field.currentEditor())
+
+    for size in [(196, 96), (196, 400), (196, 96), (800, 400), (196, 96)] as [(CGFloat, CGFloat)] {
+      window.setContentSize(NSSize(width: size.0, height: size.1))
+      settle(window)
+
+      let context = "at \(size.0) by \(size.1)"
+      let short = size.1 == 96
+
+      XCTAssertEqual(content.bounds.size, NSSize(width: size.0, height: size.1), context)
+      XCTAssertTrue(
+        content.findRow.field.currentEditor() === editor, "the keyboard left \(context)")
+      XCTAssertEqual(filter.countLabel.isHidden, short, context)
+      XCTAssertEqual(listsCount(filter), !short, context)
+      assertFieldsWhole(content, context)
+    }
+
+    applet.content.hideFind()
+    settle(window)
+
+    XCTAssertFalse(filter.countLabel.isHidden, "closing find left the line hidden")
+    XCTAssertTrue(listsCount(filter))
+  }
+
+  /// Catches a workbook's sheet picker that pushes the find field past a short pane's edge, alone or
+  /// with the filter's count line. While the field would be cut, the picker goes and the sheet
+  /// shown stays. It comes back when the pane grows or find closes, and a focused picker that goes
+  /// does not keep the keyboard.
+  ///
+  /// It reads frames, so it cannot prove how the parts look.
+  func testAShortPaneHidesTheSheetPickerToKeepTheFindField() async throws {
+    let scratch = try Scratch(self)
+    let file = scratch.url.appendingPathComponent("book.xlsx")
+
+    try makeWorkbook([
+      (name: "Sales", rows: [["region"]] + Array(repeating: ["east"], count: 1_234)),
+      (name: "Costs", rows: [["item"], ["rent"]]),
+    ]).write(to: file)
+
+    let applet = DataViewerApplet(
+      startDirectory: nil, budget: makeBudget(), directories: DirectoryResolver.testing(),
+      sources: .testing())
+    let window = hosted(applet.view, width: 196, height: 96)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    _ = await eventually { applet.session.phase == .loaded }
+
+    let content = applet.content
+    let picker = content.sheetPicker
+
+    applet.showFind()
+    settle(window)
+
+    XCTAssertTrue(picker.isHidden, "the picker stayed with no filter")
+    assertFieldsWhole(content, "with no filter")
+
+    applet.session.setFilter("e")
+    _ = await eventually { !content.filterField.count.isEmpty }
+    settle(window)
+
+    for size in [(196, 96), (196, 400), (196, 96), (800, 400), (196, 96)] as [(CGFloat, CGFloat)] {
+      window.setContentSize(NSSize(width: size.0, height: size.1))
+      settle(window)
+
+      let context = "at \(size.0) by \(size.1)"
+      let short = size.1 == 96
+
+      XCTAssertEqual(content.bounds.size, NSSize(width: size.0, height: size.1), context)
+      XCTAssertEqual(picker.isHidden, short, context)
+      XCTAssertEqual(content.filterField.countLabel.isHidden, short, context)
+      XCTAssertEqual(applet.session.selectedSheet, "Sales", context)
+      XCTAssertEqual(picker.titleOfSelectedItem, "Sales", context)
+      assertFieldsWhole(content, context)
+    }
+
+    content.hideFind()
+    settle(window)
+
+    XCTAssertFalse(picker.isHidden, "closing find left the picker hidden")
+
+    window.setContentSize(NSSize(width: 196, height: 400))
+    applet.showFind()
+    settle(window)
+    XCTAssertTrue(window.makeFirstResponder(picker))
+
+    window.setContentSize(NSSize(width: 196, height: 96))
+    settle(window)
+
+    XCTAssertTrue(picker.isHidden)
+    XCTAssertFalse(window.firstResponder === picker, "a hidden picker kept the keyboard")
+  }
+
   // MARK: Color math
 
   private static func resolved(_ color: NSColor, in view: NSView) -> NSColor {
