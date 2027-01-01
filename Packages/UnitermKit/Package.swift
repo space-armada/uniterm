@@ -104,6 +104,9 @@ let package = Package(
     .target(name: "Theme", dependencies: ["ThemeCore"]),
     .target(name: "Preferences"),
     .target(name: "StatusKit"),
+    // The one replacement of a pasteboard's contents that tells a failed write from one another
+    // program took. It has no dependencies.
+    .target(name: "PasteboardWrite"),
     // The one resolver of directories: it checks a path off the main thread, and the type it hands
     // back is the only one a terminal launch accepts. It depends only on PathNames.
     .target(name: "DirectoryResolution", dependencies: ["PathNames"]),
@@ -148,6 +151,7 @@ let package = Package(
         "GeoData", "PlaceSearch", "ScriptHost", "ScriptWire", "ExecDriver", "ControllerPackage",
         "ControllerTrust", "SourceAccess", "BrowserModel", "QuestionForm", "QuestionsApplet",
         "ProcessInspection", "ChildGuardWire", "LookupPool", "LookupWire", "PathNames",
+        "PasteboardWrite",
       ]),
     .target(name: "SettingsKit", dependencies: ["Preferences"]),
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),

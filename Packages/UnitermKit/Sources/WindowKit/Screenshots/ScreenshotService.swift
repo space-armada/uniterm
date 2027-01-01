@@ -3,6 +3,7 @@ import AppletKit
 import AtomicFile
 import DirectoryResolution
 import PaneModel
+import PasteboardWrite
 
 /// What a save panel is asked to show: the suggested file name and the folder it opens in.
 public struct ScreenshotSaveRequest: Sendable, Equatable {
@@ -145,6 +146,9 @@ public final class ScreenshotService {
   var alertWriteFailure: @MainActor (_ message: String, _ detail: String, NSWindow?) -> Void =
     ScreenshotService.runAlert
 
+  /// Clears the pasteboard for a Copy. A test replaces it.
+  var clearPasteboard: @MainActor (NSPasteboard) -> Void = { $0.clearContents() }
+
   /// Puts the PNG on a cleared pasteboard. A test replaces it.
   var writePNG: @MainActor (Data, NSPasteboard) -> Bool = { $1.setData($0, forType: .png) }
 
@@ -172,6 +176,7 @@ public final class ScreenshotService {
     let png: Data
     var turn: ScreenshotCopyTurn
     let skipped: @MainActor () -> Void
+    let failed: @MainActor () -> Void
     let written: @MainActor () -> Void
   }
 
@@ -312,14 +317,17 @@ public final class ScreenshotService {
   /// Offers a finished Copy's PNG to the clipboard. It writes at once unless a later Copy is still
   /// running, which holds it, or a later Copy already wrote, which drops it. `written` runs when
   /// the PNG reaches the pasteboard, now or after the hold. `skipped` runs instead when the
-  /// clipboard changed after the capture began, so the PNG must not replace what is there.
+  /// clipboard changed after the capture began, so the PNG must not replace what is there, or when
+  /// another program takes the clipboard during the write. `failed` runs when the write fails for
+  /// any other reason.
   func deliverCopy(
     _ png: Data, turn: ScreenshotCopyTurn, skipped: @escaping @MainActor () -> Void,
-    written: @escaping @MainActor () -> Void
+    failed: @escaping @MainActor () -> Void, written: @escaping @MainActor () -> Void
   ) {
     guard turn.sequence > lastWritten else { return }
 
-    let copy = HeldCopy(png: png, turn: turn, skipped: skipped, written: written)
+    let copy = HeldCopy(
+      png: png, turn: turn, skipped: skipped, failed: failed, written: written)
 
     guard !copying.contains(where: { $0 > turn.sequence }) else {
       if held.map({ $0.turn.sequence < turn.sequence }) ?? true { held = copy }
@@ -331,17 +339,22 @@ public final class ScreenshotService {
   }
 
   private func write(_ copy: HeldCopy) {
-    let found = pasteboard.changeCount
+    let replacement = PasteboardReplacement(of: pasteboard)
 
-    guard found == copy.turn.changeCount else {
+    guard replacement.countBefore == copy.turn.changeCount else {
       copy.skipped()
       return
     }
 
-    pasteboard.clearContents()
+    let outcome = replacement.write(clear: clearPasteboard) { writePNG(copy.png, $0) }
 
-    guard writePNG(copy.png, pasteboard) else {
-      moveTurns(from: found, to: pasteboard.changeCount)
+    guard outcome == .written else {
+      // Never the count found now, which may be another program's. A Copy moved to that one would
+      // overwrite what the program wrote.
+      moveTurns(from: replacement.countBefore, to: replacement.ownCount)
+
+      if outcome == .failed { copy.failed() } else { copy.skipped() }
+
       return
     }
 
@@ -353,7 +366,8 @@ public final class ScreenshotService {
   }
 
   /// A failed write has cleared the pasteboard, which moves its change count. That is no copy of
-  /// anyone's, so the held and pending turns that were still current stay current.
+  /// anyone's, so the held and pending turns that were still current stay current. When another
+  /// program wrote too, the count has moved past them, and they are skipped.
   private func moveTurns(from old: Int, to new: Int) {
     if held?.turn.changeCount == old { held?.turn.changeCount = new }
 

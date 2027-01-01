@@ -362,7 +362,7 @@ final class ScreenshotSaveTests: XCTestCase {
     let elapsed = ContinuousClock().measure {
       large.deliverCopy(
         png, turn: ScreenshotCopyTurn(sequence: 1, changeCount: pasteboard.changeCount),
-        skipped: {}
+        skipped: {}, failed: {}
       ) { wrote = true }
     }
 

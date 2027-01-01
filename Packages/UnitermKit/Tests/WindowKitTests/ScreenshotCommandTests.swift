@@ -81,6 +81,22 @@ final class ScreenshotCommandTests: XCTestCase {
     }
   }
 
+  /// The next write loses the pasteboard to another program, which has written text by the time the
+  /// write answers.
+  private func loseNextWriteToAnotherProgram() {
+    let write = service.writePNG
+
+    service.writePNG = { [unowned self] _, _ in
+      service.writePNG = write
+      copyText("another program's")
+      return false
+    }
+  }
+
+  private func couldNotBeCopied(_ name: String) -> String {
+    "The screenshot of \u{201C}\(name)\u{201D} could not be copied."
+  }
+
   private func skipped(_ name: String) -> String {
     "Nothing was copied. The clipboard changed while the screenshot of \u{201C}\(name)\u{201D} "
       + "was being taken."
@@ -592,6 +608,96 @@ final class ScreenshotCommandTests: XCTestCase {
 
     XCTAssertEqual(pngPixel(try XCTUnwrap(png), 3, 3), [255, 0, 0, 255])
     XCTAssertFalse(texts().contains(skipped("Capture 1")), "\(texts())")
+  }
+
+  // MARK: Failed writes
+
+  /// Catches a failed write that leaves no word, though it has already cleared the clipboard.
+  func testACopyWhoseWriteFailsSaysItCouldNotBeCopied() async throws {
+    let (applet, pane) = try addCapturing(mode: .held)
+    controller.dispatch(.copyScreenshot)
+    failNextWrite()
+    applet.finish()
+
+    let ended = await waitUntil {
+      !(self.fixture.paneArea.paneView(for: pane)?.capturePending ?? true)
+    }
+
+    XCTAssertTrue(ended)
+    XCTAssertNil(pngOnPasteboard())
+    XCTAssertEqual(fixture.center.display?.message.level, .warning)
+    XCTAssertEqual(texts().filter { $0 == couldNotBeCopied("Capture 1") }.count, 1, "\(texts())")
+    XCTAssertFalse(texts().contains(skipped("Capture 1")), "\(texts())")
+    XCTAssertFalse(texts().contains { $0.contains("Copied a screenshot") }, "\(texts())")
+  }
+
+  /// Catches a Copy still being captured that takes another program's change for uniterm's own, and
+  /// overwrites it. It also catches that failure reported as anything but a changed clipboard.
+  func testAPendingCopyLeavesWhatAnotherProgramWroteDuringAFailedWrite() async throws {
+    let (first, firstPane) = try addCapturing(.red, mode: .held)
+    controller.dispatch(.copyScreenshot)
+
+    let (second, secondPane) = try addCapturing(.blue, mode: .held)
+    controller.dispatch(.copyScreenshot)
+
+    loseNextWriteToAnotherProgram()
+    second.finish()
+
+    let secondEnded = await waitUntil {
+      !(self.fixture.paneArea.paneView(for: secondPane)?.capturePending ?? true)
+    }
+
+    XCTAssertTrue(secondEnded)
+    first.finish()
+
+    let firstEnded = await waitUntil {
+      !(self.fixture.paneArea.paneView(for: firstPane)?.capturePending ?? true)
+    }
+
+    XCTAssertTrue(firstEnded)
+    XCTAssertEqual(pasteboard.string(forType: .string), "another program's")
+    XCTAssertNil(pngOnPasteboard(), "the screenshot overwrote another program's copy")
+    XCTAssertEqual(texts().filter { $0 == skipped("Capture 2") }.count, 1, "\(texts())")
+    XCTAssertEqual(texts().filter { $0 == skipped("Capture 1") }.count, 1, "\(texts())")
+    XCTAssertFalse(texts().contains { $0.contains("could not be copied") }, "\(texts())")
+  }
+
+  /// Catches a cause read from the count the clear returned. Another program can write before the
+  /// clear returns, so that count already holds its change and does not move again.
+  func testAHeldCopyLeavesWhatAnotherProgramWroteBeforeTheClearReturned() async throws {
+    let (first, firstPane) = try addCapturing(.red, mode: .held)
+    controller.dispatch(.copyScreenshot)
+
+    let (second, secondPane) = try addCapturing(.blue, mode: .held)
+    controller.dispatch(.copyScreenshot)
+
+    first.finish()
+
+    let firstEnded = await waitUntil {
+      !(self.fixture.paneArea.paneView(for: firstPane)?.capturePending ?? true)
+    }
+
+    XCTAssertTrue(firstEnded)
+
+    let clear = service.clearPasteboard
+
+    service.clearPasteboard = { [unowned self] board in
+      service.clearPasteboard = clear
+      clear(board)
+      copyText("another program's")
+    }
+    service.writePNG = { _, _ in false }
+    second.finish()
+
+    let secondEnded = await waitUntil {
+      !(self.fixture.paneArea.paneView(for: secondPane)?.capturePending ?? true)
+    }
+
+    XCTAssertTrue(secondEnded)
+    XCTAssertEqual(pasteboard.string(forType: .string), "another program's")
+    XCTAssertEqual(texts().filter { $0 == skipped("Capture 2") }.count, 1, "\(texts())")
+    XCTAssertEqual(texts().filter { $0 == skipped("Capture 1") }.count, 1, "\(texts())")
+    XCTAssertFalse(texts().contains { $0.contains("could not be copied") }, "\(texts())")
   }
 
   // MARK: States
