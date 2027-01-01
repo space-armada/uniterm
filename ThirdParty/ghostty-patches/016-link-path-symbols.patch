@@ -18,13 +18,12 @@ index 463ea9b..81aa5c3 100644
  ;
  
  const ipv6_url_pattern =
-@@ -36,10 +42,50 @@ const scheme_url_chars =
+@@ -36,10 +42,47 @@ const scheme_url_chars =
      \\[\w\-.~:/?#@!$&*+,;=%]
  ;
  
 -const path_chars =
-+// What a path held before symbols: the characters that let a symbol or a word after a space into a
-+// link.
++// What a path held before symbols. One of them lets a symbol into a link.
 +const ordinary_path_char =
      \\[\w\-.~:\/?#@!$&*+;=%]
  ;
@@ -34,7 +33,7 @@ index 463ea9b..81aa5c3 100644
 +;
 +
 +// Joiners, variation selectors, the keycap mark, skin tones, and flag tags. They belong to the emoji
-+// before them, so none of them is the ordinary character that lets a symbol into a link.
++// before them, so none of them counts as an ordinary character.
 +const emoji_part_ranges =
 +    \\\x{200D}\x{20E3}\x{FE0E}\x{FE0F}\x{1F3FB}-\x{1F3FF}\x{E0020}-\x{E007F}
 +;
@@ -56,21 +55,19 @@ index 463ea9b..81aa5c3 100644
 +// A character of a directory name in a relative path.
 +const name_unit = "(?:" ++ symbols ++ "?[\\w\\-.\\x{FFFD}])";
 +
-+// The word after a space holds an ordinary path character.
-+const word_holds_ordinary =
-+    "(?=(?:" ++ symbols ++ "|\\x{FFFD}|" ++ emoji_part ++ ")*(?!" ++ emoji_part ++ ")" ++
-+    ordinary_path_char ++ ")";
++// The word after a space begins with an ordinary path character or U+FFFD, so an arrow or a check
++// mark ahead of a word leaves the word out.
++const word_may_join = "(?!" ++ emoji_part ++ ")(?=" ++ path_chars ++ ")";
 +
 +// A space inside a path, with any symbols before it. The word after it may not start another path or
 +// an address.
 +const path_space =
-+    "(?<!:)" ++ symbols ++ "? (?!(?:" ++ symbols ++ ")?\\w+:\\/\\/)(?!\\.{0,2}\\/)(?!~\\/)" ++
-+    word_holds_ordinary;
++    "(?<!:)" ++ symbols ++ "? (?!\\w+:\\/\\/)(?!\\.{0,2}\\/)(?!~\\/)" ++ word_may_join;
 +
  const optional_bracketed_word_suffix =
      \\(?:[\(\[]\w*[\)\]])?
  ;
-@@ -53,20 +99,24 @@ const no_trailing_colon =
+@@ -53,20 +96,24 @@ const no_trailing_colon =
  ;
  
  const dotted_path_lookahead =
@@ -103,7 +100,7 @@ index 463ea9b..81aa5c3 100644
  
  // Branch 1: URLs with explicit schemes (http, mailto, ftp, etc.).
  const scheme_url_branch =
-@@ -74,9 +124,11 @@ const scheme_url_branch =
+@@ -74,9 +121,11 @@ const scheme_url_branch =
      "(?:" ++ ipv6_url_pattern ++ "|" ++ scheme_url_chars ++ "+" ++ optional_bracketed_word_suffix ++ ")+" ++
      no_trailing_punctuation;
  
@@ -117,7 +114,7 @@ index 463ea9b..81aa5c3 100644
  
  // Branch 2: Absolute paths and dot-relative paths (/, ./, ../).
  // A dotted segment is treated as file-like, while the undotted case stays
-@@ -85,30 +137,31 @@ const rooted_or_relative_path_branch =
+@@ -85,30 +134,31 @@ const rooted_or_relative_path_branch =
      rooted_or_relative_path_prefix ++
      "(?:" ++
      dotted_path_lookahead ++
@@ -154,7 +151,7 @@ index 463ea9b..81aa5c3 100644
      rooted_or_relative_path_branch ++
      "|" ++
      bare_relative_path_branch;
-@@ -515,3 +568,120 @@ test "url regex" {
+@@ -515,3 +565,126 @@ test "url regex" {
          } else |_| {}
      }
  }
@@ -179,7 +176,6 @@ index 463ea9b..81aa5c3 100644
 +        .{ .input = "/tmp/50°/c.txt", .expect = "/tmp/50°/c.txt" },
 +        .{ .input = "/tmp/a→b/c.txt", .expect = "/tmp/a→b/c.txt" },
 +        .{ .input = "/tmp/🎉/x", .expect = "/tmp/🎉/x" },
-+        .{ .input = "/tmp/x 🎉/", .expect = "/tmp/x 🎉/" },
 +        .{ .input = "/🎉x", .expect = "/🎉x" },
 +        .{ .input = "/tmp/©2026€.txt", .expect = "/tmp/©2026€.txt" },
 +        .{ .input = "/tmp/a.txt→/tmp/b.txt", .expect = "/tmp/a.txt→/tmp/b.txt" },
@@ -220,14 +216,21 @@ index 463ea9b..81aa5c3 100644
 +        .{ .input = "a\u{FFFD}/c.txt", .expect = "a\u{FFFD}/c.txt" },
 +        .{ .input = "file:///tmp/a\u{FFFD}", .expect = "file:///tmp/a\u{FFFD}" },
 +
-+        // A word after a space joins only when it holds an ordinary path character.
++        // A word after a space joins only when it begins with an ordinary path character or U+FFFD.
 +        .{ .input = "/tmp/build ✓ done", .expect = "/tmp/build" },
 +        .{ .input = "/tmp/a → b", .expect = "/tmp/a" },
 +        .{ .input = "/tmp/x.txt ✓ ok.", .expect = "/tmp/x.txt" },
 +        .{ .input = "/tmp/a \u{2764}\u{FE0F} b", .expect = "/tmp/a" },
-+        .{ .input = "/tmp/a \u{FFFD} b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a \u{FFFD} b", .expect = "/tmp/a \u{FFFD} b" },
++        .{ .input = "/tmp/My \u{FFFD}x.txt", .expect = "/tmp/My \u{FFFD}x.txt" },
 +        .{ .input = "/tmp/My 🎉 Party/x.jpg", .expect = "/tmp/My" },
 +        .{ .input = "/tmp/Party🎉 bar/x.jpg", .expect = "/tmp/Party🎉 bar/x.jpg" },
++        .{ .input = "/tmp/a.txt →/tmp/b.txt", .expect = "/tmp/a.txt" },
++        .{ .input = "/tmp/build ✓done", .expect = "/tmp/build" },
++        .{ .input = "/tmp/x 🎉/", .expect = "/tmp/x" },
++        .{ .input = "/tmp/My 🎉Party", .expect = "/tmp/My" },
++        .{ .input = "/tmp/My Party 🎉/x.jpg", .expect = "/tmp/My Party" },
++        .{ .input = "/tmp/My Party🎉/x.jpg", .expect = "/tmp/My Party🎉/x.jpg" },
 +        .{ .input = "/tmp/log.txt →https://example.com/a.b", .expect = "/tmp/log.txt" },
 +
 +        // Box drawing is a table border.

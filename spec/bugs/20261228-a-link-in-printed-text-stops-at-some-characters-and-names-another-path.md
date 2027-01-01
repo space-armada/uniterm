@@ -252,9 +252,22 @@ The files changed:
 - `scripts/build-ghostty.sh`, so `make test-ghostty-patches` also runs Ghostty's own `url regex` test.
 - `TerminalLinkTargetTests.swift`, `TerminalLinkClickTests.swift`, and `TerminalSessionIntegrationTests.swift`.
 
+2026-12-31, later: a word after a space now joins a link only when its first character is an ordinary path character.
+`/tmp/a.txt →/tmp/b.txt` links `/tmp/a.txt`, `/tmp/build ✓done` links `/tmp/build`, and `/tmp/My 🎉Party` links
+`/tmp/My`. This replaces what "Some links changed" above says about a word that starts with a symbol. A word that
+starts with U+FFFD is left out by the same rule.
+
 ## Decided 2026-12-31, after the fix, on a word that starts with a symbol
 
 The user answered on 2026-12-31: a word after a space joins the link only when it begins with an ordinary path
 character. So `/tmp/a.txt →/tmp/b.txt` and `/tmp/build ✓done` link only the first path, and a folder named
 `My 🎉Party` links short. This narrows the earlier answer, under which the word joined when it held an ordinary
 character anywhere. It is built as a change of its own after the fix.
+
+## Decided 2026-12-31, after the fix, on a word that begins with U+FFFD
+
+The user answered on 2026-12-31: a word after a space joins the link when it begins with U+FFFD, as it does when it
+begins with an ordinary path character. The link then names the whole text, and the click is refused, as for U+FFFD
+anywhere else in a path. So `/tmp/My <U+FFFD>x.txt` links whole and does not open `/tmp/My`.
+
+Built 2026-12-31: a word after a space that begins with U+FFFD joins the link, and a click on it is refused.

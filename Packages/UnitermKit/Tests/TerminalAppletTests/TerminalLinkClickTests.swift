@@ -338,6 +338,21 @@ final class TerminalLinkClickTests: XCTestCase {
     XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.replacedCharacter.message])
   }
 
+  /// Catches a click on a link that holds U+FFFD after a space and opens the file the text names up
+  /// to the space.
+  func testAClickOnAPathWithTheReplacementCharacterAfterASpaceOpensNothing() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let shorter = try makeFile("My")
+    let file = try makeFile("My \u{FFFD}x.txt")
+
+    XCTAssertTrue(file.hasPrefix(shorter + " "))
+
+    await click(file, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.replacedCharacter.message])
+  }
+
   // MARK: Click
 
   /// Catches a click that does not open the shown file, or opens a different path.

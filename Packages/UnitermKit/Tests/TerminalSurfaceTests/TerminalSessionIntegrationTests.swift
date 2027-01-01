@@ -2036,8 +2036,14 @@ final class TerminalSessionIntegrationTests: XCTestCase {
       (Array("/tmp/u/a".utf8) + [0xFF], "/tmp/u/a\u{FFFD}"),
       whole("/tmp/u/b\u{FFFD}.txt"),
       line("/tmp/u/build \u{2713} done", "/tmp/u/build"),
+      line("/tmp/u/a.txt \u{2192}/tmp/u/b.txt", "/tmp/u/a.txt"),
+      line("/tmp/u/build \u{2713}done", "/tmp/u/build"),
+      line("/tmp/u/My \u{1F389}Party", "/tmp/u/My"),
+      whole("/tmp/u/My Party\u{1F389}/x.jpg"),
       line("/tmp/u/x.txt\u{2502}next", "/tmp/u/x.txt"),
       line("/tmp/u/end\u{1F389}", "/tmp/u/end"),
+      (Array("/tmp/u/My ".utf8) + [0xFF] + Array("x.txt".utf8), "/tmp/u/My \u{FFFD}x.txt"),
+      whole("/tmp/u/a \u{FFFD} b"),
     ]
 
     let printed = lines.flatMap { $0.bytes + [UInt8(ascii: "\n")] } + Array("links-printed".utf8)
@@ -2063,7 +2069,8 @@ final class TerminalSessionIntegrationTests: XCTestCase {
         )
       }
 
-      try point(session, row: 15, column: 3, type: .mouseMoved)
+      // The row after the marker holds no link.
+      try point(session, row: lines.count + 1, column: 3, type: .mouseMoved)
       try await waitUntil("the pointer leaving row \(row)") { hovers.last != .some(entry.linked) }
     }
   }
