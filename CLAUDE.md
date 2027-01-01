@@ -30,6 +30,20 @@ combination is proven here.
 - Whenever implicit inheritance or hidden state flow turns up, raise it with the user as an explicit decision, either
   way. Do not silently keep it or silently replace it.
 
+## Path Correctness
+
+How uniterm treats a path, a file name, a printed link, a symbol, an emoji, a Unicode form, or a byte that is not text
+is a correctness question, not a design question.
+
+- Text on screen never opens, saves to, or names a path other than the one it shows. A name is never hidden, cut, or
+  moved by how characters are counted.
+- A doubtful case is refused with a reason, or not linked at all. It is never guessed.
+- When one option meets these rules and another does not, build the one that does. Do not ask the user to rule on it,
+  and do not file it as a bug and wait. Fix it where it is found, with its regression test, in a commit of its own.
+- Report each such choice in one line after it is built. The user reviews the result, not the question.
+- Brief a subagent with this section, so it does not return these cases as open choices.
+- Ask only when no option is more correct than another and the difference is a product preference.
+
 ## Interface Guidelines
 
 - Read [docs/interface-guidelines.md](docs/interface-guidelines.md) before adding or changing a command, a key, a
