@@ -8,7 +8,7 @@ import SourceAccess
 /// Nothing is concluded from `unchecked` or `withdrawn`. Neither says that the file is gone, cannot
 /// be read, or is as it was.
 enum MapOnDisk: Equatable, Sendable {
-  /// The file's bytes, and where it is with its links followed, which is where a save writes.
+  /// The file's bytes, and where it is with its links followed. A save looks at the links again.
   case bytes(Data, at: URL)
 
   /// The drive says that nothing is there.

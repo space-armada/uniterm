@@ -370,6 +370,31 @@ final class LinkedTargetTests: XCTestCase {
     XCTAssertEqual(try leftovers(), [])
   }
 
+  /// Catches a write through a link, by a caller that read the file, which replaces other bytes
+  /// than those, or which does not write the bytes it read.
+  func testAWriteThroughALinkOverReadBytesReplacesOnlyThose() throws {
+    _ = try file("target.txt", "old")
+    let chosen = try link("chosen", to: "target.txt")
+    let links = foreign([])
+
+    guard case .link(let seen) = FileReplacement.look(at: chosen, reading: links) else {
+      return XCTFail("the link was not seen as one")
+    }
+
+    let other = save(to: chosen, over: .through(seen, .bytes(Data("other".utf8))), links: links)
+
+    guard case .failure(let error) = other else { return XCTFail("other bytes were replaced") }
+
+    XCTAssertTrue(error is FileReplacement.TargetChanged, "\(error)")
+    XCTAssertEqual(contents("target.txt"), "old")
+
+    try save(to: chosen, over: .through(seen, .bytes(Data("old".utf8))), links: links).get()
+
+    XCTAssertEqual(contents("target.txt"), "new")
+    XCTAssertEqual(text(of: chosen), "target.txt")
+    XCTAssertEqual(try leftovers(), [])
+  }
+
   // MARK: A volume that will not open a link
 
   /// Catches a save refused because the volume opens no link, though the link can be read.

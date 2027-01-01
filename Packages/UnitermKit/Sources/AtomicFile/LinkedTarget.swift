@@ -30,9 +30,12 @@ extension FileReplacement {
     var destination = URL(fileURLWithPath: "/")
 
     /// The entry at the destination, or nil when there is none.
-    var target: Stamp?
+    public internal(set) var target: Stamp?
 
     var stop: Stop?
+
+    /// True when a link of the chain belongs to another user.
+    var isAnothers = false
   }
 
   /// What the look at a link asks of the system. A test replaces these, since it cannot make a link
@@ -148,6 +151,7 @@ extension FileReplacement.Link {
 
     guard !hops.isEmpty else { return nil }
 
+    isAnothers = hops.contains { $0.owner != system.user }
     destination = AtomicFile.inResolvedFolder(path)
   }
 
@@ -211,6 +215,14 @@ extension FileReplacement.Link {
       stamp: .init(status), owner: system.owner(path, status), text: Array(bytes.prefix(count)))
   }
 
+  /// True when no write goes through this chain, whatever a person answers about it, so there is
+  /// nothing to ask them. The write says why. A chain that changed while it was read is not one,
+  /// since the next look may follow it.
+  public var isRefused: Bool {
+    isAnothers || (stop != nil && stop != .changed) || target?.isFolder == true
+      || target?.isSpecial == true
+  }
+
   /// Why the chain cannot be followed to a file, whoever owns its links.
   var dead: (any Error)? {
     switch stop {
@@ -236,9 +248,7 @@ extension FileReplacement.Link {
       throw FileReplacement.TargetChanged(appeared: false)
     }
 
-    guard now.hops.allSatisfy({ $0.owner == system.user }) else {
-      throw FileReplacement.AnotherUsersLink()
-    }
+    guard !now.isAnothers else { throw FileReplacement.AnotherUsersLink() }
 
     if let dead = now.dead { throw dead }
 

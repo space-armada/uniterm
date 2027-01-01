@@ -232,6 +232,11 @@ A folder link earlier in the path is followed with no owner check, as a path typ
 reports every file as the user's own, owners cannot be told apart. A map's own Save follows every link, as before, and
 that includes its later Saves after a Save As over a link.
 
+Added 2026-12-31: a map's saves now check the link's owner, by the decision below, which replaces the last two
+sentences above. A Save of a map whose path is a link is refused when a link of the chain belongs to another user,
+with the message other saves give and no question first. The file and the link stay as they are, and the map keeps
+its unsaved edits. A link pointed elsewhere during a save is a changed file.
+
 ## Decided 2026-12-31, after the fix, on a map's later saves
 
 The user answered on 2026-12-31: a map's saves check the owner of a link as other saves do. A link in the chain that

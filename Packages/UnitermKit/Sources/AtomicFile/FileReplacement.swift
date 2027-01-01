@@ -71,7 +71,7 @@ public enum FileReplacement {
   }
 
   /// What a write may take the place of. There is no case for whatever happens to be there.
-  public enum Expected: Sendable, Equatable {
+  public indirect enum Expected: Sendable, Equatable {
     /// Nothing was at the name. A file there by the time of the write is left as it is.
     case nothing
 
@@ -91,6 +91,11 @@ public enum FileReplacement {
     /// creates that file when there was none. A link or a file that is no longer as it was seen is
     /// left as it is, and the write fails.
     case link(Link)
+
+    /// A link as it was seen, and what may be replaced where it leads, for a caller that found that
+    /// out for itself, as by reading the file. The write goes there. A link that is no longer as it
+    /// was seen fails the write, as does a file there that the second value would refuse.
+    case through(Link, Expected)
   }
 
   /// A file as it is seen without reading it: its identity, size, permissions, and times.
@@ -231,8 +236,8 @@ public enum FileReplacement {
   }
 
   /// Writes beside `url`, then renames the new file over it. A failure removes the temporary file and
-  /// leaves the old file as it was. For a `link` expectation, both happen beside the file the link
-  /// leads to.
+  /// leaves the old file as it was. For an expectation that recorded a link, both happen beside the
+  /// file the link leads to.
   ///
   /// Two writes to one file at once take turns at the replacement. Of two that expected the same
   /// file, or nothing there, one writes and the other fails with `TargetChanged`. It blocks, so a
@@ -326,9 +331,13 @@ public enum FileReplacement {
   private static func destination(
     of url: URL, over expected: Expected, reading links: LinkSystem
   ) throws -> URL {
-    guard case .link(let seen) = expected else { return url }
+    switch expected {
+    case .link(let seen), .through(let seen, _):
+      return try Link.destination(of: url, seenAs: seen, reading: links)
 
-    return try Link.destination(of: url, seenAs: seen, reading: links)
+    case .nothing, .bytes, .file, .unreadable:
+      return url
+    }
   }
 
   /// The stamp of the file at `url` that is to be replaced, or nil when the name is to be taken
@@ -341,6 +350,9 @@ public enum FileReplacement {
     switch expected {
     case .nothing:
       return nil
+
+    case .through(_, let there):
+      return try compare(there, with: url, reading: links)
 
     case .bytes(let bytes):
       // The bytes are read through a link, so one that appeared is refused first. One that leads
@@ -442,6 +454,7 @@ public enum FileReplacement {
     if now == nil {
       switch expected {
       case .file, .link: return false
+      case .through(_, let there): return try isStill(compared, there, at: url)
       case .nothing, .bytes, .unreadable: break
       }
     }
