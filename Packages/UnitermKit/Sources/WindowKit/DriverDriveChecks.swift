@@ -103,10 +103,10 @@ struct DriverDriveChecks {
     do {
       return try await Self.within(
         DriverDriveLimits.lookup, on: clock, of: .lookup,
-        drive: { drives.driveName(of: folder) }, isOnDrive: { true }
-      ) { _ in
-        await LookupFolderResolver.$isUsersOwn.withValue(true) { await resolve(folder) }
-      }
+        drive: { drives.driveName(of: folder) }, isOnDrive: { true },
+        running: { _ in
+          await LookupFolderResolver.$isUsersOwn.withValue(true) { await resolve(folder) }
+        })
     } catch let silent as DriveSilent {
       return .unchecked(silent.reason)
     } catch {
@@ -134,8 +134,8 @@ struct DriverDriveChecks {
     let drives = reads
     let found = try await Self.within(
       DriverDriveLimits.lookup, on: clock, of: .lookup,
-      drive: { drives.driveName(of: path) }, isOnDrive: { true }
-    ) { _ in await look(path) }
+      drive: { drives.driveName(of: path) }, isOnDrive: { true },
+      running: { _ in await look(path) })
 
     try Task.checkCancellation()
 
@@ -152,20 +152,20 @@ struct DriverDriveChecks {
     let value = try await Self.within(
       DriverDriveLimits.stall, on: clock, of: .read,
       drive: { drives.driveName(of: path, heldOn: identity.device) },
-      isOnDrive: { await drives.isReading(onDriveOf: identity) }
-    ) { answered in
-      try await drives.run(onDriveOf: identity, as: .view, answered: answered) { turn in
-        let moved = {
-          if turn.isCancelled { throw CancellationError() }
+      isOnDrive: { await drives.isReading(onDriveOf: identity) },
+      running: { answered in
+        try await drives.run(onDriveOf: identity, as: .view, answered: answered) { turn in
+          let moved = {
+            if turn.isCancelled { throw CancellationError() }
 
-          answered()
+            answered()
+          }
+
+          try moved()
+
+          return try read(moved)
         }
-
-        try moved()
-
-        return try read(moved)
-      }
-    }
+      })
 
     return .read(value)
   }
@@ -176,7 +176,7 @@ struct DriverDriveChecks {
   private static func within<C: Clock, Value: Sendable>(
     _ limit: Duration, on clock: C, of wait: DriveSilent.Wait,
     drive: @escaping @Sendable () -> String?, isOnDrive: @escaping @Sendable () async -> Bool,
-    _ operation:
+    running operation:
       @escaping @Sendable (_ answered: @escaping @Sendable () -> Void) async throws -> Value
   ) async throws -> Value where C.Duration == Duration {
     let last = LastAnswer(clock.now)
