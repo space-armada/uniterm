@@ -83,7 +83,8 @@ state in it.
 Decision: the user gets Copy Screenshot, which puts a PNG on the general pasteboard, and Save Screenshot As…, which opens
 a save panel for a PNG file. The save writes atomically off the main thread, through the write the map viewer's Save As
 shares: a uniquely named temp file beside the target, swapped in with `replaceItemAt`. A failed write raises an alert
-that names the file and keeps the earlier one. Amended 2026-11-28; see Decision Log.
+that names the file and keeps the earlier one. Amended 2026-11-28; see Decision Log. Changed by the user on
+2026-12-31; see Decision Log.
 
 Rationale: the user chose both. Copy serves pasting into a chat or a document. Save serves keeping a file.
 
@@ -1437,6 +1438,9 @@ Lands before UTERM-019 M1 ships, and does not wait for M1 to M5 here.
 - 2026-12-31: Changed by the user. The exec capture frames no longer keep names of their own. A driver uses the
   script's words: `tab`, `read-capture`, and `discard-capture`. UTERM-055's Decision Log entry of this date has the
   whole frame.
+- 2026-12-31: Changed by the user. A save over an existing file is one `rename(2)` of the staged file over it, not
+  `replaceItemAt`, which left the path empty for a moment. The new file takes what `replaceItemAt` gave it. A file the
+  user may not write is refused by a check before the rename.
 
 ## References
 

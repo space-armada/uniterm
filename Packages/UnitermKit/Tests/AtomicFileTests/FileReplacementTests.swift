@@ -359,8 +359,8 @@ final class FileReplacementTests: XCTestCase {
       if becomesReadable {
         try assertKept(result, appeared: false, url, holds: "locked")
       } else {
-        // The system refuses the replacement too. The caller hears that the file may not be written,
-        // and not of a change that never happened, which it would ask about over and over.
+        // The caller hears that the file may not be written, and not of a change that never
+        // happened, which it would ask about over and over.
         guard case .failure(let error) = result else { return XCTFail("replaced a locked file") }
 
         XCTAssertTrue(error is FileReplacement.NotWritable, "\(error)")
@@ -801,7 +801,7 @@ final class FileReplacementTests: XCTestCase {
   ) -> Result<Void, any Error> {
     FileReplacement.writeSynchronously(
       to: url, over: .nothing, replacingIf: { true }, renaming: { _, _ in ENOTSUP },
-      overClaim: rename,
+      renamingOver: rename,
       contents("mine"))
   }
 

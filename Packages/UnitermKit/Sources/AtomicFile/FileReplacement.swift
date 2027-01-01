@@ -4,8 +4,8 @@ import Foundation
 /// file is flushed and measured before it takes the old one's place.
 ///
 /// This differs from `AtomicFile.write`, which makes a private file for the app's own state. A
-/// person's file keeps its permissions and other metadata when it is replaced, and a new file gets
-/// the default permissions. The temporary file has a name of its own for every call, so two writes
+/// person's file keeps its permissions and other metadata when it is replaced, as `carryMetadata`
+/// says, and a new file gets the default permissions. The temporary file has a name of its own for every call, so two writes
 /// to one path never share one. The name holds no part of the target's, so a target name at the file
 /// system's limit still saves.
 ///
@@ -19,9 +19,12 @@ import Foundation
 /// at the target's `Stamp` just before the replacement catches a change made since that moment,
 /// except one the stamp cannot show, and nothing covers what lands after that look.
 ///
+/// The new file takes the old one's place by one rename, so the name holds a whole file at every
+/// moment on a local drive. A rename asks no leave of the file it replaces, so the write first
+/// checks that the user may write it.
+///
 /// No write takes a folder's place, whatever it expected, since that would delete all the folder
-/// holds. The look for a folder is one of those last looks, so a folder that another program puts at
-/// the name after it is not covered.
+/// holds. One that another program puts at the name after the last look is refused by the rename.
 ///
 /// A name that is a link is written through, as `Link` says, only by a write whose expectation
 /// recorded that link. A link that appears after the caller's look is not followed.
@@ -39,7 +42,7 @@ public enum FileReplacement {
     }
   }
 
-  /// A write that found a pipe, a socket, or a device at a target its caller could not read, and left
+  /// A write that found a pipe, a socket, or a device at a target its caller had not read, and left
   /// it as it was. Asking again about the same name cannot help, so it is not a `TargetChanged`.
   public struct NotAFile: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
@@ -227,7 +230,7 @@ public enum FileReplacement {
     return .link(link)
   }
 
-  /// Writes beside `url`, then swaps the new file in. A failure removes the temporary file and
+  /// Writes beside `url`, then renames the new file over it. A failure removes the temporary file and
   /// leaves the old file as it was. For a `link` expectation, both happen beside the file the link
   /// leads to.
   ///
@@ -253,7 +256,8 @@ public enum FileReplacement {
   static func writeSynchronously(
     to url: URL, over expected: Expected, replacingIf mayReplace: () -> Bool,
     renaming rename: ExclusiveRename = exclusiveRename,
-    overClaim replaceClaim: ExclusiveRename = plainRename, waiting: () -> Void = {},
+    renamingOver replace: ExclusiveRename = plainRename,
+    checkingWrite: (URL) -> Int32 = writeCheck, waiting: () -> Void = {},
     flushing flush: (Int32) throws -> Void = { try flushToDrive($0) },
     links: LinkSystem = LinkSystem(),
     _ fill: (FileHandle) throws -> Void
@@ -295,14 +299,19 @@ public enum FileReplacement {
         try refuseFolder(at: written)
 
         if let compared, try isStill(compared, expected, at: written) {
-          do {
-            _ = try manager.replaceItemAt(written, withItemAt: temporary)
-          } catch  where refusedForWantOfWrite(written, by: error) {
-            throw NotWritable()
+          guard !compared.isSpecial else { throw NotAFile() }
+
+          try requireWritable(written, checkingWrite)
+          try carryMetadata(from: written, to: temporary)
+
+          // The last look comes after the copy, which catches a late change of what was copied.
+          if try isStill(compared, expected, at: written) {
+            try swap(temporary, over: written, renaming: replace)
+            return
           }
-        } else {
-          try move(temporary, toFree: written, renaming: rename, overClaim: replaceClaim)
         }
+
+        try move(temporary, toFree: written, renaming: rename, overClaim: replace)
       }
 
       return .success(())
@@ -378,19 +387,43 @@ public enum FileReplacement {
     if Stamp(at: url)?.isFolder == true { throw FolderThere() }
   }
 
-  /// True when a replacement was refused for want of permission and the user may not write the
-  /// target. The system's own message names the folder, which may well be writable.
-  ///
-  /// A file that may only not be deleted can still be written, so it keeps that message. A save that
-  /// works is never refused here, since this is asked only after one failed.
-  private static func refusedForWantOfWrite(_ url: URL, by error: any Error) -> Bool {
-    guard (error as? CocoaError)?.code == .fileWriteNoPermission else { return false }
+  /// Asks the system whether the user may write the file. Returns 0, or the error number.
+  static func writeCheck(_ url: URL) -> Int32 {
+    url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return EINVAL }
 
-    return url.withUnsafeFileSystemRepresentation { path in
-      guard let path, access(path, W_OK) != 0 else { return false }
-
-      return errno == EACCES || errno == EPERM
+      return access(path, W_OK) == 0 ? 0 : errno
     }
+  }
+
+  /// Throws unless the check says yes. Any answer but a plain yes keeps the old file, since a share
+  /// can answer with an error of its own for a file the user may not write.
+  private static func requireWritable(_ url: URL, _ check: (URL) -> Int32) throws {
+    switch check(url) {
+    case 0: return
+    case EACCES, EPERM: throw NotWritable()
+    case let code: throw posix(code, at: url)
+    }
+  }
+
+  /// Renames the finished file over the one it replaces.
+  private static func swap(
+    _ temporary: URL, over url: URL, renaming replace: ExclusiveRename
+  ) throws {
+    let finished = Stamp(at: temporary)
+    let failed = replace(temporary, url)
+
+    guard failed != 0, !isAt(url, finished) else { return }
+
+    throw failed == EISDIR ? FolderThere() : posix(failed, at: url)
+  }
+
+  /// True when the finished file is the one at the name. A rename can report a failure after it
+  /// moved the file.
+  private static func isAt(_ url: URL, _ finished: Stamp?) -> Bool {
+    guard let finished, let now = Stamp(at: url) else { return false }
+
+    return now.isSameEntry(as: finished)
   }
 
   /// Why a name that was to be free is not.
@@ -497,12 +530,9 @@ public enum FileReplacement {
       let finished = Stamp(at: temporary)
       let failed = replaceClaim(temporary, url)
 
-      guard failed != 0 else { return }
+      guard failed != 0, !isAt(url, finished) else { return }
 
       let now = Stamp(at: url)
-
-      // A rename can report a failure after it moved the file.
-      if let now, let finished, now.isSameEntry(as: finished) { return }
 
       // Only the empty file made above is removed, and unlink removes no folder.
       if let now, let claimed, now.isSameEntry(as: claimed), now.isEmptyFile {
@@ -536,7 +566,7 @@ public enum FileReplacement {
   }
 
   /// A failed system call as the error Foundation's own file calls give, so it says its reason.
-  private static func posix(_ code: Int32, at url: URL) -> any Error {
+  static func posix(_ code: Int32, at url: URL) -> any Error {
     let kind: CocoaError.Code
 
     switch code {
