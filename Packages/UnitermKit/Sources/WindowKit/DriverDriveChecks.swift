@@ -25,8 +25,8 @@ enum DriverDriveLimits {
   static let lookup = Duration.seconds(5)
 
   /// The longest a read may go with no answer from the drive. The count starts again with each
-  /// answer, so a slow read that still moves is never cut off, however long it takes in all. It is
-  /// longer than the lookup's limit, since a lookup can be answered from a cache, which leaves the
+  /// answer, so a slow read that still moves is never cut off, however long it takes in all. A wait
+  /// for a place on the drive counts the answers to the reads that hold the places. It is longer than the lookup's limit, since a lookup can be answered from a cache, which leaves the
   /// read to be the first call that wakes the drive.
   static let stall = Duration.seconds(8)
 
@@ -85,7 +85,7 @@ struct DriverDriveChecks {
   ///
   /// `read` calls its argument each time the drive answers, which also ends a read that nobody waits
   /// for any more. A read that goes silent throws `DriveSilent` at once, and keeps its place on the
-  /// drive until it returns. The wait for a place has no limit, as no viewer's wait has one.
+  /// drive until it returns. So does a wait for a place while no read on the drive answers.
   @MainActor
   func onDrive<Value: Sendable>(
     of path: String, saying say: @escaping @MainActor (String?) -> Void,
@@ -98,8 +98,8 @@ struct DriverDriveChecks {
     let look = look
     let drives = reads
     let found = try await Self.within(
-      DriverDriveLimits.lookup, on: clock, of: .lookup, timedFromNow: true,
-      drive: { drives.driveName(of: path) }
+      DriverDriveLimits.lookup, on: clock, of: .lookup,
+      drive: { drives.driveName(of: path) }, isOnDrive: { true }
     ) { _ in await look(path) }
 
     try Task.checkCancellation()
@@ -115,10 +115,11 @@ struct DriverDriveChecks {
     words.found(on: identity.device)
 
     let value = try await Self.within(
-      DriverDriveLimits.stall, on: clock, of: .read, timedFromNow: false,
-      drive: { drives.driveName(of: path, heldOn: identity.device) }
+      DriverDriveLimits.stall, on: clock, of: .read,
+      drive: { drives.driveName(of: path, heldOn: identity.device) },
+      isOnDrive: { await drives.isReading(onDriveOf: identity) }
     ) { answered in
-      try await drives.run(onDriveOf: identity, as: .view) { turn in
+      try await drives.run(onDriveOf: identity, as: .view, answered: answered) { turn in
         let moved = {
           if turn.isCancelled { throw CancellationError() }
 
@@ -134,16 +135,16 @@ struct DriverDriveChecks {
     return .read(value)
   }
 
-  /// Runs `operation`, and throws `DriveSilent` once `limit` passes with no call of its argument.
-  /// The count starts now, or at the first call when `timedFromNow` is false, so a wait for a place
-  /// is not counted.
+  /// Runs `operation`, and throws `DriveSilent` once `limit` passes with no call of its argument,
+  /// counted from now and again from each call. A limit that passes while `isOnDrive` says the wait
+  /// is for something else starts the count again.
   private static func within<C: Clock, Value: Sendable>(
-    _ limit: Duration, on clock: C, of wait: DriveSilent.Wait, timedFromNow: Bool,
-    drive: @escaping @Sendable () -> String?,
+    _ limit: Duration, on clock: C, of wait: DriveSilent.Wait,
+    drive: @escaping @Sendable () -> String?, isOnDrive: @escaping @Sendable () async -> Bool,
     _ operation:
       @escaping @Sendable (_ answered: @escaping @Sendable () -> Void) async throws -> Value
   ) async throws -> Value where C.Duration == Duration {
-    let last = LastAnswer<C.Instant>(timedFromNow ? clock.now : nil)
+    let last = LastAnswer(clock.now)
 
     return try await withThrowingTaskGroup(of: Value.self) { group in
       group.addTask {
@@ -152,11 +153,18 @@ struct DriverDriveChecks {
 
       group.addTask {
         while true {
-          let deadline = (last.instant ?? clock.now).advanced(by: limit)
+          try await clock.sleep(until: last.instant.advanced(by: limit), tolerance: nil)
 
-          try await clock.sleep(until: deadline, tolerance: nil)
+          guard clock.now >= last.instant.advanced(by: limit) else { continue }
 
-          if let answered = last.instant, clock.now >= answered.advanced(by: limit) {
+          guard await isOnDrive() else {
+            last.note(clock.now)
+
+            continue
+          }
+
+          // An answer may have come during that ask.
+          if clock.now >= last.instant.advanced(by: limit) {
             // Named before the wait is withdrawn, while the lookups still know which drive it
             // reached.
             throw DriveSilent(wait: wait, drive: drive())
@@ -175,13 +183,13 @@ struct DriverDriveChecks {
 
 /// When a drive last answered one wait.
 private final class LastAnswer<Instant: Sendable>: Sendable {
-  private let value: Mutex<Instant?>
+  private let value: Mutex<Instant>
 
-  init(_ instant: Instant?) {
+  init(_ instant: Instant) {
     value = Mutex(instant)
   }
 
-  var instant: Instant? { value.withLock { $0 } }
+  var instant: Instant { value.withLock { $0 } }
 
   func note(_ instant: Instant) {
     value.withLock { $0 = instant }

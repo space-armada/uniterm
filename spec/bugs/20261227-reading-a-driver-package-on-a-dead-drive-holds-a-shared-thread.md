@@ -259,6 +259,14 @@ Not covered by this fix:
 - The lookup of the launch folder has no limit. See "Critique 2026-12-31".
 - One stuck read on SMB still keeps uniterm from quitting, which is its own bug.
 
+Added 2026-12-31: the wait for a place now has its limit, so the first item above no longer holds. Run ends once no read
+on the drive has answered for 8 seconds, with the read's reason, and Restart starts the count afresh. It is the read's
+own limit, counted from when the wait began and again from each answer. An answer is a read that returned, or one that
+asked between its chunks whether it is still wanted. Nothing is counted against the drive while every place is held by a
+read that is done with it. Viewers' waits are as they were. Files changed, under `Packages/UnitermKit/`:
+`Sources/SourceAccess/DriveReads.swift`, `Sources/WindowKit/DriverDriveChecks.swift`, and
+`Tests/WindowKitTests/ExecDriverDriveTests.swift`, with `docs/scripting.md`.
+
 ## Decided 2026-12-31, after the fix, on the wait for a place
 
 The user answered on 2026-12-31: the wait for a read place ends when no read on that drive has answered for 8

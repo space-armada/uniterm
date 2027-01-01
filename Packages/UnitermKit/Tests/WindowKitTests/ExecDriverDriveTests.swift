@@ -62,6 +62,12 @@ private final class StuckDrive: Sendable {
     arrived.signal()
   }
 
+  /// Lets one held call return.
+  func finish() {
+    state.withLock { $0.steps.append(.finish) }
+    arrived.signal()
+  }
+
   /// Lets every held call return, and every later one pass.
   func open() {
     let held = state.withLock { state in
@@ -88,6 +94,10 @@ final class ExecDriverDriveTests: XCTestCase {
   private var runs: URL!
   private var fixture: ExecPaneFixture!
   private let drive = StuckDrive()
+
+  /// What holds the reads that others make of the package's drive, and those reads.
+  private let others = StuckDrive()
+  private var otherReads: [Task<Void, any Error>] = []
   private let clock = ManualClock()
 
   private static let onShare = DriverPath.found(FileIdentity(device: 7, inode: 1))
@@ -105,6 +115,10 @@ final class ExecDriverDriveTests: XCTestCase {
 
   override func tearDown() async throws {
     drive.open()
+    others.open()
+
+    for read in otherReads { _ = await read.result }
+
     fixture.cleanUp()
     try? FileManager.default.removeItem(at: runs)
 
@@ -130,6 +144,37 @@ final class ExecDriverDriveTests: XCTestCase {
       try drive.hold(progress: progress)
 
       return try DriverPackageVerifier.read(at: path, progress: progress)
+    }
+  }
+
+  /// A viewer's read of the package's drive, which asks between its chunks, as a viewer's does.
+  private func readAsAViewer(first: Bool = false) {
+    let reads = reads
+    let others = others
+
+    otherReads.append(
+      Task {
+        try await reads.run(
+          onDriveOf: FileIdentity(device: 7, inode: 2), as: .view, isSelected: { first }
+        ) { turn in
+          try others.hold { if turn.isCancelled { throw CancellationError() } }
+        }
+      })
+  }
+
+  private func holdEveryPlace() async {
+    for _ in 0..<DriveReads.placesPerDrive { readAsAViewer() }
+
+    await waitUntil("every place is held") { others.entered == DriveReads.placesPerDrive }
+  }
+
+  /// Presses Run, and returns once it waits for a place with its limit timed.
+  private func runIntoTheLine(
+    _ controller: MainWindowController, _ pane: NodeID, behind: Int = 0
+  ) async {
+    controller.runExecDriver(pane)
+    await waitUntil("Run waits for a place") {
+      reads.waiting == behind + 1 && clock.sleeping == 2
     }
   }
 
@@ -220,6 +265,120 @@ final class ExecDriverDriveTests: XCTestCase {
 
     controller.runExecDriver(pane)
     await waitUntil("Restart reaches the panel") {
+      !fixture.windows.launchAuthority.requests.isEmpty
+    }
+  }
+
+  /// Catches a Run that waits without end for a place, on a drive whose lookup still answers, and a
+  /// Restart that counts the silence from before it was pressed.
+  func testAWaitForAPlaceOnASilentDriveEndsRun() async throws {
+    let (controller, pane) = try openWindow()
+
+    await holdEveryPlace()
+    try declare(try fixture.makePackage(), to: controller, pane)
+    await runIntoTheLine(controller, pane)
+
+    let reason = try await pass(.seconds(8), untilEnded: controller, pane)
+
+    XCTAssertTrue(reason.contains("The drive \u{201C}Share\u{201D} stopped answering"), reason)
+    XCTAssertEqual(controller.execStatus(of: pane)?.action, "Restart")
+    XCTAssertEqual(reads.waiting, 0, "the Run that ended is still in line")
+    XCTAssertEqual(reads.held, DriveReads.placesPerDrive)
+
+    await runIntoTheLine(controller, pane)
+    clock.advance(by: .seconds(7))
+    try await Task.sleep(for: .milliseconds(100))
+
+    XCTAssertNil(ended(controller, pane), "Restart did not start the wait afresh")
+
+    others.open()
+    await waitUntil("Restart reaches the panel") {
+      !fixture.windows.launchAuthority.requests.isEmpty
+    }
+  }
+
+  /// Catches a wait for a place that is cut off behind reads that still move, whether they answer
+  /// with a chunk or by returning.
+  func testAWaitBehindReadsThatStillAnswerIsNotEnded() async throws {
+    let (controller, pane) = try openWindow()
+
+    await holdEveryPlace()
+    readAsAViewer(first: true)
+    await waitUntil("a viewer is first in line") { reads.waiting == 1 }
+    try declare(try fixture.makePackage(), to: controller, pane)
+    await runIntoTheLine(controller, pane, behind: 1)
+
+    for step in 1...4 {
+      clock.advance(by: .seconds(4))
+      others.move()
+      await waitUntil("a read moves") { others.moved == step }
+      clock.advance(by: .seconds(3))
+      await waitUntil("the limit is timed again") { clock.sleeping > 0 }
+      try await Task.sleep(for: .milliseconds(50))
+
+      XCTAssertNil(ended(controller, pane), "ended after \(step * 7) seconds behind moving reads")
+    }
+
+    clock.advance(by: .seconds(4))
+    others.finish()
+    await waitUntil("the viewer behind takes the place") { others.entered == 5 }
+    clock.advance(by: .seconds(7))
+    await waitUntil("the limit is timed again") { clock.sleeping > 0 }
+    try await Task.sleep(for: .milliseconds(50))
+
+    XCTAssertNil(ended(controller, pane), "a read that returned did not count as an answer")
+
+    others.open()
+    await waitUntil("the launch reaches the panel") {
+      !fixture.windows.launchAuthority.requests.isEmpty
+    }
+  }
+
+  /// Catches a Run ended for a silent drive while the places are held by reads that are done with
+  /// the drive and wait for something else.
+  func testAWaitBehindReadsThatAreDoneWithTheDriveIsNotEnded() async throws {
+    let (controller, pane) = try openWindow()
+    let reads = reads
+    let decoding = Mutex(true)
+    let parked = Mutex(0)
+
+    for _ in 0..<DriveReads.placesPerDrive {
+      let descriptor = Darwin.open("/dev/null", O_RDONLY)
+      let source = SourceFile(
+        URL(fileURLWithPath: "/dev/null"),
+        checked: CheckedFile(
+          file: LookupFile(descriptor: descriptor, device: 7),
+          identity: FileIdentity(device: 7, inode: 2)))
+
+      otherReads.append(
+        Task {
+          try await reads.read(source, as: .view) { _, _ in
+          } then: { _ in
+            parked.withLock { $0 += 1 }
+
+            while decoding.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+          }
+        })
+    }
+
+    defer { decoding.withLock { $0 = false } }
+
+    await waitUntil("every place is parked") {
+      parked.withLock { $0 } == DriveReads.placesPerDrive
+    }
+    try declare(try fixture.makePackage(), to: controller, pane)
+    await runIntoTheLine(controller, pane)
+
+    for step in 1...3 {
+      clock.advance(by: .seconds(8))
+      await waitUntil("the limit is timed again") { clock.sleeping > 0 }
+      try await Task.sleep(for: .milliseconds(50))
+
+      XCTAssertNil(ended(controller, pane), "ended after \(step * 8) seconds with no read")
+    }
+
+    decoding.withLock { $0 = false }
+    await waitUntil("the launch reaches the panel") {
       !fixture.windows.launchAuthority.requests.isEmpty
     }
   }

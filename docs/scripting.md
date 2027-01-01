@@ -523,9 +523,10 @@ package by name.
   way.
 - The package, and the interpreter of a script package, may sit on a drive that stopped answering. Run looks each path
   up and waits 5 seconds for the answer. It then reads in a turn of that drive, as a viewer does, and ends the read once
-  nothing more has come from the drive for 8 seconds. A slow read that still moves is not cut off. The strip names the
-  drive after half a second. Either limit ends Run with a reason that names the drive, and Restart tries again. A read
-  that was given up keeps its place on the drive until the drive answers.
+  nothing more has come from the drive for 8 seconds. A slow read that still moves is not cut off. A read that waits
+  for its turn behind other reads of the drive ends the same way once none of them has had an answer for 8 seconds.
+  The strip names the drive after half a second. Each limit ends Run with a reason that names the drive, and Restart
+  tries again. A read that was given up keeps its place on the drive until the drive answers.
 - What runs is the copy's entry. Changing the package's own files after the launch changes nothing about the run. The
   copy lasts until the driver's process and its output both end, and uniterm removes it then.
 - The launch asks once, in one prompt. It names the package's name, ID, version, signing key or the lack of one, the
