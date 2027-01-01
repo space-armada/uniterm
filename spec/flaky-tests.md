@@ -401,6 +401,21 @@ fixed ones.
 - N: none. The one sighting is local.
 - Status: unresolved.
 
+### `MapPinEditingTests.testAChangeCheckReadsThroughTheReaderOneReadAtATime`, a third read of the map's file
+
+- Seen: 2026-12-31, once in four identical local runs in the VM, of a `test-package-select` list of 19 classes. It
+  did not run in CI, so it adds nothing to N.
+- Evidence: line 467, `XCTAssertEqual failed: ("3") is not equal to ("2")`, the count of reads through the reader.
+  The other three runs, on the same tree, passed all 298 tests.
+- Cause: not known. The test writes a real file and then calls `fileChangedOnDisk()` itself, and it waits by yielding
+  a fixed number of turns. A change notice of the applet's own file watch for that write would add a read. This is a
+  guess. A neighbouring entry, for `MapSaveRaceTests`, records a check by the file watch that was taken for another
+  read.
+- What would name it: the failure does not say what asked for the third read. No tracing is added yet. Recording the
+  caller of each `readOnDisk` in the test would name it at the next sighting.
+- N: none. The one sighting is local.
+- Status: unresolved.
+
 ### Package tests past the 120 s limit, with every dispatch thread blocked under PDFKit and Vision
 
 - Seen: 2026-12-19, CI run 50575840236 attempt 1, `package (1)`, on draft PR #283. That branch was main plus a CI workflow
