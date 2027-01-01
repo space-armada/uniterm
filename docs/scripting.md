@@ -923,7 +923,7 @@ does.
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
 | `open-form`          | A form's JSON text                    | The form's handle, a string, and its pane and tab |
-| `wait-form`          | A form's handle                       | The result, with `:action` and `:outcome` as strings |
+| `wait-form`          | A form's handle                       | The result, with `:action` and `:outcome` as keywords |
 | `discard-form`       | A form's handle                       | Nothing                                          |
 | `ask`                | A form, as a struct                   | The result, with `:action` and `:outcome` as keywords |
 | `ask-confirm`        | A prompt                              | `true`, `false`, or `nil` for a closed form      |

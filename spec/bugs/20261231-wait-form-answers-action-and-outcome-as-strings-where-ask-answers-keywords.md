@@ -1,8 +1,8 @@
 # `wait-form` answers `:action` and `:outcome` as strings where `ask` answers keywords
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, while the scripting doc's function rows were written from the code
-**Validation:** traced in the code, not run
 **Purpose:** a script reads a form's result the same way however it opened the form. `docs/interface-guidelines.md`
 asks that one thing has one shape, and `spec/proposals/UTERM-022-questions-applet.md`, lines 137 to 141, gives
 keywords for the result of `(uniterm/ask spec)`.
@@ -29,3 +29,12 @@ A design call, since UTERM-022 names keywords for `ask` alone.
 
 The user answered on 2026-12-31: `wait-form` answers `:action` and `:outcome` as keywords, as `ask` does, and its
 doc row changes to match. No design call is left open.
+
+## Fix Note
+
+`wait-form` and `ask` now read a result through one wait in
+`Packages/UnitermKit/Sources/CJanet/uniterm_janet.c`, so a script sees `:action` and `:outcome` as keywords from both. A
+script that compared `wait-form`'s values with strings no longer matches. `:action` and `:outcome` were the only fields
+the two paths spelled differently. The `wait-form` docstring and its row in `docs/scripting.md` say so, and
+`Packages/UnitermKit/Tests/ScriptRuntimeTests/ScriptAskJanetTests.swift` holds the regression test. The wire is
+unchanged, and `uniterm ask` reads it as before.

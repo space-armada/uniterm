@@ -1922,15 +1922,46 @@ static JanetString string_handle(Janet value) {
     return handle;
 }
 
-static Janet cfun_wait_form(int32_t argc, Janet *argv) {
-    janet_fixarity(argc, 1);
+/* Spells the result's `:action` and `:outcome` as keywords, as the spec spells an id. */
+static Janet form_result(Janet decoded) {
+    if (!janet_checktype(decoded, JANET_STRUCT)) return decoded;
 
+    const JanetKV *entries = janet_unwrap_struct(decoded);
+    int32_t count = janet_struct_length(entries);
+    int32_t capacity = janet_struct_capacity(entries);
+    JanetKV *copy = janet_struct_begin(count);
+
+    for (const JanetKV *entry = janet_dictionary_next(entries, capacity, NULL); entry != NULL;
+         entry = janet_dictionary_next(entries, capacity, entry)) {
+        Janet value = entry->value;
+
+        if ((janet_keyeq(entry->key, "action") || janet_keyeq(entry->key, "outcome"))
+            && janet_checktype(value, JANET_STRING)) {
+            JanetString text = janet_unwrap_string(value);
+
+            value = janet_wrap_keyword(janet_keyword(text, janet_string_length(text)));
+        }
+
+        janet_struct_put(copy, entry->key, value);
+    }
+
+    return janet_wrap_struct(janet_struct_end(copy));
+}
+
+/* The one wait on a form, so `ask` and `wait-form` answer a result in the same shape. */
+static Janet wait_for_form(JanetString handle) {
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_WAIT_FORM);
-    put_text(request, string_handle(argv[0]));
+    put_text(request, handle);
 
-    return invoke_call(request, 1);
+    return form_result(invoke_call(request, 1));
+}
+
+static Janet cfun_wait_form(int32_t argc, Janet *argv) {
+    janet_fixarity(argc, 1);
+
+    return wait_for_form(string_handle(argv[0]));
 }
 
 static Janet cfun_discard_form(int32_t argc, Janet *argv) {
@@ -2260,32 +2291,6 @@ static JanetBuffer *form_json(Janet spec) {
     return json;
 }
 
-/* Spells the result's `:action` and `:outcome` as keywords, as the spec spells an id. */
-static Janet form_result(Janet decoded) {
-    if (!janet_checktype(decoded, JANET_STRUCT)) return decoded;
-
-    const JanetKV *entries = janet_unwrap_struct(decoded);
-    int32_t count = janet_struct_length(entries);
-    int32_t capacity = janet_struct_capacity(entries);
-    JanetKV *copy = janet_struct_begin(count);
-
-    for (const JanetKV *entry = janet_dictionary_next(entries, capacity, NULL); entry != NULL;
-         entry = janet_dictionary_next(entries, capacity, entry)) {
-        Janet value = entry->value;
-
-        if ((janet_keyeq(entry->key, "action") || janet_keyeq(entry->key, "outcome"))
-            && janet_checktype(value, JANET_STRING)) {
-            JanetString text = janet_unwrap_string(value);
-
-            value = janet_wrap_keyword(janet_keyword(text, janet_string_length(text)));
-        }
-
-        janet_struct_put(copy, entry->key, value);
-    }
-
-    return janet_wrap_struct(janet_struct_end(copy));
-}
-
 /*
  * Frees a form's handle after the form is done or the wait failed. A failure here, such as a
  * handle the app already freed, changes nothing the script needs, so it is dropped.
@@ -2340,11 +2345,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     call_interrupted = 0;
 
     if (janet_try(&state) == JANET_SIGNAL_OK) {
-        JanetBuffer *wait = janet_buffer(16);
-
-        put_u16(wait, CALL_WAIT_FORM);
-        put_text(wait, handle);
-        result = invoke_call(wait, 1);
+        result = wait_for_form(handle);
         janet_restore(&state);
     } else {
         Janet failure = state.payload;
@@ -2365,7 +2366,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     discard_form_quietly(handle);
     janet_gcunroot(janet_wrap_string(handle));
 
-    return form_result(result);
+    return result;
 }
 
 
@@ -2695,10 +2696,10 @@ static const JanetReg uniterm_cfuns[] = {
      "this program or this window holds as many forms as it may, :refused, or :failed."},
     {"wait-form", cfun_wait_form,
      "(uniterm/wait-form form)\n\nWaits for the user to finish a form and returns the result as a "
-     "struct. Reading does not consume the result, so it may be read again until the handle is "
-     "discarded. The wait has no deadline. A failure raises a struct of :kind and :message, where "
-     ":kind is :ended when the form ended before the user answered it, or :not-found for a handle "
-     "that is not open."},
+     "struct, in the shape uniterm/ask answers: :action and :outcome are keywords. Reading does "
+     "not consume the result, so it may be read again until the handle is discarded. The wait has "
+     "no deadline. A failure raises a struct of :kind and :message, where :kind is :ended when the "
+     "form ended before the user answered it, or :not-found for a handle that is not open."},
     {"read-command-events", cfun_read_command_events,
      "(uniterm/read-command-events cursor timeout)\n\nReads the events of the commands this "
      "script declared, and returns {:events [...] :cursor n :dropped n :commands [...]}. The cursor "
