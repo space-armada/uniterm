@@ -1,6 +1,6 @@
 # A layout from a newer build is set aside whole, and the newer build never gets it back
 
-**Status:** open
+**Status:** by-design 2026-12-31
 **Purpose:** the saved layout brings windows and panes back at launch, and a file this build cannot use is kept on disk
 instead of overwritten, per `spec/proposals/UTERM-001-foundation.md` lines 345-357 and `docs/saved-state.md` lines
 76-87
@@ -131,3 +131,9 @@ contracts above still stand, and the outcome is again by design, pending the use
 "Chosen fix" above does not say who chose it. UTERM-071 lines 125-127 turn the restore offer down as an addition, and
 the user decided that entry on 2026-12-08. If the bug stays one, the offer's design is still open, as "On the two
 calls" lists.
+
+## Closed as by design, 2026-12-31
+
+The user left this to the session's judgment on 2026-12-31. The behavior is the one `docs/saved-state.md` and
+UTERM-071 state: a build keeps a file it cannot read and does not overwrite it. Only someone who runs a build from an
+earlier commit after a current one meets it, and no released build is that old.
