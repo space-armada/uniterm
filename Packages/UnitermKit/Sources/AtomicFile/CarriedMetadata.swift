@@ -1,12 +1,11 @@
 import Foundation
 
 /// What the new file takes from the one it replaces: the mode, the group, the access list, the
-/// attributes that are not tied to the old contents, the creation time, and the mark that keeps a
-/// document's identifier. It is what the system's own replace call carries, which leaves the name
-/// empty for a moment and so is not used.
+/// attributes that are not tied to the old contents, the creation time, the mark that keeps a
+/// document's identifier, and the hidden flag. All but that flag is what the system's own replace
+/// call carries, which leaves the name empty for a moment and so is not used.
 ///
-/// The rest of the old file is dropped, the hidden flag among it, and the modification time stays
-/// that of the write.
+/// The rest of the old file is dropped, and the modification time stays that of the write.
 extension FileReplacement {
   /// Puts the metadata of the file at `old` on the finished file at `staged`. Throws when the mode,
   /// the group, the access list, or an attribute cannot be carried, so no save drops one unsaid. A
@@ -29,7 +28,7 @@ extension FileReplacement {
     try carryAttributes(from: old, to: descriptor)
     carryCreationTime(status.st_birthtimespec, to: descriptor)
     try carryMode(status.st_mode, to: descriptor, at: old)
-    carryDocumentMark(status.st_flags, to: descriptor)
+    carryFlags(status.st_flags, to: descriptor)
 
     // Last, since the list may forbid any of the changes above.
     try carryAccessList(from: old, to: descriptor)
@@ -141,14 +140,16 @@ extension FileReplacement {
     _ = fsetattrlist(descriptor, &list, &time, MemoryLayout<timespec>.size, 0)
   }
 
-  /// A file the system tracks keeps its document identifier across a save. No other flag carries
-  /// over, and a volume that will not set this one does not fail the save.
-  private static func carryDocumentMark(_ flags: UInt32, to descriptor: Int32) {
+  /// A file the system tracks keeps its document identifier across a save, and a hidden file stays
+  /// hidden. The flag covers the Finder's own invisible bit, which the file system mirrors to it. No
+  /// other flag carries over, and a volume that will not set these does not fail the save.
+  private static func carryFlags(_ flags: UInt32, to descriptor: Int32) {
+    let carried = flags & UInt32(UF_TRACKED | UF_HIDDEN)
     var now = stat()
 
-    guard flags & UInt32(UF_TRACKED) != 0, fstat(descriptor, &now) == 0 else { return }
+    guard carried != 0, fstat(descriptor, &now) == 0 else { return }
 
-    _ = fchflags(descriptor, now.st_flags | UInt32(UF_TRACKED))
+    _ = fchflags(descriptor, now.st_flags | carried)
   }
 
   private static func carryAccessList(from old: URL, to descriptor: Int32) throws {

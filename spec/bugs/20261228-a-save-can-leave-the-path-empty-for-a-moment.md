@@ -312,6 +312,11 @@ The gap on an SMB share stays, as
 The new code was not run against a share. A compressed file, a real document identifier, and a system attribute such as
 `com.apple.macl` set by macOS itself were not checked.
 
+2026-12-31, later: a save now keeps the hidden flag. `CarriedMetadata.swift` sets `UF_HIDDEN` on the staged file when
+the old file has it, in the same best-effort call as `UF_TRACKED`, so a volume that refuses the flag does not fail the
+save. The flag also covers a file hidden by the Finder's invisible bit in `com.apple.FinderInfo`: on macOS 27.0 the
+file system set `UF_HIDDEN` when that bit was set. The attribute itself is still dropped.
+
 ## Decided 2026-12-31, after the fix, on the hidden flag
 
 The user answered on 2026-12-31: a save keeps the old file's hidden flag. This departs from "what `replaceItemAt`

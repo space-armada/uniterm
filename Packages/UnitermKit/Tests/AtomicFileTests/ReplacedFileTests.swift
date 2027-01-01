@@ -234,8 +234,8 @@ final class ReplacedFileTests: XCTestCase {
     for name in tied + ["com.apple.FinderInfo"] { XCTAssertNil(attribute(name, url), name) }
   }
 
-  /// Catches a copy that changes the mode, loses the creation time, keeps the old modification time,
-  /// or keeps the hidden flag, which a save has always cleared.
+  /// Catches a copy that changes the mode, loses the creation time, or keeps the old modification
+  /// time.
   func testModeAndTimesAndFlagsOfTheNewFile() throws {
     let url = try file("shot.png")
     var past = [timeval(tv_sec: 1_000_000_000, tv_usec: 0)]
@@ -244,7 +244,6 @@ final class ReplacedFileTests: XCTestCase {
     // A modification time before the creation time takes the creation time back with it.
     XCTAssertEqual(utimes(url.path, past), 0)
     XCTAssertEqual(chmod(url.path, 0o1755), 0)
-    XCTAssertEqual(chflags(url.path, UInt32(UF_HIDDEN)), 0)
 
     let before = time(nil)
 
@@ -255,7 +254,26 @@ final class ReplacedFileTests: XCTestCase {
     XCTAssertEqual(after.st_mode & 0o7777, 0o1755)
     XCTAssertEqual(after.st_birthtimespec.tv_sec, 1_000_000_000)
     XCTAssertGreaterThanOrEqual(after.st_mtimespec.tv_sec, before - 1)
-    XCTAssertEqual(after.st_flags & UInt32(UF_HIDDEN), 0)
+  }
+
+  /// Catches a save that shows a file its owner had hidden, by the flag or by the Finder's own bit,
+  /// which the file system mirrors to the flag, or that hides one that was in view.
+  func testTheHiddenFlagCarriesOverAndIsNotGained() throws {
+    let flagged = try file("flagged.txt")
+    let marked = try file("marked.txt")
+    let shown = try file("shown.txt")
+    XCTAssertEqual(chflags(flagged.path, UInt32(UF_HIDDEN)), 0)
+
+    var finderInfo = [UInt8](repeating: 0, count: 32)
+    finderInfo[8] = 0x40
+    setAttribute("com.apple.FinderInfo", finderInfo, marked)
+    XCTAssertNotEqual(status(marked).st_flags & UInt32(UF_HIDDEN), 0)
+
+    for url in [flagged, marked, shown] { try save(url).get() }
+
+    XCTAssertNotEqual(status(flagged).st_flags & UInt32(UF_HIDDEN), 0)
+    XCTAssertNotEqual(status(marked).st_flags & UInt32(UF_HIDDEN), 0)
+    XCTAssertEqual(status(shown).st_flags & UInt32(UF_HIDDEN), 0)
   }
 
   /// Catches a save that loses the mark that keeps a document's identifier.
