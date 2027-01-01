@@ -1,6 +1,6 @@
 # The first-try report counts a missing runner as a failed or flaky first try
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** say how often a pull request's first CI attempt fails and which tests fail, per the docstring of
 `scripts/ci-first-try-report.py` at lines 2 to 15 and the `ci-first-try-report` target in the `Makefile` at line 658.
 "Queue Rows That Wait on CI" in `CLAUDE.md`, line 243, counts runs toward the next measurement, and "Landing
@@ -197,3 +197,11 @@ More places a fix touches:
   it includes the wait for a runner.
 
 The size stays medium.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: first tries are split into four rows, which are passed, no runner, ran and failed, and
+cancelled by a push. The rate of real failures prints beside them. A run that only lost a runner is never a failed
+first try or a proven flake.
+
+No design call is left open here.

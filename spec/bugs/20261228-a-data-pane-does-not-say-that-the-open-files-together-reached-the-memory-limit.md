@@ -1,6 +1,6 @@
 # A data pane does not say that the open files together reached the memory limit
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a load that reaches the limit on all open files together keeps its rows, says so in a notice, and does not
 read as the file's own limit, per `spec/proposals/UTERM-062-viewer-tabs.md:601` and the doc comment at
 `Packages/UnitermKit/Tests/TableDataTests/TablePressureTests.swift:149`
@@ -92,3 +92,10 @@ with 8 GB, about four files at their limit fill the ceiling, when memory pressur
 
 Not checked: a run at the ceiling, whether pressure usually comes first, and whether closing a tab releases its lease
 at once.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the notice advises closing other files first, such as "Close other data files, then
+open this file again to load more." The notice no longer reads as the file's own limit.
+
+No design call is left open here.

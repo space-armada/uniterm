@@ -1,6 +1,6 @@
 # A question form's handle is a number, where a handle is a string
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** `open-form` answers with "The form's handle" (`docs/scripting.md` line 912), which the script keeps and
 passes to `wait-form` and `discard-form` (UTERM-022 "Lifecycle and results"). `docs/interface-guidelines.md` line 115
 says a handle is a string.
@@ -119,3 +119,11 @@ More that the list above leaves out, each with one answer:
 - `WindowKitTests/QuestionsWireWindowTests.swift` matches `.integer`, and `ScriptLintTests.swift`, line 643, calls
   `(uniterm/wait-form 1)`.
 - The UI class to run is `QuestionsWireUITests`.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a question form's handle is a string, like every other handle. `open-form` answers a
+handle such as `h12`, and a number is refused. `wait-form` and `discard-form` take new wire tags, and the old tags are
+retired.
+
+No design call is left open here.

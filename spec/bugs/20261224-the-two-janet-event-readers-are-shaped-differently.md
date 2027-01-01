@@ -1,6 +1,6 @@
 # The two Janet event readers are shaped differently
 
-**Status:** open
+**Status:** proposed. [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md) designs the one shape.
 **Estimate:** large; changes a published script interface. Open: which differences count, what a passed time does,
 whether a limit is required and what it is named, what the loop takes, how the stop rule is passed, what names an event
 and under which key, and whether both loops have a time limit. A second reading on 2026-12-30 added three: whether
@@ -190,3 +190,11 @@ More places a fix touches:
 - The function table, at line 924 of `docs/scripting.md`.
 
 Not checked: how Janet treats a stop rule passed by position to a signature that takes it by name.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a proposal designs the readers' one shape. It carries the open calls listed above, the
+seven `await-` helpers, the hidden `:stop-on` kind, and the dialog event that never stops a loop. The doc's wrong
+`:timeout` sentence is corrected ahead of it, since that needs no decision.
+
+The proposal is [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md).

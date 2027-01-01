@@ -1,6 +1,6 @@
 # Three sets of buttons refuse keyboard focus, so Tab cannot reach them
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large; open design decisions: how Tab reaches a pane's buttons at all, whether the browser's toolbar
 buttons may keep refusing focus, the profile command's title and place, and what becomes of `PaneActionButton`
 **Observed:** 2026-12-24
@@ -211,3 +211,11 @@ One thing is already recorded. A cancel ends both the user's captures and a prog
 
 The whole fix is large. It crosses WindowKit, AppletKit, and two applets. The two commands alone end the lockout and are
 a medium change or less. They leave Tab's reach open, so whether to split is the user's call.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: two commands are added now, Cancel Screenshot and a command for the browser's profile,
+which ends the lockout. A proposal then designs how Tab reaches a pane's buttons.
+
+Still open for the two commands: the profile command's title and its place in the menu. The proposal is
+[UTERM-094](../proposals/UTERM-094-reach-a-panes-buttons-with-tab.md).

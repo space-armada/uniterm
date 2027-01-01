@@ -94,6 +94,9 @@
 | [UTERM-090](UTERM-090-live-reload-in-every-viewer.md) | Every viewer shows the new version when its file changes on disk, tables and images included | draft |
 | [UTERM-091](UTERM-091-read-and-write-files-in-helpers.md) | Files are read and written in helper processes, so a drive that stops answering never keeps uniterm from quitting and starting again | accepted |
 | [UTERM-092](UTERM-092-split-paths-by-bytes.md) | Every place that reads a string as a file path splits it on the slash byte, so a name that starts with a combining mark no longer hides the slash before it | implemented |
+| [UTERM-093](UTERM-093-one-shape-for-the-janet-event-readers.md) | The two families of Janet event readers take one shape for a time limit, a loop, a stop rule, and an event's name | draft |
+| [UTERM-094](UTERM-094-reach-a-panes-buttons-with-tab.md) | Tab reaches the buttons in a pane under keyboard navigation, and fewer buttons refuse keyboard focus | draft |
+| [UTERM-095](UTERM-095-start-each-driver-through-a-launcher.md) | A small bundled launcher starts each exec driver, so a drive that stops answering never holds uniterm, and a driver gets a stated open-file limit | draft |
 
 ## Dependency Graph
 

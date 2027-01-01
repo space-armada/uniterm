@@ -1,6 +1,6 @@
 # A respelled `@rpath` load lets a packaged library's own loads go unchecked
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** every library a native controller loads is a system library or a packaged file, and so is each one that a
 packaged library names, per "Verified artifact and run binding" in
 `spec/proposals/UTERM-004-control-and-trust.md`, lines 586 to 593, and the doc comment on `MachOLoadCheck`.
@@ -139,3 +139,12 @@ What the options above leave out:
 
 The size is medium. `ScriptListener` and `DriverPackageVerifier` need no edit. Two more cases were tried and showed no
 further gap: one library reached through two chains of search paths, and dyld's fallback to `/usr/local/lib`.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the check matches by exact spelling only. A load path that is not the exact spelling
+of a listed file, and could name one, is refused with an error the author can fix. That covers an empty name, a `.`, a
+letter outside ASCII, and a difference of case. It needs no lookup on disk. A package with a case difference that works
+today is refused.
+
+No design call is left open here.

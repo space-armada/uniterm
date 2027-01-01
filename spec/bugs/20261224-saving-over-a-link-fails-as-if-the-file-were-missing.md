@@ -1,6 +1,6 @@
 # Saving over a link fails as if the file were missing
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-24
 **Purpose:** Save Screenshot As, and the other saves through a save panel, write the file the person chose. A failed
 write names the file and keeps the earlier one (`spec/proposals/UTERM-054-screenshot-a-pane-or-tab.md:83-86`, and the
@@ -126,3 +126,12 @@ for the same shared link following.
 
 A map's own Save already follows a link, as `MapPinEditingTests.swift`, line 1306, asserts, and UTERM-016, line 281,
 lists a replaced symlink as a defect. Both cover a map's own file only.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a save follows a link the user owns. It writes the file the link leads to and keeps
+the link, and creates that file when it is missing. A link that another user owns is refused with a clear message, so
+a link planted in a shared folder cannot aim a save elsewhere. A link to a folder stays refused.
+
+No design call is left open here. A map's own Save follows every link today, since "Find a map's save file by reading
+links, never by its reported name". Whether it takes the same ownership check was not asked.

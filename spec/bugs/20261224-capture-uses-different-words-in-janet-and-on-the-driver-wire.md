@@ -1,6 +1,6 @@
 # Capture uses different words in Janet and on the driver wire
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large, since it renames message types and a value in the driver wire, a published interface. Three
 design calls are named: the word for the selected tab's content, the names that read and free a capture, and whether
 `of` has a default. "Chosen fix" records a choice for each, dated 2026-12-24. It cites no answer from the user, no ADR,
@@ -143,3 +143,15 @@ For the fix:
 - `heldCommands` keeps `read-result` for the browser and the canvas, and gains `read-capture`. Without that,
   `holdIfRead` in `ExecDriverChannel.swift`, line 785, runs a capture read unheld.
 - The bug linked above renames keys in the same frame. Whether the two land together is open.
+
+## Decided 2026-12-31
+
+The user answered two questions on 2026-12-31.
+
+- A driver uses the script's capture words. The driver wire says `tab`, `read-capture`, and `discard-capture`, and its
+  old words are refused by name. The wire is at version 0, so it changes in place.
+- A driver's `capture` with no `of` means the tab, under the same message name. That message is refused today, so no
+  old driver can be misread. The wire rule gains a line saying that a refused omission may gain a meaning.
+
+Still open: how the value `content` is retired, since the exec wire's retired-name table holds a message type and a
+key and no value.

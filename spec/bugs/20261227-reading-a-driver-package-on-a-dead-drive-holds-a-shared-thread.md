@@ -1,6 +1,6 @@
 # Reading a driver's package on a dead drive holds one of Swift's shared threads
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-27
 **Estimate:** large for the planned fix in UTERM-091; small to medium for a fix ahead of it. Open design decisions:
 whether to fix this now, or leave it to UTERM-091; and, for a fix now, what the pane says while the read waits. A
@@ -133,3 +133,11 @@ One trap for the fix, with one answer. Closing the pane cancels the held task, a
 `MainWindowController+Exec.swift`. `DriveReads` then drops the late result, at lines 515-527 of `DriveReads.swift`.
 `ControllerSnapshot` is a struct with no cleanup, so its run folder would stay until the next launch. Today's code
 releases it, at lines 413-418 of `MainWindowController+ExecPackage.swift`. The fix needs a test for that.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: it is fixed now, ahead of UTERM-091. The package read and the interpreter check take
+turns for each drive, as viewers' reads do. Run ends with the reason when the drive does not answer, and the pane names
+the drive while a read waits. UTERM-091 later replaces this code.
+
+No design call is left open here.

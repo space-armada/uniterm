@@ -144,3 +144,11 @@ Two cases its milestones do not check:
 - An image with no room for a local copy. Today the decoder gets the drive's own file, at lines 51-52 of
   `ImageViewerApplet+Reading.swift`, so uniterm holds it too. UTERM-091, lines 113-114, sends the bytes to memory
   instead, and M4 has no check for it.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: two tests run first. A quit with only a `close` stuck, and a quit with only a file
+check stuck, show whether either keeps uniterm from quitting. Whether uniterm still holds the open file waits on that
+result. Until then the user's decision of 2026-12-25 stands, that the helper passes the open file to uniterm.
+
+The tests have not been run yet.

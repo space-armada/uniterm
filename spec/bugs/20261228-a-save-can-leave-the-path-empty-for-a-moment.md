@@ -1,6 +1,6 @@
 # A save can leave the path empty for a moment, even when saves take turns
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a save of a file a person chose is atomic, so the file is whole, old or new, per the doc comment at
 `Packages/UnitermKit/Sources/AtomicFile/FileReplacement.swift:3-4`,
 `spec/proposals/UTERM-016-map-pin-editing.md:168`, and `spec/proposals/UTERM-091-read-and-write-files-in-helpers.md:133-137`
@@ -147,3 +147,13 @@ Smaller parts, each with one answer:
 The size is still small, with the checks and the tests. The critic recommends `rename(2)` with copied metadata and both
 refusals kept. Not checked: macOS 26.6.2, SMB, ExFAT, owner and group, resource forks, and a file whose access list
 denies the change.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a save replaces the file by a rename. The new file takes the old one's permissions and
+other metadata, and one `rename(2)` puts it in place. A file the user cannot write stays refused by a check of
+uniterm's own. A link follows the user's answer in
+[saving over a link](20261224-saving-over-a-link-fails-as-if-the-file-were-missing.md). Network and ExFAT drives are
+checked before it is built.
+
+No design call is left open here.

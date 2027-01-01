@@ -1,6 +1,6 @@
 # The data viewer's find field vanishes in a narrow pane
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Observed:** 2026-12-30
 **Estimate:** small; one open design decision, what gives way in a narrow pane. See "Critique 2026-12-31" for
 corrections to the figures and to the options
@@ -112,3 +112,10 @@ there.
 
 The fix can land before the shared find bar. The older line in this file that says to settle the two together differs
 from the triage above. ADR-17 P2 means the layout later moves into the shared bar.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: in a narrow pane the count and the buttons move to a second line under the field, as
+the filter did. A count that is still too long is cut short, with its whole text kept for VoiceOver.
+
+No design call is left open here. The same shape serves the text viewer once the two share a bar.

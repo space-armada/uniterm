@@ -1,6 +1,6 @@
 # The scripting doc says `each-event` raises where it returns
 
-**Status:** open
+**Status:** proposed. The `:timeout` sentence is corrected. [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md) decides the `:hidden-kind` claim.
 **Estimate:** small; one open design call, whether a `:stop-on` kind the program cannot see raises `:hidden-kind`. The
 `:timeout` sentence has no open call. See "Triage 2026-12-30"
 **Purpose:** the doc's sentence tells a script author what `wait-for` and `each-event` answer and raise, per
@@ -109,3 +109,21 @@ today's sentence right.
 the same function, and a check for a hidden kind edits it too.
 
 Not checked: how the app fills the reader's `:kinds`.
+
+## Note, 2026-12-31
+
+The user chose on 2026-12-31 that a proposal designs the event readers' one shape, in
+[the two Janet event readers are shaped differently](20261224-the-two-janet-event-readers-are-shaped-differently.md).
+That proposal carries this bug's open call, whether a hidden `:stop-on` kind raises. The doc's `:timeout` sentence is
+corrected ahead of it.
+
+The proposal is [UTERM-093](../proposals/UTERM-093-one-shape-for-the-janet-event-readers.md).
+
+## Partly fixed, 2026-12-31
+
+"Say that each-event returns where wait-for raises, in the scripting doc" corrects the `:timeout` sentence. The doc now
+says that `wait-for` raises `:timeout`, and that `each-event` returns `:stopped` or `:deadline`, with a deadline of
+30000 milliseconds when none is given. `BrowserEventReaderDocsTests` holds the wording.
+
+What stays open is the `:hidden-kind` claim for `each-event`, which the doc still makes and the helper does not keep.
+UTERM-093 decides it.

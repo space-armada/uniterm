@@ -1,6 +1,6 @@
 # Drivers and helpers inherit the open file limit that libghostty raises
 
-**Status:** open
+**Status:** proposed. [UTERM-095](../proposals/UTERM-095-start-each-driver-through-a-launcher.md) sets the limit a driver gets.
 **Purpose:** uniterm starts a driver or a helper with a process state it states. `ExecTransport.spawn` gives "exactly
 `environment`" (`ExecTransport.swift:106-107`) and resets signals. `CLAUDE.md` "Applet Attributes" asks that implicit
 inheritance be raised with the user as an explicit decision. The helper's limit is meant to hold hundreds of watches
@@ -98,3 +98,14 @@ Text to correct under either option:
 - Line 151 of UTERM-090 is imprecise only. The helper does call `raise()`, which finds nothing to raise.
 
 Not measured: the running app's limit, and a real driver's.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a driver gets a fixed, stated open-file limit, the same however uniterm was launched.
+The launcher sets it. Helpers keep the raised limit, and the code says so.
+
+Still open: the number. The launcher's proposal, chosen for
+[a drive that stops answering just before a driver starts](20261226-a-drive-that-stops-answering-just-before-a-driver-starts-freezes-uniterm.md),
+settles it.
+
+The launcher's proposal is [UTERM-095](../proposals/UTERM-095-start-each-driver-through-a-launcher.md).

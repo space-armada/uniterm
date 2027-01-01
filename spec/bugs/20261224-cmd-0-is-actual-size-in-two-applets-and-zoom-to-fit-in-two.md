@@ -1,6 +1,6 @@
 # Cmd-0 is Actual Size in two applets and Zoom to Fit in two others
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** medium; open design decisions: whether the canvas gains Actual Size, what its 100% means, whether the
 map's Select Last Tab gives up Cmd-9, whether the map gains Default Zoom, and which zoom it returns to. A second
 reading on 2026-12-30 added three: whether two Decision Log entries about the map's keys are reversed, whether the
@@ -143,3 +143,14 @@ On the size:
 - "Moving both Zoom to Fit commands to Cmd-9 needs neither decision" holds for the two decisions that section lists. The
   map's move still needs the Cmd-9 call. The canvas's move needs none, and a canvas with no Cmd-0 meets line 30 of the
   guidelines.
+
+## Decided 2026-12-31
+
+The user answered two questions on 2026-12-31.
+
+- On a canvas, Zoom to Fit moves to Cmd-9. Cmd-0 is left unused there, and no Actual Size is added.
+- On a map, Zoom to Fit Pins moves to Cmd-9. Select Last Tab stays in the menu and the palette with no key, and Cmd-0
+  is unused on a map. This replaces the user's approval of the map's keys of 2026-11-05, recorded in UTERM-016, for
+  these two keys. No Default Zoom is added.
+
+No design call is left open here. UTERM-016 and UTERM-062 need amendments for the map's two keys.

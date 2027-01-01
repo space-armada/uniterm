@@ -1,6 +1,6 @@
 # A link in printed text stops at some characters and names another path
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** a Command-click on a path in a terminal pane opens that file. The hover shows the target, and the click
 opens exactly what was shown, per UTERM-015 "Who may open by terminal click", lines 433 to 443 (autonomous, lines 1099
 to 1102), and [UTERM-018](../proposals/UTERM-018-open-in-nearest-capable-pane.md) line 647.
@@ -116,3 +116,13 @@ nothing records it.
 
 The paths-repaired bug bears on U+FFFD only. A pattern that takes U+FFFD makes that bug's text case reachable. The
 other characters do not depend on it.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the link pattern takes an emoji or a symbol inside a path, and never takes one at the
+end of a link. So a closing quote or an ellipsis after a path stays out. A comma and an apostrophe still end a link. It
+is a patch to Ghostty's link pattern.
+
+Still open: whether U+FFFD is among the symbols taken, which
+[paths repaired before uniterm sees them](20261224-paths-repaired-before-uniterm-sees-them-can-open-another-file.md)
+bears on.

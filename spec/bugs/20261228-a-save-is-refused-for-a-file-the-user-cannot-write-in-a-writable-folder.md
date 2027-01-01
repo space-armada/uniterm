@@ -1,6 +1,6 @@
 # A save is refused for a file the user cannot write, in a folder that allows a replace
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Purpose:** Save writes the open file (`spec/proposals/UTERM-016-map-pin-editing.md:57`), and a failed write leaves
 the old file whole "and says why" (line 168)
 **Reach:** a person who saves over a file they may not write, in a folder they may write: their own file at mode 444, or
@@ -171,3 +171,11 @@ Keeping the refusal is a small change. Asking is a medium one.
 
 Not checked: SMB, another user's file, macOS 26.6.2, and whether the system's save panel itself refuses a read-only
 file. The reach of the three callers that use a panel depends on the last one.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the save stays refused, in uniterm's own words. The old file is kept. The message says
+that the user may not write this file, and to choose another name, which fits a map, a screenshot, saved tabs, and a
+canvas export alike.
+
+No design call is left open here.

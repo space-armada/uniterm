@@ -144,3 +144,11 @@ deviation. How this bug then closes follows from that.
 
 No test in the repo freezes a share. A cheap test of a workaround would show that Recent Items is gone, and not that
 the freeze is.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: one test runs first. The captured freeze had uniterm's own stuck helper holding the
+drive's lock. A run with no stuck helper shows whether macOS's read waits by itself. Whether uniterm works around the
+read or accepts it waits on that result.
+
+The test has not been run yet.

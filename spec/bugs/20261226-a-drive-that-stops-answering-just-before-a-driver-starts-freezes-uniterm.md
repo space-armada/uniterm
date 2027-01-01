@@ -1,6 +1,6 @@
 # A drive that stops answering just before a driver starts freezes uniterm
 
-**Status:** open
+**Status:** proposed. [UTERM-095](../proposals/UTERM-095-start-each-driver-through-a-launcher.md) designs the launcher.
 **Observed:** 2026-12-26
 **Purpose:** an exec driver is a program the user attaches to one pane to drive its applet, per `docs/glossary.md` line
 25 and `spec/proposals/UTERM-004-control-and-trust.md`, "Control modes and exec drivers", line 41
@@ -129,3 +129,11 @@ Related bugs:
   it for reads only. It also saw a stuck lookup helper not hold uniterm, which favors a launcher.
 
 Not checked: whether SIGKILL ends a stuck launcher, and whether a stuck `posix_spawn` holds a quit on SMB.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: a proposal designs a launcher. A small bundled launcher changes folder and runs the
+program, so no thread of uniterm's can get stuck. The proposal settles what the pane shows meanwhile, rechecking
+approval after the wait, a late failure, and which open-file limit a driver gets.
+
+The proposal is [UTERM-095](../proposals/UTERM-095-start-each-driver-through-a-launcher.md).

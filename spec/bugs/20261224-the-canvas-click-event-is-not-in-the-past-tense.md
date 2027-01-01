@@ -1,6 +1,6 @@
 # The canvas names its click event `click` while sibling applets name events in the past tense
 
-**Status:** open
+**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
 **Estimate:** large, since it renames a published script interface; the rename is a few lines in one applet. Open:
 the go-ahead for the rename, and whether the browser's page events that are not in the past tense change too.
 **Purpose:** an exec driver that owns a canvas scene hears the user's clicks on it, per
@@ -140,3 +140,27 @@ A second reading upheld the report and found no further design call. It corrects
   no edit.
 
 The harm is small. A driver that owns a scene gets `click` today, and only one written to match `clicked` misses it.
+
+## Decided 2026-12-31
+
+The user answered on 2026-12-31: the canvas's `click` event is renamed `clicked`. A driver that matches `click` stops
+hearing clicks until it is updated.
+
+Still open: whether the browser's page events that are not in the past tense change too.
+
+The user also answered on 2026-12-31 that the browser's nine page events are renamed too, with an old name refused by
+name:
+
+| Today | New name |
+|---|---|
+| `server-redirect` | `server-redirected` |
+| `console-message` | `console-message-logged` |
+| `uncaught-exception` | `uncaught-exception-thrown` |
+| `network-request` | `network-request-sent` |
+| `network-response` | `network-response-received` |
+| `console-watch` | `console-watch-changed` |
+| `network-watch` | `network-watch-changed` |
+| `network-control` | `network-control-changed` |
+| `debugger` | `debugger-changed` |
+
+No design call is left open here.
