@@ -10,11 +10,12 @@ import PasteboardWrite
 /// anything else changed the pasteboard, writes nothing. A copy never overwrites what the user
 /// copied after pressing it.
 ///
-/// The last press is reported when the pasteboard changed under it or its write failed. A press a
-/// later one replaced is not.
+/// The last press is reported when it writes nothing: the value has no text, the pasteboard changed
+/// under it, or its write failed. A press a later one replaced is not.
 @MainActor
 final class InspectorCopier {
-  /// Makes the text to copy. It runs off the main actor. Nil means the value could not be encoded.
+  /// Makes the text to copy. It runs off the main actor. Nil means the value could not be written as
+  /// JSON, such as one that holds a number that is not finite.
   typealias Render = @Sendable (InspectorField.Value) async -> String?
 
   /// The default render. It runs the encode on a background task.
@@ -71,6 +72,7 @@ final class InspectorCopier {
 
       guard let text else {
         dropped += 1
+        report("The value could not be copied. It could not be written as JSON.")
         return
       }
 
