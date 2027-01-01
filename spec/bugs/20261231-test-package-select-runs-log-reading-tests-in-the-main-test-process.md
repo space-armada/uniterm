@@ -1,10 +1,9 @@
 # `make test-package-select` runs log-reading tests in the main test process
 
-**Status:** open
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Observed:** 2026-12-31, while checking a fix to download names with
 `test-package-select PACKAGE_TESTS='BrowserModelTests BrowserAppletTests'` in the VM
-**Validation:** the recipe is read, not run to a failure on purpose. One failure in three identical runs is recorded in
-`spec/flaky-tests.md`. That the log's volume limit caused it is not confirmed
 **Purpose:** a `*LogStoreTests` class reads this process's own entries from the unified log, and the doc comment on
 `OwnLog` in `Packages/UnitermKit/Tests/LogTestSupport/OwnLog.swift` says such a class runs in a test process of its
 own. A busy process can pass the log's volume limit, and a quarantined process reads none of its later entries.
@@ -33,3 +32,13 @@ scripts/run-ui-tests-in-vm.sh test-package-select PACKAGE_TESTS='BrowserModelTes
 Not designed. One shape: the recipe skips `LogStoreTests` in its main run and runs the selected ones alone after, as
 `test-package` does, and the check script covers the recipe. A selection that names only a `*LogStoreTests` class
 must still run it.
+
+## Fix note
+
+`make test-package-select` skips `LogStoreTests` in its main run. A second `swift test` takes the same names and skips
+every other class, so the selected `*LogStoreTests` classes run in a test process of their own. One of the two runs can
+end with "No matching test cases were run". SwiftPM exits 0 then. `scripts/check-log-store-tests.sh` now checks this
+recipe, and `scripts/test-ci.sh` checks the arguments each run gets. Files: `Makefile`,
+`scripts/check-log-store-tests.sh`, `scripts/test-ci.sh`, `README.md`, and `spec/flaky-tests.md`.
+
+The failure recorded in `spec/flaky-tests.md` was not reproduced, and its cause stays unconfirmed.

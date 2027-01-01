@@ -9,7 +9,8 @@
 # in its main run and runs them in a second `swift test` of their own. `make test-package-shard`
 # skips them in each half's main run, and runs them in a `swift test` of their own in one half.
 # `make test-package-planned` does the same for the targets CI's subsets name, and runs the classes
-# of those targets alone.
+# of those targets alone. `make test-package-select` skips them in its main run, and runs the ones its
+# names reach in a second `swift test`.
 #
 # Usage: scripts/check-log-store-tests.sh [root]
 #        scripts/check-log-store-tests.sh --self-test
@@ -80,6 +81,21 @@ self_test() {
   sed 's/--skip LogStoreTests//' "$repo/Makefile" >"$tree/Makefile"
   expect "a main run that does not skip the classes" reject "does not skip LogStoreTests"
 
+  # Each case changes the selected run alone, so no other recipe can be what is rejected.
+  seed
+  sed '/^test-package-select:/,/^$/ s/--skip LogStoreTests//' "$repo/Makefile" >"$tree/Makefile"
+  expect "a selected main run that does not skip the classes" \
+    reject "the test-package-select recipe has a main run that does not skip LogStoreTests"
+
+  seed
+  sed '/^test-package-select:/,/^$/ { /all_but_log_store/d; }' "$repo/Makefile" >"$tree/Makefile"
+  expect "a selected run with no run of the classes' own" \
+    reject "the test-package-select recipe does not run LogStoreTests in exactly one run"
+
+  seed
+  sed 's/^all_but_log_store := .*/all_but_log_store := ^$/' "$repo/Makefile" >"$tree/Makefile"
+  expect "a selected run whose own run takes other classes" reject "all_but_log_store does not skip"
+
   # A NUL byte or one that is not UTF-8 makes GNU grep take a file for binary.
   gnu_like_grep "$scratch/gnu"
 
@@ -143,7 +159,7 @@ while IFS= read -r match; do
   fail "$file:$line reads the log store. Move the test into a *LogStoreTests.swift file."
 done <<<"$matches"
 
-for target in test-package test-package-shard test-package-planned; do
+for target in test-package test-package-shard test-package-planned test-package-select; do
   # awk reads bytes, so a byte that is not UTF-8 reaches the scans below on every system.
   if ! recipe="$(LC_ALL=C awk -v target="$target" '$0 ~ "^" target ":" { on = 1; next } on && /^[^\t]/ { exit } on { print }' "$ROOT/Makefile")"; then
     echo "error: the scan of the Makefile failed." >&2
@@ -159,6 +175,9 @@ for target in test-package test-package-shard test-package-planned; do
   own="--filter LogStoreTests"
   if [ "$target" = test-package-planned ]; then
     own="--filter '\$(log_store_filter)'"
+  elif [ "$target" = test-package-select ]; then
+    # Its names are the caller's, so its own run keeps their filters and skips every other class.
+    own="--skip '\$(all_but_log_store)'"
   fi
 
   main_runs="$(scan -v -F -- "$own" <<<"$runs")"
@@ -181,6 +200,11 @@ fi
 defined="$(scan '^log_store_filter = .*LogStoreTests$' "$ROOT/Makefile")"
 if [ -z "$defined" ]; then
   fail "the Makefile's log_store_filter does not take LogStoreTests classes."
+fi
+
+defined="$(scan -x -F 'all_but_log_store := ^(?!.*LogStoreTests)' "$ROOT/Makefile")"
+if [ -z "$defined" ]; then
+  fail "the Makefile's all_but_log_store does not skip every class but LogStoreTests ones."
 fi
 
 if [ "$status" = "0" ]; then

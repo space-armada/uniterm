@@ -2856,7 +2856,7 @@ expect_fresh_objects() {
 expect_fresh_objects 2 test-package
 expect_fresh_objects 1 test-package-shard SHARD=0
 expect_fresh_objects 2 test-package-shard SHARD=1
-expect_fresh_objects 1 test-package-select PACKAGE_TESTS=ATests
+expect_fresh_objects 2 test-package-select PACKAGE_TESTS=ATests
 expect_fresh_objects 2 test-package-planned PACKAGE_TARGETS=ATests
 expect_fresh_objects 1 test-helper-sandbox
 expect_fresh_objects 1 test-webkit-smoke
@@ -3034,7 +3034,7 @@ fake_swift="$scratch/fake-swift"
 mkdir -p "$fake_swift"
 cat >"$fake_swift/swift" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$@" >"$FAKE_SWIFT_ARGS"
+printf '%s\n' "$@" >>"$FAKE_SWIFT_ARGS"
 EOF
 chmod +x "$fake_swift/swift"
 
@@ -3048,7 +3048,9 @@ expect_filters() {
   PATH="$fake_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
     make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
     test-package-select PACKAGE_TESTS="$tests" >"$scratch/log" 2>&1 || status=$?
-  if [[ $status -ne 0 ]] || [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -- --filter)" != "$expected" ]]; then
+  # The main run and the log store run each get every name. grep puts a `--` between the two.
+  if [[ $status -ne 0 ]] ||
+    [[ "$(grep -A1 -x -- --filter "$scratch/swift-args" | grep -vx -e --filter -e --)" != "$expected"$'\n'"$expected" ]]; then
     echo "FAIL: test-package-select: $name: exit $status, swift got:" >&2
     cat "$scratch/swift-args" "$scratch/log" >&2
     exit 1
@@ -3069,6 +3071,21 @@ printf '%s ' "$@" >>"$FAKE_SWIFT_ARGS"
 printf '\n' >>"$FAKE_SWIFT_ARGS"
 FAKE
 chmod +x "$planned_swift/swift"
+
+: >"$scratch/swift-args"
+PATH="$planned_swift:$PATH" FAKE_SWIFT_ARGS="$scratch/swift-args" \
+  make -C "$root" -o ghostty SWIFTPM_SCRATCH="$fixture_swiftpm" \
+  test-package-select PACKAGE_TESTS='ATests BLogStoreTests' >"$scratch/log" 2>&1 ||
+  { echo "FAIL: test-package-select: a run failed" >&2; cat "$scratch/log" >&2; exit 1; }
+if [[ "$(wc -l <"$scratch/swift-args" | tr -d ' ')" != 2 ]] ||
+  ! sed -n 1p "$scratch/swift-args" | grep -qF -- '--filter ATests --filter BLogStoreTests --skip LogStoreTests ' ||
+  ! sed -n 2p "$scratch/swift-args" |
+    grep -qF -- '--filter ATests --filter BLogStoreTests --skip ^(?!.*LogStoreTests) '; then
+  echo "FAIL: test-package-select does not run the selected log store classes in a process of their own:" >&2
+  cat "$scratch/swift-args" "$scratch/log" >&2
+  exit 1
+fi
+echo "PASS: test-package-select runs the selected log store classes in a process of their own"
 
 run_planned() {
   : >"$scratch/swift-args"

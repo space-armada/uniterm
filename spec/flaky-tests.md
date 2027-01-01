@@ -396,6 +396,8 @@ fixed ones.
   1,344 other tests, and the doc comment on `OwnLog` says a process over the unified log's volume limit reads none of
   its later entries. `make test-package` and CI run the class in a process of its own. See
   `spec/bugs/20261231-test-package-select-runs-log-reading-tests-in-the-main-test-process.md`.
+- Gap closed: 2026-12-31, by "Run selected log-reading tests in a process of their own". It now runs the selected log store classes in a process of
+  their own. The cause stays unconfirmed.
 - What would name it: the failure does not say what the read returned. A sighting under `make test-package` or in CI,
   where the class runs alone, would rule the volume limit out. No tracing is added yet.
 - N: none. The one sighting is local.
