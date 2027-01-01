@@ -418,6 +418,19 @@ fixed ones.
 - N: none. The one sighting is local.
 - Status: unresolved.
 
+### `ExecPaneTests.testAStalledDriverNeverHoldsTheMainThread`, past the 120 s limit in its click loop
+
+- Seen: 2026-12-31, once, in a local run of 13 package classes in the VM. The run before it and the rerun passed. It
+  did not run in CI, so it adds nothing to N.
+- Evidence: the test passed the 120 s limit in the click loop near `ExecPaneTests.swift` line 1183, with no driver
+  attached yet. The sample of the hung process was inside AppKit animation calls. The sample stayed in the VM and the
+  next run replaced it.
+- Cause: not known. The change under test then altered only message strings in that area.
+- What would name it: a kept sample. `scripts/run-swift-tests.sh` samples a run that passes its limit, and the VM's
+  results folder holds it until the next run. Copy it out at the next sighting. No tracing is added yet.
+- N: none. The one sighting is local.
+- Status: unresolved.
+
 ### Package tests past the 120 s limit, with every dispatch thread blocked under PDFKit and Vision
 
 - Seen: 2026-12-19, CI run 50575840236 attempt 1, `package (1)`, on draft PR #283. That branch was main plus a CI workflow
