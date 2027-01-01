@@ -338,8 +338,8 @@ extension MainWindowController {
     return try? ExecLaunch(declaration: declaration, environment: launch.environment, home: folder)
   }
 
-  /// Ends a launch whose folder could not be checked. Nothing was asked or started, so Run tries
-  /// again.
+  /// Ends a launch whose folder could not be checked. Nothing was asked or started, so Restart
+  /// tries again.
   private func refuseUncheckedLaunch(
     _ launch: ExecLaunch, reason: String, for attachment: ExecAttachment, in pane: NodeID
   ) {
@@ -351,7 +351,7 @@ extension MainWindowController {
 
   nonisolated static func uncheckedLaunchFolder(_ directory: String, reason: String) -> String {
     "The folder \(directory) could not be checked, so the driver was not started. \(reason) "
-      + "Choose Run to try again."
+      + "Choose Restart to try again."
   }
 
   /// Puts a launch that nothing covers before the user in the Pending Requests panel.
@@ -422,7 +422,7 @@ extension MainWindowController {
   ///
   /// The start waits on lookups, so what the launch rests on is asked again after the last one,
   /// right before the driver starts. The folder must still lead where it did when the launch was
-  /// judged, which is `decided`. A launch that fails either check ends, and Run judges it afresh.
+  /// judged, which is `decided`. A launch that fails either check ends, and Restart judges it afresh.
   /// Asking again from here would put up a prompt in the middle of a start the user already saw
   /// allowed.
   ///
@@ -509,7 +509,7 @@ extension MainWindowController {
 
       guard unchanged else {
         return endBeforeStart(
-          "The driver's entry changed after you were asked, so it did not run. Choose Run to "
+          "The driver's entry changed after you were asked, so it did not run. Choose Restart to "
             + "verify the package again.", for: attachment, in: pane)
       }
 
@@ -528,12 +528,12 @@ extension MainWindowController {
   }
 
   nonisolated static func movedLaunchFolder(_ directory: String) -> String {
-    "The folder \(directory) now leads somewhere else, so the driver was not started. Choose Run to "
-      + "try again."
+    "The folder \(directory) now leads somewhere else, so the driver was not started. Choose "
+      + "Restart to try again."
   }
 
   nonisolated static let launchNoLongerApproved =
-    "The approval for this launch ended before the driver started. Choose Run to ask again."
+    "The approval for this launch ended before the driver started. Choose Restart to ask again."
 
   /// Ends a launch that has not started, in a pane whose controller no longer stands behind it.
   func endUnstartedLaunch(in pane: NodeID) {

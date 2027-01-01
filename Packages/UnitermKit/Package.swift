@@ -421,7 +421,8 @@ let package = Package(
     .target(
       name: "ScriptHost",
       dependencies: [
-        "ControllerPackage", "ControllerTrust", "FileRouting", "HelperHost", "PaneModel",
+        "BrowserModel", "ControllerPackage", "ControllerTrust", "FileRouting", "HelperHost",
+        "PaneModel",
         "LookupWire", "Preferences", "ProcessInspection", "QuestionForm", "ScriptWire",
         "SourceAccess",
         "StatusKit", "PathNames", "PasteboardWrite",

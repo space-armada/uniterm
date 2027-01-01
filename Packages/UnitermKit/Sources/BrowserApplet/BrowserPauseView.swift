@@ -151,7 +151,9 @@ final class BrowserPauseView: NSView {
   static func summary(of pause: DebugPause) -> String {
     guard let top = pause.frames.first else { return "Stopped: \(pause.reason)." }
 
-    let name = top.function.isEmpty ? "an anonymous function" : AddressDisplay.bounded(top.function)
+    let name =
+      ShownName.showsSomething(top.function)
+      ? AddressDisplay.bounded(top.function) : "an anonymous function"
     let place = top.url.isEmpty ? "" : " in \(AddressDisplay.bounded(top.url))"
 
     return "Stopped at \(name)\(place), line \(top.line + 1). Reason: \(pause.reason)."

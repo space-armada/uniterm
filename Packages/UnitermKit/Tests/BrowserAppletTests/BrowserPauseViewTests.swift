@@ -56,6 +56,13 @@ final class BrowserPauseViewTests: XCTestCase {
     XCTAssertEqual(view.mode, .hidden)
   }
 
+  /// Catches a function name that shows nothing and leaves a gap where the card names it.
+  func testAFunctionNameThatShowsNothingIsAnAnonymousFunction() {
+    let summary = BrowserPauseView.summary(of: pause(function: "\u{200B}\u{200D}"))
+
+    XCTAssertTrue(summary.hasPrefix("Stopped at an anonymous function in "), summary)
+  }
+
   /// Catches a stopped card that offers Resume, which resumes nothing, or none that offers Reload.
   func testAStoppedCardOffersOnlyAnExplicitReload() {
     let view = BrowserPauseView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

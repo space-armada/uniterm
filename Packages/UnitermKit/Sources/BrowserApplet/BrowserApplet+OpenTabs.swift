@@ -118,7 +118,9 @@ extension BrowserApplet {
 
     guard count > tabThreshold else { return nil }
 
-    let listed = opened.tabs.prefix(listedTabs).map { $0.url ?? $0.title ?? "Blank tab" }
+    let listed = opened.tabs.prefix(listedTabs).map { tab in
+      tab.url ?? tab.title.flatMap { ShownName.showsSomething($0) ? $0 : nil } ?? "Blank tab"
+    }
 
     return OpenQuestion(
       title: "Open \(count) tabs?",

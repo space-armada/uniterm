@@ -193,6 +193,27 @@ final class DownloadNameTests: XCTestCase {
       String(repeating: "x", count: 80) + "\u{2026}")
   }
 
+  /// Catches a title made only of characters that show nothing, which a dialog would show as blank
+  /// in place of its fallback, and a title that shows something and loses a character that draws.
+  func testATitleThatShowsNothingIsNoTitle() {
+    let blank = [
+      "\u{200B}\u{200B}", "\u{200D}", "\u{2060} \u{FEFF}", "\u{FE0F}", "\u{3164}", "\u{2800}",
+      "\u{FFFC}\u{AD}",
+    ]
+
+    for title in blank {
+      XCTAssertEqual(
+        RunningLabel.clean(title, fallback: "Tab"), "Tab",
+        "\(title.unicodeScalars.map(\.value))")
+    }
+
+    for title in ["\u{1F468}\u{200D}\u{1F469}", "a\u{200B}b", "\u{0301}"] {
+      XCTAssertEqual(
+        RunningLabel.clean(title, fallback: "Tab").unicodeScalars.map(\.value),
+        title.unicodeScalars.map(\.value))
+    }
+  }
+
   func testDownloadMessagesNameTheFile() {
     XCTAssertEqual(DownloadMessage.finished("a.pdf"), "Downloaded a.pdf.")
     XCTAssertEqual(

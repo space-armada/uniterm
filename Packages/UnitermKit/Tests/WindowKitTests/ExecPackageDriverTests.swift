@@ -389,6 +389,9 @@ final class ExecPackageDriverTests: XCTestCase {
 
     XCTAssertTrue(
       endedText(controller, pane).contains("entry changed"), endedText(controller, pane))
+    XCTAssertTrue(
+      endedText(controller, pane).hasSuffix("Choose Restart to verify the package again."),
+      endedText(controller, pane))
     XCTAssertNil(controller.execAttachments[pane]?.channel)
     XCTAssertEqual(runFolders(), [])
   }

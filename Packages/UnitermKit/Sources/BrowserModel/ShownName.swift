@@ -40,6 +40,12 @@ public enum ShownName {
     return kept
   }
 
+  /// True when `text` has something to see besides space. A title or a name that does not is no
+  /// title, so whoever shows it uses what it shows for none.
+  public static func showsSomething(_ text: String) -> Bool {
+    !scalars(of: text).allSatisfy(\.properties.isWhitespace)
+  }
+
   /// The start of `name` within `maximumBytes` of UTF-8, cut between characters. A first character
   /// that alone is over the limit is cut between its scalars, so that something of the name is left.
   public static func prefix(_ name: String, maximumBytes: Int) -> String {

@@ -157,7 +157,7 @@ public enum DownloadMessage {
 
 /// A page's own words, made fit for a question. A page chooses its tab title, so the dialog that
 /// names a tab drops bidirectional controls, turns other control characters and runs of
-/// whitespace into one space, and cuts the result.
+/// whitespace into one space, and cuts the result. A title that then shows nothing is no title.
 public enum RunningLabel {
   public static let maximumCharacters = 80
 
@@ -168,7 +168,7 @@ public enum RunningLabel {
       .map { String($0) }
       .joined(separator: " ")
 
-    guard !words.isEmpty else { return fallback }
+    guard ShownName.showsSomething(words) else { return fallback }
 
     guard words.count > maximumCharacters else { return words }
 

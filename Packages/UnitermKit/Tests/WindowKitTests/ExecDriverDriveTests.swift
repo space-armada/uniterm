@@ -227,6 +227,8 @@ final class ExecDriverDriveTests: XCTestCase {
     XCTAssertTrue(
       reason.contains("The drive \u{201C}Share\u{201D} did not answer within 5 seconds."), reason,
       file: file, line: line)
+    XCTAssertTrue(
+      reason.hasSuffix("Choose Restart to try again."), reason, file: file, line: line)
     XCTAssertEqual(
       controller.execStatus(of: pane)?.action, "Restart", file: file, line: line)
     XCTAssertEqual(controller.execAttachments[pane]?.run, 0, file: file, line: line)

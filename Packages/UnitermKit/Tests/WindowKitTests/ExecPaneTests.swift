@@ -1221,6 +1221,7 @@ final class ExecPaneTests: XCTestCase {
     XCTAssertEqual(
       message,
       MainWindowController.uncheckedLaunchFolder(directory, reason: SwitchedFolders.reason))
+    XCTAssertTrue(message.hasSuffix("Choose Restart to try again."), message)
     XCTAssertTrue(authority.requests.isEmpty, "a folder that does not answer was asked about")
 
     folders.find(directory)

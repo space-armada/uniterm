@@ -1,6 +1,7 @@
 import AppKit
 import AppletKit
 import BrowserInspector
+import BrowserModel
 import StatusKit
 import WebKit
 
@@ -160,7 +161,7 @@ extension BrowserTab {
     let identity = pid.flatMap { hangPolicy.process.identify($0) }
 
     return FullscreenLeftover(
-      title: pageTitle ?? currentURL?.host ?? "", holdsUnsentInput: hasUnsentInput,
+      title: title, holdsUnsentInput: hasUnsentInput,
       identity: identity, processReadable: pid != nil,
       spinSample: identity.flatMap { hangPolicy.process.sample($0.pid) },
       screenWindow: (inView !== pane ? inView : nil) ?? fullscreenWindow, paneWindow: pane)
@@ -315,7 +316,9 @@ extension BrowserTab: PageFullscreenOwner {
 }
 
 extension BrowserTab: FullscreenSubject {
-  var title: String { pageTitle ?? currentURL?.host ?? "" }
+  var title: String {
+    pageTitle.flatMap { ShownName.showsSomething($0) ? $0 : nil } ?? currentURL?.host ?? ""
+  }
 
   var isUp: Bool {
     guard let current else { return false }

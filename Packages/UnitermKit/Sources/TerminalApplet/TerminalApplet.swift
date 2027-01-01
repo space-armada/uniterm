@@ -751,7 +751,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     guard let first = words.first else { return defaultTitle }
 
     let name = (first as NSString).lastPathComponent
-    return name.isEmpty ? first : sanitized(name, limit: 80)
+    let title = sanitized(name.isEmpty ? first : name, limit: 80)
+
+    return ShownName.showsSomething(title) ? title : defaultTitle
   }
 
   // MARK: Applet
@@ -1934,7 +1936,7 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     switch event {
     case .titleChanged(let value):
       let cleaned = Self.sanitized(value, limit: 80)
-      tab.title = cleaned.isEmpty ? Self.defaultTitle : cleaned
+      tab.title = ShownName.showsSomething(cleaned) ? cleaned : Self.defaultTitle
       publish(tab)
       tabBar.update(list: publishedTabs, canOpenTab: canOpenTab)
 
@@ -2260,7 +2262,9 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
   static func droppedText(count: Int, tab: String) -> String {
     let noun = count == 1 ? "notification" : "notifications"
     let name = sanitized(tab, limit: 40)
-    let from = name.isEmpty ? "a terminal tab" : "the terminal tab \u{2018}\(name)\u{2019}"
+    let from =
+      ShownName.showsSomething(name)
+      ? "the terminal tab \u{2018}\(name)\u{2019}" : "a terminal tab"
 
     let verb = count == 1 ? "was" : "were"
 
@@ -2602,15 +2606,20 @@ public final class TerminalApplet: Applet, TabOpening, InputOwning, GroupMarkedT
     }
   }
 
-  /// Removes control characters and caps the length. Text from a program is untrusted, so it must
-  /// not forge a second line in the status bar.
+  /// Turns control characters and line breaks into spaces, drops what `ShownName` drops, and caps
+  /// the length. Text from a program is untrusted, so it must not forge a second line in the status
+  /// bar or reorder what shows there.
   static func sanitized(_ text: String, limit: Int = maximumMessageLength) -> String {
-    let cleaned = text.unicodeScalars.map { scalar -> Character in
-      CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar)
-        ? " " : Character(scalar)
+    // A control separates words, so it becomes a space before `ShownName` would drop it.
+    let spaced = text.unicodeScalars.map { scalar -> Unicode.Scalar in
+      switch scalar.properties.generalCategory {
+      case .control, .lineSeparator, .paragraphSeparator: return " "
+      default: return scalar
+      }
     }
 
-    let collapsed = String(cleaned).split(separator: " ", omittingEmptySubsequences: true)
+    let shown = String(ShownName.scalars(of: String(String.UnicodeScalarView(spaced))))
+    let collapsed = shown.split(separator: " ", omittingEmptySubsequences: true)
       .joined(separator: " ")
     return String(collapsed.prefix(limit))
   }

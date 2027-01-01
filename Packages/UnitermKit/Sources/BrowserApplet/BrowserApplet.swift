@@ -1940,7 +1940,8 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// the tab bar, the pane title, the notices, and the questions all read the clean one.
   static func title(of tab: BrowserTab) -> String {
     let raw =
-      tab.pageTitle ?? tab.record.title ?? tab.currentURL?.host(percentEncoded: false)
+      [tab.pageTitle, tab.record.title].compactMap(\.self).first(where: ShownName.showsSomething)
+      ?? tab.currentURL?.host(percentEncoded: false)
       ?? storedURL(of: tab)?.host(percentEncoded: false) ?? untitled
 
     return RunningLabel.clean(raw, fallback: untitled)

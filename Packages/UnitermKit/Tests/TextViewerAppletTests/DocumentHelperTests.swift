@@ -203,7 +203,9 @@ final class DocumentHelperTests: XCTestCase {
       limits: limits, in: scratch)
     _ = await Harness.settled(applet)
 
-    XCTAssertTrue(Harness.message(applet)?.contains("more than 50 characters") ?? false)
+    XCTAssertTrue(
+      Harness.message(applet)?.contains("is too long to show") ?? false,
+      Harness.message(applet) ?? "no message")
     XCTAssertEqual(applet.content.textView.textStorage?.length, 0)
   }
 

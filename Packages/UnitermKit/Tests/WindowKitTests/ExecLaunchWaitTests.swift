@@ -85,6 +85,13 @@ final class ExecLaunchWaitTests: XCTestCase {
 
     XCTAssertEqual(attachment?.run, 0, "the driver started", file: file, line: line)
     XCTAssertNil(attachment?.channel, file: file, line: line)
+
+    // A reason that names a button names the one the strip shows.
+    if let status = controller.execStatus(of: pane), let action = status.action,
+      status.text.contains("Choose ")
+    {
+      XCTAssertTrue(status.text.contains("Choose \(action)"), status.text, file: file, line: line)
+    }
   }
 
   /// Moves the folder away and puts a link to another one in its place.

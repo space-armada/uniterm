@@ -103,6 +103,25 @@ final class BrowserUnsentInputTests: XCTestCase {
     XCTAssertEqual(harness.applet.runningLabels, ["Form"])
   }
 
+  /// Catches a page title that shows nothing and leaves the tab blank in the questions that name it,
+  /// in place of the host.
+  func testAPageTitleThatShowsNothingIsNamedByItsHost() async throws {
+    let harness = try await make()
+    defer { harness.stop() }
+
+    await page(harness, "/form", "Form")
+    await type("changed", in: harness, focusing: byID("a"))
+    await harness.host.until("the tab is marked") { harness.tab.hasUnsentInput }
+
+    await harness.run("document.title = '\\u200B\\u200D'")
+    await harness.host.until("the new title arrives") { harness.tab.pageTitle != "Form" }
+
+    let host = try XCTUnwrap(harness.tab.currentURL?.host(percentEncoded: false))
+
+    XCTAssertEqual(harness.applet.runningLabels, [host])
+    XCTAssertEqual(harness.tab.title, host)
+  }
+
   /// Catches a mark that stays after the user types the default back. The field returns to its
   /// default value, and the mark clears.
   func testReturningTheFieldToItsDefaultClearsTheMark() async throws {

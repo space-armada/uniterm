@@ -521,6 +521,17 @@ final class FullscreenBoundTests: XCTestCase {
     XCTAssertTrue(again.question.detail.contains("nothing loads again"), again.question.detail)
   }
 
+  /// Catches a question that opens with an empty name for a title that shows nothing.
+  func testATitleThatShowsNothingIsAskedAboutAsThisPage() {
+    let subject = FakeFullscreenSubject()
+
+    subject.title = "\u{200B}\u{2060}"
+
+    let question = FullscreenBound.words(for: subject)
+
+    XCTAssertTrue(question.title.hasPrefix("This page "), question.title)
+  }
+
   /// Catches a closed tab's wait that dies with the tab, and a watch that outlives the page. The app
   /// holds the bound until the page is gone, and drops it then.
   func testTheAppHoldsAClosedPagesWaitUntilThePageHasLeft() {
