@@ -590,7 +590,7 @@ public final class TextViewerApplet: Applet, SourceReplacing, TabAdding, ViewerT
   static var inlineNotRestoredText: String { TextTab.inlineNotRestoredText }
 
   func show(text: NSAttributedString, contents found: Contents, anchor: TextViewerAnchor?) {
-    selected.show(text: text, contents: found, anchor: anchor)
+    selected.show(DecodedDocument(text: text, contents: found), anchor: anchor)
   }
 
   func fileChanged(_ signature: FileSignature) { selected.fileChanged(signature) }

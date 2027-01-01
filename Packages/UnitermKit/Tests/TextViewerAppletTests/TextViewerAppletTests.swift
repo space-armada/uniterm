@@ -115,6 +115,43 @@ final class TextViewerAppletTests: XCTestCase {
     }
   }
 
+  /// Catches a status segment that counts UTF-16 units or code points, which a reader does not see
+  /// as characters. The length that bounds a scroll stays in UTF-16 units.
+  func testTheCharacterCountIsWhatAReaderSees() {
+    let cases: [(String, String, String)] = [
+      ("plain ASCII", "abc", "3 characters"),
+      ("line feed", "a\nb", "3 characters"),
+      ("CRLF", "a\r\nb", "3 characters"),
+      ("skin tone", "\u{1F44D}\u{1F3FD}", "1 character"),
+      ("flag", "\u{1F1FA}\u{1F1F8}", "1 character"),
+      ("family", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "1 character"),
+      ("combining accent", "e\u{301}", "1 character"),
+    ]
+
+    for (name, body, segment) in cases {
+      let applet = Harness.applet()
+
+      applet.show(text: NSAttributedString(string: body), contents: .empty, anchor: nil)
+
+      XCTAssertEqual(applet.segments.first?.text, segment, name)
+      XCTAssertEqual(applet.textLength, body.utf16.count, name)
+    }
+  }
+
+  /// Catches a count that is right for a string handed to the pane but not for a decoded document.
+  func testTheCharacterCountOfADecodedDocumentIsWhatAReaderSees() async throws {
+    let scratch = try Scratch(self)
+    let body = "e\u{301} \u{1F44D}\u{1F3FD} \u{1F1FA}\u{1F1F8}"
+    let file = try scratch.write("a.rtf", try DocumentFixtures.rtf(body: body))
+    let applet = Harness.applet(startDirectory: scratch.url.path)
+
+    try applet.replaceSource(with: file, startDirectory: scratch.url.path)
+    let done = await Harness.settled(applet)
+
+    XCTAssertTrue(done)
+    XCTAssertEqual(applet.segments.first?.text, "5 characters")
+  }
+
   /// Catches a pane view that the accessibility tree cannot find. UI tests locate the pane by
   /// identifier, and a plain view with an identifier but no element flag is invisible to them.
   func testThePaneIsAnAccessibleGroupWithItsIdentifier() {
