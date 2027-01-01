@@ -123,6 +123,16 @@ final class TerminalLinkTargetTests: XCTestCase {
     }
   }
 
+  /// Catches a file link whose escaped slash is decoded into a separator. No name holds a slash,
+  /// so the link reads as one name and would open a file inside a folder.
+  func testAFileLinkWithAnEscapedSlashIsRefused() {
+    for text in [
+      "file:///Users/me/a%2Fb", "file:///Users/me/a%2fb", "file:///Users/me/a%2F..%2Fc",
+    ] {
+      XCTAssertEqual(TerminalLinkTarget.classify(text), .refused(.notPlain), text)
+    }
+  }
+
   /// Catches a click that opens the file really named with U+FFFD. The terminal draws that character
   /// in place of a byte that is not text, so the link may stand for another file. A web address is
   /// judged as before.
@@ -148,7 +158,8 @@ final class TerminalLinkTargetTests: XCTestCase {
       "\u{2764}\u{FE0F}\u{200D}\u{1F525}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
       "\u{1F9D1}\u{1F3FD}\u{200D}\u{1F4BB}", "\u{1F3F4}\u{200D}\u{2620}\u{FE0F}",
       "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
-      "\u{1F3F4}\u{E0075}\u{E0073}\u{E0063}\u{E0061}\u{E007F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
     ] {
       let path = "/Users/me/a\(name).txt"
       let link = URL(filePath: path).absoluteString
@@ -157,6 +168,21 @@ final class TerminalLinkTargetTests: XCTestCase {
       XCTAssertEqual(
         TerminalLinkTarget.classify("file://" + path), .file(path), path.debugDescription)
       XCTAssertEqual(TerminalLinkTarget.classify(link), .file(path), link)
+    }
+  }
+
+  /// Catches a flag whose tag letters do not show. Every run but England's, Scotland's, and Wales's
+  /// draws as the plain black flag, so two names look the same and the click opens one of them.
+  func testAFlagThatDrawsAsThePlainBlackFlagIsRefused() {
+    for region in ["usca", "ustx", "gbzzz", "gbnir", "gbengx", "gb1"] {
+      let tags = String(
+        String.UnicodeScalarView(
+          region.unicodeScalars.compactMap { Unicode.Scalar(0xE0000 + $0.value) }))
+      let path = "/Users/me/a\u{1F3F4}\(tags)\u{E007F}.txt"
+
+      for text in [path, "file://" + path, URL(filePath: path).absoluteString] {
+        XCTAssertEqual(TerminalLinkTarget.classify(text), .refused(.notPlain), region)
+      }
     }
   }
 

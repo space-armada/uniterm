@@ -136,7 +136,8 @@ enum TerminalLinkTarget: Equatable {
   }
 
   /// A `file:` link opens only when its host is empty or `localhost`. The path is decoded, and a
-  /// query, a fragment, or credentials make the link something other than a path.
+  /// query, a fragment, or credentials make the link something other than a path. So does an escaped
+  /// slash: no name holds one, and decoding it would name a file inside a folder.
   private static func fileLink(_ text: String) -> TerminalLinkTarget {
     guard let components = URLComponents(string: text), components.query == nil,
       components.fragment == nil, components.user == nil, components.password == nil,
@@ -148,6 +149,10 @@ enum TerminalLinkTarget: Equatable {
     guard (components.percentEncodedHost ?? "").removingPercentEncoding != nil,
       components.percentEncodedPath.removingPercentEncoding != nil
     else { return .refused(.notUTF8) }
+
+    guard components.percentEncodedPath.range(of: "%2F", options: .caseInsensitive) == nil else {
+      return .refused(.notPlain)
+    }
 
     let host = components.host ?? ""
 
@@ -191,7 +196,7 @@ enum TerminalLinkTarget: Equatable {
   }
 
   /// The offsets of the joiners and tag characters that sit in a well-formed emoji sequence: a zero
-  /// width joiner between two emoji, and the tags of a subdivision flag.
+  /// width joiner between two emoji, and the tags of a flag that draws as its own.
   private static func emojiFormatScalars(in scalars: [Unicode.Scalar]) -> Set<Int> {
     var offsets: Set<Int> = []
 
@@ -236,21 +241,22 @@ enum TerminalLinkTarget: Equatable {
     return next
   }
 
-  /// Where a subdivision flag that starts at `start` ends: a black flag, a region of two tag
-  /// letters, one to four more tag letters or digits, and the tag that ends them.
+  /// Where the tags of a flag that starts at `start` end, or nil when the text would not show them.
+  /// A flag with no drawing of its own shows as the plain black flag, so its letters are hidden.
+  /// `ShownName` holds the flags that draw, for saved names and clicks alike.
   private static func flagTagsEnd(in scalars: [Unicode.Scalar], at start: Int) -> Int? {
-    guard scalars[start] == "\u{1F3F4}" else { return nil }
-
-    let letters: ClosedRange<Unicode.Scalar> = "\u{E0061}"..."\u{E007A}"
-    let digits: ClosedRange<Unicode.Scalar> = "\u{E0030}"..."\u{E0039}"
-    let tags = scalars[(start + 1)...].prefix { letters.contains($0) || digits.contains($0) }
-    let end = start + 1 + tags.count
-
-    guard (3...6).contains(tags.count), tags.prefix(2).allSatisfy(letters.contains),
-      end < scalars.count, scalars[end] == "\u{E007F}"
+    guard scalars[start] == "\u{1F3F4}",
+      let close = scalars[start...].firstIndex(of: "\u{E007F}")
     else { return nil }
 
-    return end + 1
+    let tags: ClosedRange<Unicode.Scalar> = "\u{E0020}"..."\u{E007E}"
+    let sequence = scalars[start...close]
+
+    guard scalars[(start + 1)..<close].allSatisfy(tags.contains),
+      ShownName.scalars(of: String(String.UnicodeScalarView(sequence))).elementsEqual(sequence)
+    else { return nil }
+
+    return close + 1
   }
 
 }

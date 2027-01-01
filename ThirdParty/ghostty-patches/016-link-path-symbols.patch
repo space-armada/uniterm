@@ -1,8 +1,7 @@
 diff --git a/src/config/url.zig b/src/config/url.zig
-index 463ea9b..81aa5c3 100644
 --- a/src/config/url.zig
 +++ b/src/config/url.zig
-@@ -24,8 +24,14 @@ const oni = @import("oniguruma");
+@@ -24,8 +24,30 @@
  ///
  /// There are many complicated cases where these heuristics break down, but
  /// handling them well requires a non-regex approach.
@@ -12,13 +11,29 @@ index 463ea9b..81aa5c3 100644
 +/// path stays out. U+FFFD is the exception: the terminal draws it in place of a byte that is not
 +/// text, and a link that stopped there would name another file, so it joins anywhere. Web
 +/// addresses take none of these.
++///
++/// A path, and a file: link, starts only where the text shows that one begins. That is the start of
++/// the line or a space, followed by any of these: a quote, an opening bracket, a table border, |, a
++/// shell redirect, or #!. It is also after = or an opening bracket, each with or without a quote,
++/// when no slash comes earlier in the same word, and after the "," or ":" between two quoted
++/// strings. After any other character nothing links, so a search never starts partway through a
++/// name, and the rest of a link that was cut short is no link of its own.
++///
++/// A space that a backslash escapes starts nothing.
++///
++/// A path also links nothing when its name goes on with a character that no link takes and that
++/// closes nothing: a backslash, an opening bracket other than a line number, a number such as a
++/// superscript, or a character that cannot be told from a space or from nothing. It is the same for
++/// a quote, a backtick, ^, |, <, >, a closing bracket, or punctuation outside ASCII with more of a
++/// name right after it. A comma, an apostrophe, and U+2019 end a link all the same. A search for this pattern must be given the whole line and
++/// an offset into it, since a slice would hide what stands before the offset.
  const url_schemes =
 -    \\https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:
 +    \\https?://|mailto:|ftp://|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:
  ;
  
  const ipv6_url_pattern =
-@@ -36,10 +42,47 @@ const scheme_url_chars =
+@@ -36,10 +58,104 @@
      \\[\w\-.~:/?#@!$&*+,;=%]
  ;
  
@@ -59,15 +74,72 @@ index 463ea9b..81aa5c3 100644
 +// mark ahead of a word leaves the word out.
 +const word_may_join = "(?!" ++ emoji_part ++ ")(?=" ++ path_chars ++ ")";
 +
++// White space, and the NUL that a cell with nothing in it is written as.
++const link_space = "\\x00\\t\\r\\n ";
++
++const opening_mark_ranges = "\"'`(\\[{<|\\x{2500}-\\x{257F}\\p{Ps}\\p{Pi}";
++
++// What may stand between a space and a path.
++const opening = "(?:[" ++ opening_mark_ranges ++ "]|#!|[0-9&]?>{1,2})";
++
++// Where a path may start. Most starts follow a space, and the longer looks backward run only after a
++// character that one of them ends in, which keeps a long line within the search's retry limit.
++const boundary =
++    "(?=[\\w.~$\\/])(?:" ++
++    "(?<![^" ++ link_space ++ "])(?<!\\\\ )" ++
++    "|(?<=[\"'][,:][\"'])" ++
++    "|(?<=[!>" ++ opening_mark_ranges ++ "])" ++
++    "(?<=(?:\\A|[" ++ link_space ++ "])" ++ opening ++ "{1,8})" ++
++    "|(?<=[=(\\[{<]|[=(\\[{<:,][\"'`])" ++
++    "(?<=(?:\\A|[" ++ link_space ++ "])[^\\/" ++ link_space ++ "]{0,128})" ++
++    ")";
++
++// What follows a line number in brackets, which is no more of the name.
++const location_end = "(?![\\w\\-\\/]|\\.\\w)";
++
++// A character that looks like a space or like nothing, which a program puts in no sentence by habit.
++const hidden_char = "(?:[\\p{Cf}\\p{Cn}\\p{Zl}\\p{Zp}]|[\\p{Zs}&&[^ ]])";
++
++// A mark that ends a path in prose, and is part of a name when more of the name follows at once. A
++// closing mark outside ASCII is left to end a path, since text with no spaces follows one with words.
++const joining_mark =
++    "(?:(?:[\"`^|)\\]}]|[\\p{P}&&[^\\x00-\\x7F\\x{2019}\\p{Pe}\\p{Pf}]])(?=\\w|\\/|\\.\\w|-\\w)" ++
++    "|[<>](?=\\w))";
++
++// A character that goes on with a name where no link can take it, and that closes nothing. A private
++// use character counts only with more of the name after it, since a prompt draws its icons with them.
++const cut_char =
++    "(?:" ++ hidden_char ++
++    "|" ++ joining_mark ++
++    "|[\\\\{\\p{No}\\p{Nl}\\x{1F3FB}-\\x{1F3FF}]" ++
++    "|\\p{Co}(?=" ++ path_chars ++ ")" ++
++    "|\\((?!\\d+(?:[,:]\\d+)?\\)" ++ location_end ++ ")" ++
++    "|\\[(?!\\d+\\]" ++ location_end ++ "))";
++
++// All of a word that a path could take.
++const path_run = "(?>" ++ path_unit ++ "*)(?>" ++ symbols ++ "?)";
++
 +// A space inside a path, with any symbols before it. The word after it may not start another path or
 +// an address.
 +const path_space =
 +    "(?<!:)" ++ symbols ++ "? (?!\\w+:\\/\\/)(?!\\.{0,2}\\/)(?!~\\/)" ++ word_may_join;
 +
++// A word after a space that is cut short does not join.
++const whole_word = "(?!" ++ path_run ++ cut_char ++ ")";
++
++// A path is no link when it is cut short, here or in a later word that holds a slash. A character
++// that cannot be seen cuts it from any later word, as in the names macOS gives screenshots. It is
++// read after the prefix of a path, so only a path pays for the look ahead.
++const whole_path =
++    "(?!" ++ path_run ++
++    "(?>(?:" ++ path_space ++ "(?=" ++ path_unit ++ "*" ++ symbols ++ "?\\/)" ++ path_run ++ ")*)" ++
++    cut_char ++ ")" ++
++    "(?!" ++ path_run ++ "(?>(?:" ++ path_space ++ path_run ++ "){0,32})" ++ hidden_char ++ ")";
++
  const optional_bracketed_word_suffix =
      \\(?:[\(\[]\w*[\)\]])?
  ;
-@@ -53,20 +96,24 @@ const no_trailing_colon =
+@@ -53,61 +169,81 @@
  ;
  
  const dotted_path_lookahead =
@@ -80,27 +152,34 @@ index 463ea9b..81aa5c3 100644
 -;
 +    "(?!" ++ path_unit ++ "*" ++ symbols ++ "?\\.)";
  
++// A word joins a dotted path when it holds a slash or a dot, and then it joins to its end.
  const dotted_path_space_segments =
 -    \\(?:(?<!:) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*
 -;
-+    "(?:" ++ path_space ++ path_unit ++ "*" ++ symbols ++ "?[\\/.])*";
++    "(?:" ++ path_space ++ whole_word ++
++    "(?=" ++ path_unit ++ "*" ++ symbols ++ "?[\\/.])" ++ path_unit ++ "+)*";
  
  const any_path_space_segments =
 -    \\(?:(?<!:) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]+)*
 -;
-+    "(?:" ++ path_space ++ path_unit ++ "+)*";
-+
++    "(?:" ++ path_space ++ whole_word ++ path_unit ++ "+)*";
+ 
 +// A file: link takes the characters of a printed path.
 +const file_url_branch =
++    "(?=file:)" ++
++    boundary ++
 +    "file:" ++
++    "(?!(?>(?:" ++ ipv6_url_pattern ++ "|" ++
++    symbols ++ "?(?:" ++ scheme_url_chars ++ "|\\x{FFFD})|[\\(\\[]\\w*[\\)\\]])*)" ++
++    "(?>" ++ symbols ++ "?)" ++ cut_char ++ ")" ++
 +    "(?:" ++ ipv6_url_pattern ++ "|" ++
 +    "(?:" ++ symbols ++ "?(?:" ++ scheme_url_chars ++ "|\\x{FFFD}))+" ++
 +    optional_bracketed_word_suffix ++ ")+" ++
 +    no_trailing_punctuation;
- 
++
  // Branch 1: URLs with explicit schemes (http, mailto, ftp, etc.).
  const scheme_url_branch =
-@@ -74,9 +121,11 @@ const scheme_url_branch =
+     "(?:" ++ url_schemes ++ ")" ++
      "(?:" ++ ipv6_url_pattern ++ "|" ++ scheme_url_chars ++ "+" ++ optional_bracketed_word_suffix ++ ")+" ++
      no_trailing_punctuation;
  
@@ -110,12 +189,16 @@ index 463ea9b..81aa5c3 100644
 -    \\(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))
 -;
 +    "(?:\\.\\.\\/|\\.\\/|(?<!\\w)~\\/|(?:" ++ directory ++ ")*(?<!\\w)\\$[A-Za-z_]\\w*\\/|\\." ++
-+    directory ++ "|(?<![\\w~\\/])\\/(?!\\/))";
++    directory ++ "|(?<![\\w~\\/])\\/(?!\\/)(?!(?<=<\\/)[\\w:.\\-]*>))";
  
  // Branch 2: Absolute paths and dot-relative paths (/, ./, ../).
  // A dotted segment is treated as file-like, while the undotted case stays
-@@ -85,30 +134,31 @@ const rooted_or_relative_path_branch =
+ // broad to capture directory-like paths with spaces.
+ const rooted_or_relative_path_branch =
++    "(?=" ++ rooted_or_relative_path_prefix ++ ")" ++
++    boundary ++
      rooted_or_relative_path_prefix ++
++    whole_path ++
      "(?:" ++
      dotted_path_lookahead ++
 -    path_chars ++ "+" ++
@@ -138,20 +221,22 @@ index 463ea9b..81aa5c3 100644
  
  const bare_relative_path_branch =
      dotted_path_lookahead ++
++    "(?=" ++ directory ++ ")" ++
++    boundary ++
      bare_relative_path_prefix ++
 -    path_chars ++ "+" ++
++    whole_path ++
 +    path_unit ++ "+" ++
      no_trailing_colon;
  
  pub const regex =
      scheme_url_branch ++
-     "|" ++
-+    file_url_branch ++
 +    "|" ++
++    file_url_branch ++
+     "|" ++
      rooted_or_relative_path_branch ++
      "|" ++
-     bare_relative_path_branch;
-@@ -515,3 +565,126 @@ test "url regex" {
+@@ -515,3 +651,276 @@
          } else |_| {}
      }
  }
@@ -240,11 +325,7 @@ index 463ea9b..81aa5c3 100644
 +        .{ .input = "/tmp/a─b", .expect = "/tmp/a" },
 +
 +        // ASCII symbols, closing punctuation, commas, apostrophes, and parentheses still end a link.
-+        .{ .input = "<path>/tmp/x.txt</path>", .expect = "/tmp/x.txt" },
 +        .{ .input = "cat </tmp/in.txt>/tmp/out.txt", .expect = "/tmp/in.txt" },
-+        .{ .input = "/tmp/a|b", .expect = "/tmp/a" },
-+        .{ .input = "/tmp/a^b", .expect = "/tmp/a" },
-+        .{ .input = "/tmp/a`b", .expect = "/tmp/a" },
 +        .{ .input = "‘/tmp/x.txt’", .expect = "/tmp/x.txt" },
 +        .{ .input = "“/tmp/x.txt”", .expect = "/tmp/x.txt" },
 +        .{ .input = "/tmp/x.txt…", .expect = "/tmp/x.txt" },
@@ -278,3 +359,391 @@ index 463ea9b..81aa5c3 100644
 +
 +    try testing.expectEqual(@as(usize, 0), failed);
 +}
++
++test "a printed link starts only at a boundary and never names another path" {
++    const testing = std.testing;
++
++    try oni.testing.ensureInit();
++    var re = try oni.Regex.init(
++        regex,
++        .{},
++        oni.Encoding.utf8,
++        oni.Syntax.default,
++        null,
++    );
++    defer re.deinit();
++
++    const Case = struct { input: []const u8, links: []const []const u8 = &.{} };
++    const cases = [_]Case{
++        // Nothing but a space or an opening mark comes before a path.
++        .{ .input = "🎉/x.txt" },
++        .{ .input = "📁/tmp/x.txt" },
++        .{ .input = "🎉~/x.txt" },
++        .{ .input = "…/src/main.rs" },
++        .{ .input = ".../x/y.txt" },
++        .{ .input = "$(pwd)/x.txt" },
++        .{ .input = "${HOME}/x.txt" },
++        .{ .input = "%s/x.txt" },
++        .{ .input = "**/x.txt" },
++        .{ .input = "@types/node/index.d.ts" },
++        .{ .input = "-foo/bar.txt" },
++        .{ .input = "-I/usr/include/stdio.h" },
++        .{ .input = "host:/etc/passwd" },
++        .{ .input = "git@github.com:org/repo.git" },
++        .{ .input = "路径：/tmp/x.txt" },
++        .{ .input = "<project>/src/main.c" },
++        .{ .input = "</path>" },
++        .{ .input = "xfile:///tmp/x.txt" },
++        .{ .input = "profile:/tmp/x.txt" },
++        .{ .input = "<path>/tmp/x.txt</path>" },
++
++        // The rest of a path that was cut short is no link of its own.
++        .{ .input = "/tmp/Copy (2)/c.txt", .links = &.{"/tmp/Copy"} },
++        .{ .input = "/tmp/My Party 🎉/x.jpg", .links = &.{"/tmp/My Party"} },
++        .{ .input = "/tmp/My 🎉Party/x.jpg", .links = &.{"/tmp/My"} },
++        .{ .input = "/tmp/a,/etc/hosts", .links = &.{"/tmp/a"} },
++        .{ .input = "/tmp/Bob's/c.txt", .links = &.{"/tmp/Bob"} },
++        .{ .input = "/tmp/Bob’s/c.txt", .links = &.{"/tmp/Bob"} },
++        .{ .input = "/tmp/a'/b.txt", .links = &.{"/tmp/a"} },
++        .{ .input = "/tmp/a─/c.txt", .links = &.{"/tmp/a"} },
++        .{ .input = "/tmp/a|/b.txt" },
++        .{ .input = "/tmp/a—/b.txt" },
++        .{ .input = "cat </tmp/in.txt>/tmp/out.txt", .links = &.{"/tmp/in.txt"} },
++        .{ .input = "https://example.com/a🎉/b.txt", .links = &.{"https://example.com/a"} },
++
++        // A name that goes on with a character no link takes, and that closes nothing, is no link.
++        .{ .input = "/tmp/My\\ File.txt" },
++        .{ .input = "/tmp/a|b" },
++        .{ .input = "/tmp/a^b" },
++        .{ .input = "/tmp/a`b" },
++        .{ .input = "/tmp/a\"b" },
++        .{ .input = "/tmp/a<b" },
++        .{ .input = "/tmp/a>b" },
++        .{ .input = "/tmp/Copy)2.txt" },
++        .{ .input = "/tmp/a]b" },
++        .{ .input = "/tmp/a}b" },
++        .{ .input = "/tmp/a—b.txt" },
++        .{ .input = "/tmp/a‐b.txt" },
++        .{ .input = "/tmp/ア・イ.txt" },
++        .{ .input = "/tmp/very…/file.txt" },
++        .{ .input = "\"/tmp/dir\"/file.txt" },
++        .{ .input = "/tmp/Copy(2).txt" },
++        .{ .input = "/tmp/a(old)/b.txt" },
++        .{ .input = "/tmp/photo[1].jpg" },
++        .{ .input = "/tmp/{a,b}.txt" },
++        .{ .input = "/tmp/Shot 10.00\u{202F}AM.png" },
++        .{ .input = "/tmp/a\u{A0}b.txt" },
++        .{ .input = "/tmp/Screenshot 2026-12-31 at 10.00.00\u{202F}AM.png" },
++        .{ .input = "/tmp/x²/a.txt" },
++        .{ .input = "/tmp/a\u{200B}b.txt" },
++        .{ .input = "/tmp/a\u{200D}b.txt" },
++        .{ .input = "/tmp/a\u{202E}txt.exe" },
++        .{ .input = "/tmp/a\u{AD}b" },
++        .{ .input = "/tmp/a\u{1F3FD}.txt" },
++        .{ .input = "/tmp/a\u{F8FF}b" },
++        .{ .input = "/tmp/a🎉(x).txt" },
++        .{ .input = "file:///tmp/My\\ File.txt" },
++        .{ .input = "file:///tmp/a(b c).txt" },
++        .{ .input = "./a\\ b/c.txt" },
++        .{ .input = "src/a(1).txt" },
++        .{ .input = "/tmp/My dir/a(b).txt" },
++
++        // A folder after a dotted one is taken to its last character.
++        .{ .input = "~/.config/My App/config", .links = &.{"~/.config/My App/config"} },
++        .{ .input = "/tmp/a.d/My dir/file", .links = &.{"/tmp/a.d/My dir/file"} },
++
++        // What may stand before a path, and after it.
++        .{ .input = "/tmp/x.txt", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "a\t/tmp/x.txt", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "a\x00\x00/tmp/x.txt", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "\"/tmp/x.txt\" '/tmp/y.txt' `/tmp/z.txt`", .links = &.{ "/tmp/x.txt", "/tmp/y.txt", "/tmp/z.txt" } },
++        .{ .input = "(/tmp/x) [/tmp/y] {/tmp/z} </tmp/w>", .links = &.{ "/tmp/x", "/tmp/y", "/tmp/z", "/tmp/w" } },
++        .{ .input = "“/tmp/x.txt” «/tmp/y.txt» 「/tmp/z.txt」", .links = &.{ "/tmp/x.txt", "/tmp/y.txt", "/tmp/z.txt" } },
++        .{ .input = "│/tmp/x.txt│ |/tmp/y.txt|", .links = &.{ "/tmp/x.txt", "/tmp/y.txt" } },
++        .{ .input = "--out=/tmp/x.txt", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "--out=\"/tmp/x.txt\"", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "href=\"/tmp/x.html\">", .links = &.{"/tmp/x.html"} },
++        .{ .input = "open(/tmp/x.txt)", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "open(\"/tmp/x.txt\", 'r')", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "[link](/tmp/x.md)", .links = &.{"/tmp/x.md"} },
++        .{ .input = "{\"path\":\"/tmp/x.json\"}", .links = &.{"/tmp/x.json"} },
++        .{ .input = "[\"/tmp/a.c\",\"/tmp/b.c\"]", .links = &.{ "/tmp/a.c", "/tmp/b.c" } },
++        .{ .input = "echo >/tmp/a.log 2>/tmp/b.log >>/tmp/c.log", .links = &.{ "/tmp/a.log", "/tmp/b.log", "/tmp/c.log" } },
++        .{ .input = "#!/bin/sh", .links = &.{"/bin/sh"} },
++        .{ .input = "--url=file:///tmp/x.txt (file:///tmp/y.txt)", .links = &.{ "file:///tmp/x.txt", "file:///tmp/y.txt" } },
++        .{ .input = "src/a.ts(3,5): error", .links = &.{"src/a.ts"} },
++        .{ .input = "/var/log/app[123]: started", .links = &.{"/var/log/app"} },
++        .{ .input = "see /usr/share/man.txt(1).", .links = &.{"/usr/share/man.txt"} },
++        .{ .input = "file://[::1]/tmp/x", .links = &.{"file://[::1]/tmp/x"} },
++        .{ .input = "`/tmp/x.txt`. (/tmp/y). \"/tmp/z\".", .links = &.{ "/tmp/x.txt", "/tmp/y", "/tmp/z" } },
++        .{ .input = "「/tmp/x.txt」を開く", .links = &.{"/tmp/x.txt"} },
++        .{ .input = "/tmp/x.txt— see /tmp/y.txt… ok", .links = &.{ "/tmp/x.txt", "/tmp/y.txt" } },
++    };
++
++    // Each search sees the whole line, as the terminal's do. Every case runs.
++    var failed: usize = 0;
++    for (cases) |case| {
++        var offset: usize = 0;
++        var found: usize = 0;
++        var ok = true;
++        while (offset < case.input.len) {
++            var region: oni.Region = .{};
++            defer region.deinit();
++            _ = re.searchAdvanced(case.input, offset, case.input.len, &region, .{}) catch break;
++
++            const start: usize = @intCast(region.starts()[0]);
++            const end: usize = @intCast(region.ends()[0]);
++            const match = case.input[start..end];
++            if (found >= case.links.len or !std.mem.eql(u8, case.links[found], match)) {
++                std.debug.print("in {s}: linked {s}\n", .{ case.input, match });
++                ok = false;
++            }
++
++            found += 1;
++            offset = end;
++        }
++
++        if (found < case.links.len) {
++            std.debug.print("in {s}: missed {s}\n", .{ case.input, case.links[found] });
++            ok = false;
++        }
++
++        if (!ok) failed += 1;
++    }
++
++    try testing.expectEqual(@as(usize, 0), failed);
++}
+diff --git a/src/renderer/link.zig b/src/renderer/link.zig
+--- a/src/renderer/link.zig
++++ b/src/renderer/link.zig
+@@ -106,20 +106,25 @@
+ 
+             var offset: usize = 0;
+             while (offset < str.len) {
+-                var region = link.regex.search(
+-                    str[offset..],
++                // The whole string is searched from an offset, so a pattern that looks backward
++                // sees what stands before it.
++                var region: oni.Region = .{};
++                defer region.deinit();
++
++                _ = link.regex.searchAdvanced(
++                    str,
++                    offset,
++                    str.len,
++                    &region,
+                     .{},
+                 ) catch |err| switch (err) {
+                     error.Mismatch => break,
+                     else => return err,
+                 };
+-                defer region.deinit();
+ 
+                 // We have a match!
+-                const offset_start: usize = @intCast(region.starts()[0]);
+-                const offset_end: usize = @intCast(region.ends()[0]);
+-                const start = offset + offset_start;
+-                const end = offset + offset_end;
++                const start: usize = @intCast(region.starts()[0]);
++                const end: usize = @intCast(region.ends()[0]);
+ 
+                 // Increment our offset by the number of bytes in the match.
+                 // We defer this so that we can return the match before
+@@ -388,4 +393,47 @@
+     try testing.expect(!result.contains(.{ .x = 3, .y = 0 }));
+     try testing.expect(!result.contains(.{ .x = 1, .y = 1 }));
+     try testing.expect(!result.contains(.{ .x = 1, .y = 2 }));
++}
++
++test "a link highlight covers wide characters and starts at no spacer" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const url = @import("../config/url.zig");
++
++    var t: terminal.Terminal = try .init(testing.io, alloc, .{
++        .cols = 30,
++        .rows = 3,
++    });
++    defer t.deinit(alloc);
++
++    var s = t.vtStream();
++    defer s.deinit();
++    s.nextSlice("/tmp/a\u{1F389}b\r\n\u{1F389}/x.txt\r\n\u{4E2D} /tmp/\u{4E2D}");
++
++    var state: terminal.RenderState = .empty;
++    defer state.deinit(alloc);
++    try state.update(alloc, &t);
++
++    var set = try Set.fromConfig(alloc, &.{
++        .{
++            .regex = url.regex,
++            .action = .{ .open = {} },
++            .highlight = .{ .always = {} },
++        },
++    });
++    defer set.deinit(alloc);
++
++    var result: terminal.RenderState.CellSet = .empty;
++    defer result.deinit(alloc);
++    try set.renderCellMap(alloc, &result, &state, null, .{});
++
++    // The emoji takes two cells, so the path ends at the ninth.
++    for (0..9) |x| try testing.expect(result.contains(.{ .x = @intCast(x), .y = 0 }));
++    try testing.expect(!result.contains(.{ .x = 9, .y = 0 }));
++
++    // Nothing starts at the empty half of an emoji.
++    for (0..8) |x| try testing.expect(!result.contains(.{ .x = @intCast(x), .y = 1 }));
++
++    // A path that ends in a wide character covers both of its cells.
++    for (3..10) |x| try testing.expect(result.contains(.{ .x = @intCast(x), .y = 2 }));
+ }
+diff --git a/src/terminal/StringMap.zig b/src/terminal/StringMap.zig
+--- a/src/terminal/StringMap.zig
++++ b/src/terminal/StringMap.zig
+@@ -60,8 +60,16 @@
+         defer match_param.deinit();
+         try match_param.setRetryLimitInSearch(oni_search_retry_limit);
+ 
+-        var region = self.regex.searchWithParam(
+-            self.map.string[self.offset..],
++        // The whole string is searched from an offset, so a pattern that looks backward sees what
++        // stands before it. The region's indexes are into the whole string.
++        var region: oni.Region = .{};
++        errdefer region.deinit();
++
++        _ = self.regex.searchAdvancedWithParam(
++            self.map.string,
++            self.offset,
++            self.map.string.len,
++            &region,
+             .{},
+             &match_param,
+         ) catch |err| switch (err) {
+@@ -74,23 +82,19 @@
+             error.MatchStackLimitOver,
+             error.SubexpCallLimitInSearchOver,
+             => {
++                region.deinit();
+                 self.offset = self.map.string.len;
+                 return null;
+             },
+ 
+             else => return err,
+         };
+-        errdefer region.deinit();
+ 
+-        // Increment our offset by the number of bytes in the match.
+-        // We defer this so that we can return the match before
+-        // modifying the offset.
+-        const end_idx: usize = @intCast(region.ends()[0]);
+-        defer self.offset += end_idx;
++        self.offset = @intCast(region.ends()[0]);
+ 
+         return .{
+             .map = self.map,
+-            .offset = self.offset,
++            .offset = 0,
+             .region = region,
+         };
+     }
+@@ -293,4 +297,64 @@
+         }
+     }
+     try testing.expect(found_url);
++}
++
++test "a link search sees the text before where it starts" {
++    if (comptime !build_options.oniguruma) return error.SkipZigTest;
++
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    const io = testing.io;
++    const url = @import("../config/url.zig");
++
++    try oni.testing.ensureInit();
++    var re = try oni.Regex.init(
++        url.regex,
++        .{},
++        oni.Encoding.utf8,
++        oni.Syntax.default,
++        null,
++    );
++    defer re.deinit();
++
++    // A long line of punctuation ahead of a path stays within the search's retry limit.
++    var long: std.ArrayList(u8) = .empty;
++    defer long.deinit(alloc);
++    for (0..120) |_| try long.appendSlice(alloc, "a=\"b\",(c):'d' ");
++    try long.appendSlice(alloc, "/tmp/end.txt");
++
++    const Case = struct { input: []const u8, links: usize };
++    const cases = [_]Case{
++        .{ .input = "/tmp/a'/b.txt", .links = 1 },
++        .{ .input = "/tmp/a─/c.txt", .links = 1 },
++        .{ .input = long.items, .links = 1 },
++    };
++
++    var failed: usize = 0;
++    for (cases) |case| {
++        var s = try Screen.init(io, alloc, .{ .cols = 80, .rows = 100, .max_scrollback_bytes = 0 });
++        defer s.deinit();
++        try s.testWriteString(case.input);
++
++        const line = s.selectLine(.{
++            .pin = s.pages.pin(.{ .active = .{ .x = 0, .y = 0 } }).?,
++        }).?;
++        const map = try s.selectionStringMap(alloc, .{ .sel = line, .trim = false });
++        defer map.deinit(alloc);
++
++        var it = map.searchIterator(re);
++        var found: usize = 0;
++        while (try it.next()) |next| {
++            var match = next;
++            match.deinit();
++            found += 1;
++        }
++
++        if (found != case.links) {
++            std.debug.print("{d} links, not {d}, in a line of {d} bytes\n", .{ found, case.links, case.input.len });
++            failed += 1;
++        }
++    }
++
++    try testing.expectEqual(@as(usize, 0), failed);
+ }
+diff --git a/src/terminal/render.zig b/src/terminal/render.zig
+--- a/src/terminal/render.zig
++++ b/src/terminal/render.zig
+@@ -1693,6 +1693,9 @@
+                 cells_slice.items(.raw),
+                 cells_slice.items(.grapheme),
+             ) |x, cell, graphemes| {
++                // The other half of a wide character holds no text of its own.
++                if (cell.wide == .spacer_tail or cell.wide == .spacer_head) continue;
++
+                 var len: usize = std.unicode.utf8CodepointSequenceLength(cell.codepoint()) catch
+                     return error.WriteFailed;
+                 try writer.print("{u}", .{cell.codepoint()});
+@@ -1704,10 +1707,18 @@
+                     }
+                 }
+ 
+-                if (map) |m| try m.map.appendNTimes(m.alloc, .{
+-                    .x = @intCast(x),
+-                    .y = @intCast(y),
+-                }, len);
++                if (map) |m| {
++                    try m.map.appendNTimes(m.alloc, .{
++                        .x = @intCast(x),
++                        .y = @intCast(y),
++                    }, len);
++
++                    // A wide character's last byte stands for its second cell, so a match over the
++                    // character covers both.
++                    if (cell.wide == .wide and x + 1 < cells_slice.len) {
++                        m.map.items[m.map.items.len - 1].x = @intCast(x + 1);
++                    }
++                }
+             }
+ 
+             if (!row.wrap) {

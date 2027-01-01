@@ -380,6 +380,19 @@ final class TerminalLinkClickTests: XCTestCase {
     XCTAssertEqual(host.openedFiles, [URL(fileURLWithPath: file)])
   }
 
+  /// Catches a click on a file link with an escaped slash that opens the file the decoded path names.
+  func testAClickOnAFileLinkWithAnEscapedSlashOpensNothing() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let file = try makeFile("a.txt")
+    let folder = URL(filePath: file).deletingLastPathComponent().path(percentEncoded: false)
+    let link = "file://" + folder.dropLast() + "%2Fa.txt"
+
+    await click(link, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.notPlain.message])
+  }
+
   /// Catches a folder that needs no matching open, or one that does not open.
   func testAFolderOpensToo() async throws {
     let (applet, _, host, session) = makeApplet()

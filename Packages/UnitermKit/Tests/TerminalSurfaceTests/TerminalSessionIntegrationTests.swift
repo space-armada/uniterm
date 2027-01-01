@@ -2075,6 +2075,70 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     }
   }
 
+  /// Catches a hover on a real surface over text that is not the path it shows: the rest of a path
+  /// that was cut short, or a name the link would stop partway through. The click opens what the
+  /// hover names.
+  func testAPrintedPathNeverNamesAnotherPath() async throws {
+    let session = try startShell()
+
+    var hovers: [String?] = []
+    var directories = 0
+    session.onEvent = { event in
+      switch event {
+      case .linkHovered(let text): hovers.append(text)
+      case .workingDirectoryChanged: directories += 1
+      default: break
+      }
+    }
+
+    try await waitUntil("an idle prompt") { !session.isRunningSomething && directories > 0 }
+
+    let sentinel = "/tmp/u/sentinel"
+    let lines: [(printed: String, column: Int, linked: String?)] = [
+      ("\u{1F389}/x.txt", 4, nil),
+      ("$(pwd)/x.txt", 8, nil),
+      ("host:/tmp/u/x.txt", 9, nil),
+      ("/tmp/u/Copy (2)/c.txt", 17, nil),
+      ("/tmp/u/My \u{1F389}Party/x.jpg", 14, nil),
+      ("/tmp/u/a'/b.txt", 11, nil),
+      ("/tmp/u/My\\ File.txt", 3, nil),
+      ("/tmp/u/photo[1].jpg", 3, nil),
+      ("~/.config/My App/config", 3, "~/.config/My App/config"),
+      ("src/a.ts(3,5): error", 3, "src/a.ts"),
+      ("--out=/tmp/u/o.txt", 9, "/tmp/u/o.txt"),
+      ("[\"/tmp/u/a.c\",\"/tmp/u/b.c\"]", 18, "/tmp/u/b.c"),
+    ]
+
+    // Every byte is an octal escape, so the command line holds none of the text it prints.
+    let printed = Array(
+      (lines.map(\.printed) + [sentinel, "links-printed"]).joined(separator: "\n").utf8)
+    let escaped = printed.map { "\\" + String($0, radix: 8) }.joined()
+
+    try run("printf '\\033[H\\033[2J\(escaped)\\n'", in: session)
+    try await waitUntil("the printed lines") { self.screen(session).contains("links-printed") }
+
+    func hover(row: Int, column: Int, until reached: @escaping () -> Bool) async throws {
+      var offset = 0
+
+      try await waitUntil("the hover over row \(row)", timeout: .seconds(10)) {
+        offset = offset == 0 ? 1 : 0
+        try? self.point(session, row: row, column: column + offset, type: .mouseMoved)
+        return reached()
+      }
+    }
+
+    for (row, entry) in lines.enumerated() {
+      do {
+        try await hover(row: lines.count, column: 3) { hovers.last == .some(sentinel) }
+        try await hover(row: row, column: entry.column) { hovers.last != .some(sentinel) }
+
+        XCTAssertEqual(hovers.last ?? nil, entry.linked, "row \(row): \(entry.printed)")
+      } catch {
+        XCTFail("row \(row): \(entry.printed), hovers were \(hovers.debugDescription)")
+      }
+    }
+  }
+
   /// Catches a closed session's queued exit reaching the session that reuses its address.
   ///
   /// libghostty queues each surface's messages for the main thread. The allocator often gives a
