@@ -20,3 +20,9 @@ and links `/x.txt`, which reads as a path at the root. A click would open that p
 
 Not designed. The pattern lives in the Ghostty patch set, `ThirdParty/ghostty-patches`, and the click-time checks in
 `Packages/UnitermKit/Sources/TerminalApplet/TerminalLinks.swift`.
+
+## More inputs reach it, 2026-12-31
+
+Since a word after a space joins a link only when it begins with an ordinary path character, a path that links short
+can leave a second link after the symbol. Read from the pattern, not run: `/tmp/My Party 🎉/x.jpg` links
+`/tmp/My Party` and would also link `/x.jpg` at the root, and `/tmp/My 🎉Party/x.jpg` would also link `Party/x.jpg`.
