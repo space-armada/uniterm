@@ -123,6 +123,74 @@ final class TerminalLinkTargetTests: XCTestCase {
     }
   }
 
+  /// Catches a click that opens the file really named with U+FFFD. The terminal draws that character
+  /// in place of a byte that is not text, so the link may stand for another file. A web address is
+  /// judged as before.
+  func testAPathThatHoldsTheReplacementCharacterIsRefused() {
+    for text in [
+      "/Users/me/a\u{FFFD}", "/Users/me/a\u{FFFD}.txt", "/Users/me/\u{FFFD}/b",
+      "file:///Users/me/a\u{FFFD}", "file:///Users/me/a%EF%BF%BD",
+    ] {
+      XCTAssertEqual(
+        TerminalLinkTarget.classify(text), .refused(.replacedCharacter), text.debugDescription)
+    }
+
+    guard case .web = TerminalLinkTarget.classify("https://example.com/a\u{FFFD}") else {
+      return XCTFail("a web address with U+FFFD was judged as a path")
+    }
+  }
+
+  /// Catches a name with a joined emoji or a subdivision flag that a click refuses, printed or sent as
+  /// a file link.
+  func testAPathWithAJoinedEmojiOrASubdivisionFlagOpens() {
+    for name in [
+      "\u{1F469}\u{200D}\u{1F4BB}", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
+      "\u{2764}\u{FE0F}\u{200D}\u{1F525}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+      "\u{1F9D1}\u{1F3FD}\u{200D}\u{1F4BB}", "\u{1F3F4}\u{200D}\u{2620}\u{FE0F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+      "\u{1F3F4}\u{E0075}\u{E0073}\u{E0063}\u{E0061}\u{E007F}",
+    ] {
+      let path = "/Users/me/a\(name).txt"
+      let link = URL(filePath: path).absoluteString
+
+      XCTAssertEqual(TerminalLinkTarget.classify(path), .file(path), path.debugDescription)
+      XCTAssertEqual(
+        TerminalLinkTarget.classify("file://" + path), .file(path), path.debugDescription)
+      XCTAssertEqual(TerminalLinkTarget.classify(link), .file(path), link)
+    }
+  }
+
+  /// Catches an invisible joiner or tag character that passes a click outside an emoji, where the
+  /// path would show as another one.
+  func testAJoinerOrTagCharacterOutsideAWellFormedEmojiIsRefused() {
+    let flag = "\u{1F3F4}"
+    let scotland = "\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}"
+
+    for name in [
+      "a\u{200D}b", "\u{200D}", "\u{1F469}\u{200D}", "\u{200D}\u{1F4BB}",
+      "\u{1F469}\u{200D}\u{200D}\u{1F4BB}", "\u{1F469}\u{200D}x", "x\u{200D}\u{1F4BB}",
+      "1\u{200D}2", "1\u{FE0F}\u{200D}\u{1F4BB}", "a\u{FE0F}\u{200D}\u{1F4BB}",
+      "\u{2764}\u{FE0F}\u{FE0F}\u{200D}\u{1F525}", "\u{1F4BB}\u{1F3FD}\u{200D}\u{1F4BB}",
+      "\u{1F469}\u{200B}\u{1F4BB}", "\u{1F469}\u{202E}\u{1F4BB}", "a\u{E0067}", "\u{E007F}",
+      flag + scotland, flag + "\u{E007F}", "\u{1F389}" + scotland + "\u{E007F}",
+      flag + "\u{E0067}\u{E0062}\u{E007F}", flag + "\u{E0047}\u{E0042}\u{E0053}\u{E007F}",
+      flag + "\u{E0031}\u{E0032}\u{E0033}\u{E007F}",
+      flag + scotland + "\u{E0061}\u{E0061}\u{E007F}",
+      flag + scotland + "\u{E007F}\u{E007F}", "\u{E0001}",
+    ] {
+      let path = "/Users/me/a\(name).txt"
+
+      XCTAssertEqual(
+        TerminalLinkTarget.classify(path), .refused(.notPlain), path.debugDescription)
+      XCTAssertEqual(
+        TerminalLinkTarget.classify("file://" + path), .refused(.notPlain), path.debugDescription)
+    }
+
+    XCTAssertEqual(
+      TerminalLinkTarget.classify("https://example.com/\u{1F469}\u{200D}\u{1F4BB}"),
+      .refused(.notPlainAddress), "a web address took the rule for a path")
+  }
+
   // MARK: Normalization
 
   /// Catches a comparison that treats `/tmp` and `/private/tmp` as different files. The system

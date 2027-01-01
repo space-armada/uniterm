@@ -1998,6 +1998,76 @@ final class TerminalSessionIntegrationTests: XCTestCase {
     try await waitUntil("the pointer leaving the link") { hovers.last == .some(nil) }
   }
 
+  /// Catches a printed path that links as a shorter one, or takes what follows it. The pattern runs
+  /// over the cells of a real surface, where a wide character holds two and a joined emoji spans
+  /// several.
+  func testAPrintedPathLinksWholeThroughSymbolsAndEmoji() async throws {
+    let session = try startShell()
+
+    var hovers: [String?] = []
+    var directories = 0
+    session.onEvent = { event in
+      switch event {
+      case .linkHovered(let text): hovers.append(text)
+      case .workingDirectoryChanged: directories += 1
+      default: break
+      }
+    }
+
+    try await waitUntil("an idle prompt") { !session.isRunningSomething && directories > 0 }
+
+    // Every byte is an octal escape, so the command line holds none of the text it prints.
+    func escaped(_ bytes: [UInt8]) -> String {
+      bytes.map { "\\" + String($0, radix: 8) }.joined()
+    }
+
+    func line(_ printed: String, _ linked: String) -> (bytes: [UInt8], linked: String) {
+      (Array(printed.utf8), linked)
+    }
+
+    func whole(_ path: String) -> (bytes: [UInt8], linked: String) { line(path, path) }
+
+    let lines: [(bytes: [UInt8], linked: String)] = [
+      whole("/tmp/u/report\u{1F389}.txt"),
+      whole("/tmp/u/50\u{B0}/a\u{2192}b.csv"),
+      whole("/tmp/u/\u{1F469}\u{200D}\u{1F4BB}.txt"),
+      whole("/tmp/u/\u{2764}\u{FE0F}\u{1F44D}\u{1F3FD}.txt"),
+      whole("/tmp/u/\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.txt"),
+      (Array("/tmp/u/a".utf8) + [0xFF], "/tmp/u/a\u{FFFD}"),
+      whole("/tmp/u/b\u{FFFD}.txt"),
+      line("/tmp/u/build \u{2713} done", "/tmp/u/build"),
+      line("/tmp/u/x.txt\u{2502}next", "/tmp/u/x.txt"),
+      line("/tmp/u/end\u{1F389}", "/tmp/u/end"),
+    ]
+
+    let printed = lines.flatMap { $0.bytes + [UInt8(ascii: "\n")] } + Array("links-printed".utf8)
+
+    try run("printf '\\033[H\\033[2J\(escaped(printed))\\n'", in: session)
+    try await waitUntil("the printed lines") { self.screen(session).contains("links-printed") }
+
+    for (row, entry) in lines.enumerated() {
+      hovers = []
+
+      // libghostty reports a hover once the pointer has moved across cells.
+      var column = 3
+
+      do {
+        try await waitUntil("the hover over row \(row)", timeout: .seconds(10)) {
+          column = column == 3 ? 4 : 3
+          try? self.point(session, row: row, column: column, type: .mouseMoved)
+          return hovers.compactMap { $0 }.last?.utf8.elementsEqual(entry.linked.utf8) == true
+        }
+      } catch {
+        XCTFail(
+          "row \(row) expected \(entry.linked.debugDescription), hovers were \(hovers.debugDescription)"
+        )
+      }
+
+      try point(session, row: 15, column: 3, type: .mouseMoved)
+      try await waitUntil("the pointer leaving row \(row)") { hovers.last != .some(entry.linked) }
+    }
+  }
+
   /// Catches a closed session's queued exit reaching the session that reuses its address.
   ///
   /// libghostty queues each surface's messages for the main thread. The allocator often gives a

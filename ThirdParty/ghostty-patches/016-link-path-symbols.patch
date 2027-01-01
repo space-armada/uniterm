@@ -1,0 +1,277 @@
+diff --git a/src/config/url.zig b/src/config/url.zig
+index 463ea9b..81aa5c3 100644
+--- a/src/config/url.zig
++++ b/src/config/url.zig
+@@ -24,8 +24,14 @@ const oni = @import("oniguruma");
+ ///
+ /// There are many complicated cases where these heuristics break down, but
+ /// handling them well requires a non-regex approach.
++///
++/// A path, and a file: link, also takes a symbol or an emoji outside ASCII, but only with an
++/// ordinary path character after it. A link therefore never ends in one, so a closing mark after a
++/// path stays out. U+FFFD is the exception: the terminal draws it in place of a byte that is not
++/// text, and a link that stopped there would name another file, so it joins anywhere. Web
++/// addresses take none of these.
+ const url_schemes =
+-    \\https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:
++    \\https?://|mailto:|ftp://|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:
+ ;
+ 
+ const ipv6_url_pattern =
+@@ -36,10 +42,50 @@ const scheme_url_chars =
+     \\[\w\-.~:/?#@!$&*+,;=%]
+ ;
+ 
+-const path_chars =
++// What a path held before symbols: the characters that let a symbol or a word after a space into a
++// link.
++const ordinary_path_char =
+     \\[\w\-.~:\/?#@!$&*+;=%]
+ ;
+ 
++const path_chars =
++    \\[\w\-.~:\/?#@!$&*+;=%\x{FFFD}]
++;
++
++// Joiners, variation selectors, the keycap mark, skin tones, and flag tags. They belong to the emoji
++// before them, so none of them is the ordinary character that lets a symbol into a link.
++const emoji_part_ranges =
++    \\\x{200D}\x{20E3}\x{FE0E}\x{FE0F}\x{1F3FB}-\x{1F3FF}\x{E0020}-\x{E007F}
++;
++
++const emoji_part = "[" ++ emoji_part_ranges ++ "]";
++
++// A symbol or an emoji outside ASCII. Box drawing is left out, since tables use it as a border. A
++// symbol that is also a word character was always part of a path.
++const symbol_char =
++    "[[\\p{S}\\p{Extended_Pictographic}]&&[^\\x00-\\x7F\\x{2500}-\\x{257F}\\x{FFFD}\\w" ++
++    emoji_part_ranges ++ "]]";
++
++// A run of symbols with their emoji parts. It is atomic, so no link ends partway through an emoji.
++const symbols = "(?>(?:" ++ symbol_char ++ emoji_part ++ "*)+)";
++
++// One step along a path. Any symbols come with the character after them.
++const path_unit = "(?:" ++ symbols ++ "?" ++ path_chars ++ ")";
++
++// A character of a directory name in a relative path.
++const name_unit = "(?:" ++ symbols ++ "?[\\w\\-.\\x{FFFD}])";
++
++// The word after a space holds an ordinary path character.
++const word_holds_ordinary =
++    "(?=(?:" ++ symbols ++ "|\\x{FFFD}|" ++ emoji_part ++ ")*(?!" ++ emoji_part ++ ")" ++
++    ordinary_path_char ++ ")";
++
++// A space inside a path, with any symbols before it. The word after it may not start another path or
++// an address.
++const path_space =
++    "(?<!:)" ++ symbols ++ "? (?!(?:" ++ symbols ++ ")?\\w+:\\/\\/)(?!\\.{0,2}\\/)(?!~\\/)" ++
++    word_holds_ordinary;
++
+ const optional_bracketed_word_suffix =
+     \\(?:[\(\[]\w*[\)\]])?
+ ;
+@@ -53,20 +99,24 @@ const no_trailing_colon =
+ ;
+ 
+ const dotted_path_lookahead =
+-    \\(?=[\w\-.~:\/?#@!$&*+;=%]*\.)
+-;
++    "(?=" ++ path_unit ++ "*" ++ symbols ++ "?\\.)";
+ 
+ const non_dotted_path_lookahead =
+-    \\(?![\w\-.~:\/?#@!$&*+;=%]*\.)
+-;
++    "(?!" ++ path_unit ++ "*" ++ symbols ++ "?\\.)";
+ 
+ const dotted_path_space_segments =
+-    \\(?:(?<!:) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*
+-;
++    "(?:" ++ path_space ++ path_unit ++ "*" ++ symbols ++ "?[\\/.])*";
+ 
+ const any_path_space_segments =
+-    \\(?:(?<!:) (?!\w+:\/\/)(?!\.{0,2}\/)(?!~\/)[\w\-.~:\/?#@!$&*+;=%]+)*
+-;
++    "(?:" ++ path_space ++ path_unit ++ "+)*";
++
++// A file: link takes the characters of a printed path.
++const file_url_branch =
++    "file:" ++
++    "(?:" ++ ipv6_url_pattern ++ "|" ++
++    "(?:" ++ symbols ++ "?(?:" ++ scheme_url_chars ++ "|\\x{FFFD}))+" ++
++    optional_bracketed_word_suffix ++ ")+" ++
++    no_trailing_punctuation;
+ 
+ // Branch 1: URLs with explicit schemes (http, mailto, ftp, etc.).
+ const scheme_url_branch =
+@@ -74,9 +124,11 @@ const scheme_url_branch =
+     "(?:" ++ ipv6_url_pattern ++ "|" ++ scheme_url_chars ++ "+" ++ optional_bracketed_word_suffix ++ ")+" ++
+     no_trailing_punctuation;
+ 
++const directory = "[\\w]" ++ name_unit ++ "*" ++ symbols ++ "?\\/";
++
+ const rooted_or_relative_path_prefix =
+-    \\(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))
+-;
++    "(?:\\.\\.\\/|\\.\\/|(?<!\\w)~\\/|(?:" ++ directory ++ ")*(?<!\\w)\\$[A-Za-z_]\\w*\\/|\\." ++
++    directory ++ "|(?<![\\w~\\/])\\/(?!\\/))";
+ 
+ // Branch 2: Absolute paths and dot-relative paths (/, ./, ../).
+ // A dotted segment is treated as file-like, while the undotted case stays
+@@ -85,30 +137,31 @@ const rooted_or_relative_path_branch =
+     rooted_or_relative_path_prefix ++
+     "(?:" ++
+     dotted_path_lookahead ++
+-    path_chars ++ "+" ++
++    path_unit ++ "+" ++
+     dotted_path_space_segments ++
+     no_trailing_colon ++
+     "|" ++
+     non_dotted_path_lookahead ++
+-    path_chars ++ "+" ++
++    path_unit ++ "+" ++
+     any_path_space_segments ++
+     no_trailing_colon ++
+     ")";
+ 
+ // Branch 3: Bare relative paths such as src/config/url.zig.
+ const bare_relative_path_prefix =
+-    \\(?<!\$\d*)(?<!\w)[\w][\w\-.]*\/
+-;
++    "(?<!\\$\\d*)(?<!\\w)" ++ directory;
+ 
+ const bare_relative_path_branch =
+     dotted_path_lookahead ++
+     bare_relative_path_prefix ++
+-    path_chars ++ "+" ++
++    path_unit ++ "+" ++
+     no_trailing_colon;
+ 
+ pub const regex =
+     scheme_url_branch ++
+     "|" ++
++    file_url_branch ++
++    "|" ++
+     rooted_or_relative_path_branch ++
+     "|" ++
+     bare_relative_path_branch;
+@@ -515,3 +568,120 @@ test "url regex" {
+         } else |_| {}
+     }
+ }
++
++test "printed paths take symbols and emoji outside ASCII inside a link" {
++    const testing = std.testing;
++
++    try oni.testing.ensureInit();
++    var re = try oni.Regex.init(
++        regex,
++        .{},
++        oni.Encoding.utf8,
++        oni.Syntax.default,
++        null,
++    );
++    defer re.deinit();
++
++    const Case = struct { input: []const u8, expect: []const u8 };
++    const cases = [_]Case{
++        .{ .input = "/tmp/report🎉.txt", .expect = "/tmp/report🎉.txt" },
++        .{ .input = "/tmp/50°.csv", .expect = "/tmp/50°.csv" },
++        .{ .input = "/tmp/50°/c.txt", .expect = "/tmp/50°/c.txt" },
++        .{ .input = "/tmp/a→b/c.txt", .expect = "/tmp/a→b/c.txt" },
++        .{ .input = "/tmp/🎉/x", .expect = "/tmp/🎉/x" },
++        .{ .input = "/tmp/x 🎉/", .expect = "/tmp/x 🎉/" },
++        .{ .input = "/🎉x", .expect = "/🎉x" },
++        .{ .input = "/tmp/©2026€.txt", .expect = "/tmp/©2026€.txt" },
++        .{ .input = "/tmp/a.txt→/tmp/b.txt", .expect = "/tmp/a.txt→/tmp/b.txt" },
++        .{ .input = "./a🎉.txt", .expect = "./a🎉.txt" },
++        .{ .input = "a🎉b/c.txt", .expect = "a🎉b/c.txt" },
++        .{ .input = "ab🎉/c.txt", .expect = "ab🎉/c.txt" },
++        .{ .input = ".a🎉/c.txt", .expect = ".a🎉/c.txt" },
++
++        // Each character that belongs to an emoji, in the middle of a path.
++        .{ .input = "/tmp/a\u{2764}\u{FE0F}b", .expect = "/tmp/a\u{2764}\u{FE0F}b" },
++        .{ .input = "/tmp/👩\u{200D}💻.txt", .expect = "/tmp/👩\u{200D}💻.txt" },
++        .{ .input = "/tmp/1\u{FE0F}\u{20E3}.txt", .expect = "/tmp/1\u{FE0F}\u{20E3}.txt" },
++        .{ .input = "/tmp/👍\u{1F3FD}.txt", .expect = "/tmp/👍\u{1F3FD}.txt" },
++        .{
++            .input = "/tmp/🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.txt",
++            .expect = "/tmp/🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.txt",
++        },
++
++        // A symbol or an emoji never ends a link, and no link ends partway through one.
++        .{ .input = "/tmp/50°", .expect = "/tmp/50" },
++        .{ .input = "/tmp/a\u{2764}\u{FE0F}", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a👩\u{200D}💻 ", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a👍\u{1F3FD}", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", .expect = "/tmp/a" },
++        .{ .input = "/tmp/x.txt→", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/x→: no", .expect = "/tmp/x" },
++        .{ .input = "file:///tmp/a🎉", .expect = "file:///tmp/a" },
++        .{ .input = "file:///tmp/a🎉, then", .expect = "file:///tmp/a" },
++
++        // A keycap is a digit with two marks, which the pattern always took.
++        .{ .input = "/tmp/a1\u{FE0F}\u{20E3}", .expect = "/tmp/a1\u{FE0F}\u{20E3}" },
++
++        // U+FFFD stands for a byte that is not text, and joins a link anywhere.
++        .{ .input = "/tmp/dir/a\u{FFFD}", .expect = "/tmp/dir/a\u{FFFD}" },
++        .{ .input = "/tmp/dir/b\u{FFFD}.txt", .expect = "/tmp/dir/b\u{FFFD}.txt" },
++        .{ .input = "/tmp/dir/\u{FFFD}\u{FFFD} ", .expect = "/tmp/dir/\u{FFFD}\u{FFFD}" },
++        .{ .input = "/tmp/a🎉\u{FFFD}", .expect = "/tmp/a🎉\u{FFFD}" },
++        .{ .input = "a\u{FFFD}/c.txt", .expect = "a\u{FFFD}/c.txt" },
++        .{ .input = "file:///tmp/a\u{FFFD}", .expect = "file:///tmp/a\u{FFFD}" },
++
++        // A word after a space joins only when it holds an ordinary path character.
++        .{ .input = "/tmp/build ✓ done", .expect = "/tmp/build" },
++        .{ .input = "/tmp/a → b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/x.txt ✓ ok.", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/a \u{2764}\u{FE0F} b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a \u{FFFD} b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/My 🎉 Party/x.jpg", .expect = "/tmp/My" },
++        .{ .input = "/tmp/Party🎉 bar/x.jpg", .expect = "/tmp/Party🎉 bar/x.jpg" },
++        .{ .input = "/tmp/log.txt →https://example.com/a.b", .expect = "/tmp/log.txt" },
++
++        // Box drawing is a table border.
++        .{ .input = "/tmp/x.txt│next", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/dir│ next", .expect = "/tmp/dir" },
++        .{ .input = "│/tmp/x.txt│", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/a─b", .expect = "/tmp/a" },
++
++        // ASCII symbols, closing punctuation, commas, apostrophes, and parentheses still end a link.
++        .{ .input = "<path>/tmp/x.txt</path>", .expect = "/tmp/x.txt" },
++        .{ .input = "cat </tmp/in.txt>/tmp/out.txt", .expect = "/tmp/in.txt" },
++        .{ .input = "/tmp/a|b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a^b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/a`b", .expect = "/tmp/a" },
++        .{ .input = "‘/tmp/x.txt’", .expect = "/tmp/x.txt" },
++        .{ .input = "“/tmp/x.txt”", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/x.txt…", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/x.txt。", .expect = "/tmp/x.txt" },
++        .{ .input = "（/tmp/x.txt）", .expect = "/tmp/x.txt" },
++        .{ .input = "/tmp/Bob’s.txt", .expect = "/tmp/Bob" },
++        .{ .input = "/tmp/a,b", .expect = "/tmp/a" },
++        .{ .input = "/tmp/Copy (2).txt", .expect = "/tmp/Copy" },
++
++        // Web addresses are as they were.
++        .{ .input = "https://example.com/a🎉b", .expect = "https://example.com/a" },
++        .{ .input = "https://example.com/a\u{FFFD}", .expect = "https://example.com/a" },
++    };
++
++    // Every case runs, so a failure names each link that is wrong.
++    var failed: usize = 0;
++    for (cases) |case| {
++        var reg = re.search(case.input, .{}) catch {
++            std.debug.print("no link in: {s}\n", .{case.input});
++            failed += 1;
++            continue;
++        };
++        defer reg.deinit();
++
++        const match = case.input[@intCast(reg.starts()[0])..@intCast(reg.ends()[0])];
++        if (!std.mem.eql(u8, case.expect, match)) {
++            std.debug.print("in {s}: expected {s}, linked {s}\n", .{ case.input, case.expect, match });
++            failed += 1;
++        }
++    }
++
++    try testing.expectEqual(@as(usize, 0), failed);
++}

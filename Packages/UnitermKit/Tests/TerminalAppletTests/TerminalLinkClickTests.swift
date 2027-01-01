@@ -327,6 +327,17 @@ final class TerminalLinkClickTests: XCTestCase {
     XCTAssertEqual(previewText(of: applet), file)
   }
 
+  /// Catches a click on a path with U+FFFD that opens the file of that name, or that says nothing.
+  func testAClickOnAPathWithTheReplacementCharacterOpensNothingAndSaysWhy() async throws {
+    let (applet, _, host, session) = makeApplet()
+    let file = try makeFile("a\u{FFFD}.txt")
+
+    await click(file, in: applet, session)
+
+    XCTAssertTrue(host.openedFiles.isEmpty)
+    XCTAssertEqual(host.posts.map(\.text), [TerminalLinkRefusal.replacedCharacter.message])
+  }
+
   // MARK: Click
 
   /// Catches a click that does not open the shown file, or opens a different path.

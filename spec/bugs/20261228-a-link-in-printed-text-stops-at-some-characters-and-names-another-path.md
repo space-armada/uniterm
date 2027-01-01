@@ -1,12 +1,13 @@
 # A link in printed text stops at some characters and names another path
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** a Command-click on a path in a terminal pane opens that file. The hover shows the target, and the click
 opens exactly what was shown, per UTERM-015 "Who may open by terminal click", lines 433 to 443 (autonomous, lines 1099
 to 1102), and [UTERM-018](../proposals/UTERM-018-open-in-nearest-capable-pane.md) line 647.
 [ADR-19](../adr/ADR-19-exact-file-names.md) P1, lines 22 to 24, has uniterm act on the exact name it was given.
-**Reach:** a user who Command-clicks a printed absolute path that holds an emoji, a symbol such as `°` or `→`, a comma,
-an apostrophe, or parentheses after a space, such as in `ls "$PWD"/*` or a tool's output.
+**Reach:** a user who Command-clicks a printed absolute path that holds an emoji, a symbol such as `°` or `→`, or a byte
+that is not text. A comma, an apostrophe, and parentheses after a space still end a link.
 **Estimate:** medium, a Ghostty patch with its tests, a change to `TerminalLinks.swift`, and an integration test. Open
 design calls: whether U+FFFD is taken and what a click on it does, and how a click treats the joiner and tag characters
 inside an emoji. See "Sweep triage on 2026-12-31".
@@ -231,3 +232,22 @@ The user answered on 2026-12-31:
 
 Only symbols outside ASCII join a path. No design call is left open. The refusal for U+FFFD lands with the pattern
 change or before it.
+
+## Fix on 2026-12-31
+
+A printed path, and a printed `file:` link, now link through an emoji or a symbol outside ASCII, as long as an ordinary
+path character follows. A link never ends in one. U+FFFD, which the terminal draws for a bad byte, joins anywhere. A
+click on a path with U+FFFD opens nothing and says why, for an OSC 8 `file:` link too. A joined emoji and a subdivision
+flag now open on click, printed or sent as a file link. Any other joiner or tag character is still refused. Web
+addresses link as before. So "Observed" holds no longer, apart from `Copy (2)`.
+
+Some links changed beyond the cut paths. A symbol with an ordinary character after it joins even across one space that
+follows the symbol, or before a word that starts with it. So `/tmp/build ✓done` and `/tmp/a.txt →/tmp/b.txt` each link
+as one path.
+
+The files changed:
+
+- `ThirdParty/ghostty-patches/016-link-path-symbols.patch`, the pattern in Ghostty's `src/config/url.zig` and its test.
+- `Packages/UnitermKit/Sources/TerminalApplet/TerminalLinks.swift`, the click rules.
+- `scripts/build-ghostty.sh`, so `make test-ghostty-patches` also runs Ghostty's own `url regex` test.
+- `TerminalLinkTargetTests.swift`, `TerminalLinkClickTests.swift`, and `TerminalSessionIntegrationTests.swift`.
