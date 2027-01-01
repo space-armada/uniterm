@@ -9,11 +9,6 @@ import XCTest
 @testable import BrowserApplet
 @testable import WindowKit
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// What the main thread reads of a browser pane's tabs while the palette ranks. Each test counts the
 /// entries a path makes anyone read, and asserts a count that does not grow with the tab count. The
 /// worker ranks and the main thread sends, so a keystroke reads none.
@@ -38,7 +33,7 @@ final class PaletteMainThreadReadTests: XCTestCase {
   private func makeBrowser(_ count: Int) throws -> BrowserApplet {
     let services = BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]))
 
     let tabs = (0..<count).map {

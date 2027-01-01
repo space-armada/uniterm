@@ -23,11 +23,6 @@ private final class SourcedApplet: FakeApplet, UserFileSourcing {
   func userFileSource(of tab: AppletTabID) -> String? { userFileSource }
 }
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// A member whose tabs have owners, as a viewer's do. It records each hand-over the window makes.
 @MainActor
 private final class OwningMember: FakeApplet, ViewerTabOwning {
@@ -857,7 +852,7 @@ final class AdoptGroupTests: XCTestCase {
       dataStore: .nonPersistent(),
       services: BrowserServices(
         searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-        reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+        capabilities: BrowserCapabilities.shipped,
         privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]),
         savePanel: { _, _, _ in nil }))
 

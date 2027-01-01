@@ -10,11 +10,6 @@ import XCTest
 @testable import BrowserApplet
 @testable import WindowKit
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// A save's outcome that arrives after its window closed, through a real window set and a real
 /// browser pane. The browser's own tests prove what a save says. These prove where it shows once
 /// the window that started it is gone.
@@ -34,7 +29,7 @@ final class LateSaveOutcomeTests: XCTestCase {
   private static var services: BrowserServices {
     BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: []), savePanel: { _, _, _ in nil })
   }
 

@@ -42,8 +42,7 @@ final class BrowserScreenshotTests: XCTestCase {
     let applet = BrowserApplet(
       dataStore: .nonPersistent(),
       services: BrowserServices(
-        searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-        reveal: Reveal()))
+        searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil }))
 
     let pane = try controller.paneArea.split(controller.focusedPane, .row, adding: applet)
 
@@ -178,9 +177,4 @@ final class BrowserScreenshotTests: XCTestCase {
     XCTAssertEqual(last.level, .warning)
     XCTAssertTrue(last.text.contains("too large to capture whole"), last.text)
   }
-}
-
-@MainActor
-private final class Reveal: FileRevealing {
-  func reveal(_ url: URL) {}
 }

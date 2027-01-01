@@ -2,8 +2,8 @@ import AppKit
 import Theme
 
 /// A window's banner above its panes, for files that take long to open, files that could not be
-/// checked, and files ready to be asked about. It never takes the keyboard focus by itself, and its
-/// buttons take it like any other button.
+/// checked, and files ready to be asked about, and the same three for downloads to show in Finder.
+/// It never takes the keyboard focus by itself, and its buttons take it like any other button.
 ///
 /// The window gives it space of its own, so it hides no prompt, tab bar, or pane's banner.
 @MainActor
@@ -21,11 +21,26 @@ final class OpenWaitBanner: NSView {
   private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
   private let retryButton = NSButton(title: "Try Again", target: nil, action: nil)
   private let dismissButton = NSButton(title: "", target: nil, action: nil)
+  private let revealingRow = Row()
+  private let unrevealedRow = Row()
+  private let foundRow = Row()
+  private let revealCancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+  private let revealRetryButton = NSButton(title: "Try Again", target: nil, action: nil)
+  private let revealDismissButton = NSButton(title: "", target: nil, action: nil)
+  private let showButton = NSButton(title: "Show in Finder", target: nil, action: nil)
+  private let foundDismissButton = NSButton(title: "", target: nil, action: nil)
   private let rows = NSStackView()
   private weak var waits: OpenWaits?
   private var shownWaiting = 0
   private var shownUnchecked = 0
   private var shownReady = 0
+  private var shownRevealing = 0
+  private var shownUnrevealed = 0
+  private var shownFound = 0
+
+  private var allRows: [Row] {
+    [waitingRow, uncheckedRow, readyRow, revealingRow, unrevealedRow, foundRow]
+  }
 
   /// Asks VoiceOver to read the banner as it appears. A test reads what would be said.
   var postAnnouncement: (Any, String) -> Void = { element, text in
@@ -55,6 +70,22 @@ final class OpenWaitBanner: NSView {
     chooseButton.action = #selector(choose)
     chooseButton.setAccessibilityIdentifier("open-wait-choose")
 
+    revealCancelButton.target = self
+    revealCancelButton.action = #selector(cancelReveals)
+    revealCancelButton.setAccessibilityIdentifier("reveal-wait-cancel")
+    revealRetryButton.target = self
+    revealRetryButton.action = #selector(retryReveals)
+    revealRetryButton.setAccessibilityIdentifier("reveal-wait-retry")
+    dress(
+      revealDismissButton, action: #selector(dismissUnrevealed),
+      identifier: "reveal-wait-dismiss")
+    showButton.target = self
+    showButton.action = #selector(showInFinder)
+    showButton.setAccessibilityIdentifier("reveal-wait-show")
+    dress(
+      foundDismissButton, action: #selector(dismissFound),
+      identifier: "reveal-wait-show-dismiss")
+
     fill(waitingRow, symbol: "hourglass", buttons: [cancelButton])
     fill(uncheckedRow, symbol: "exclamationmark.triangle", buttons: [retryButton, dismissButton])
     fill(readyRow, symbol: "doc", buttons: [chooseButton, readyDismissButton])
@@ -62,9 +93,13 @@ final class OpenWaitBanner: NSView {
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 6
-    rows.addArrangedSubview(waitingRow)
-    rows.addArrangedSubview(uncheckedRow)
-    rows.addArrangedSubview(readyRow)
+    fill(revealingRow, symbol: "hourglass", buttons: [revealCancelButton])
+    fill(
+      unrevealedRow, symbol: "exclamationmark.triangle",
+      buttons: [revealRetryButton, revealDismissButton])
+    fill(foundRow, symbol: "doc", buttons: [showButton, foundDismissButton])
+
+    for row in allRows { rows.addArrangedSubview(row) }
     rows.translatesAutoresizingMaskIntoConstraints = false
     addSubview(rows)
 
@@ -73,10 +108,9 @@ final class OpenWaitBanner: NSView {
       rows.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
       rows.topAnchor.constraint(equalTo: topAnchor, constant: 6),
       rows.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-      waitingRow.widthAnchor.constraint(equalTo: rows.widthAnchor),
-      uncheckedRow.widthAnchor.constraint(equalTo: rows.widthAnchor),
-      readyRow.widthAnchor.constraint(equalTo: rows.widthAnchor),
     ])
+    NSLayoutConstraint.activate(
+      allRows.map { $0.widthAnchor.constraint(equalTo: rows.widthAnchor) })
 
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -119,13 +153,15 @@ final class OpenWaitBanner: NSView {
   func apply(_ palette: ThemePalette) {
     layer?.backgroundColor = palette[.surface0].cgColor
 
-    for row in [waitingRow, uncheckedRow, readyRow] {
+    for row in allRows {
       row.icon.contentTintColor = palette[.yellow].nsColor
       row.label.textColor = palette[.text].nsColor
     }
 
     dismissButton.contentTintColor = palette[.subtext1].nsColor
     readyDismissButton.contentTintColor = palette[.subtext1].nsColor
+    revealDismissButton.contentTintColor = palette[.subtext1].nsColor
+    foundDismissButton.contentTintColor = palette[.subtext1].nsColor
   }
 
   /// Brings the banner up to date. A file that joins is announced, and one that leaves is not.
@@ -135,30 +171,68 @@ final class OpenWaitBanner: NSView {
     let waiting = waits.waitingText
     let unchecked = waits.uncheckedText
     let ready = waits.readyText
+    let revealing = waits.revealingText
+    let unrevealed = waits.unrevealedText
+    let found = waits.foundText
+    let texts = [waiting, unchecked, ready, revealing, unrevealed, found]
 
-    waitingRow.isHidden = waiting == nil
-    waitingRow.label.stringValue = waiting ?? ""
-    uncheckedRow.isHidden = unchecked == nil
-    uncheckedRow.label.stringValue = unchecked ?? ""
-    readyRow.isHidden = ready == nil
-    readyRow.label.stringValue = ready ?? ""
+    for (row, text) in zip(allRows, texts) {
+      row.isHidden = text == nil
+      row.label.stringValue = text ?? ""
+    }
+
     chooseButton.title = waits.readyButton ?? ""
     isHidden = waits.isEmpty
-    setAccessibilityLabel(unchecked == nil ? "Opening files" : "File could not be checked")
-    setAccessibilityValue([waiting, unchecked, ready].compactMap { $0 }.joined(separator: " "))
+    setAccessibilityLabel(Self.label(for: waits))
+    setAccessibilityValue(texts.compactMap { $0 }.joined(separator: " "))
 
     let joined = [
       waits.waiting.count > shownWaiting ? waiting : nil,
       waits.unchecked.count > shownUnchecked ? unchecked : nil,
       waits.ready.count > shownReady ? ready : nil,
+      waits.shownRevealing.count > shownRevealing ? revealing : nil,
+      waits.unrevealed.count > shownUnrevealed ? unrevealed : nil,
+      waits.found.count > shownFound ? found : nil,
     ].compactMap { $0 }
 
     shownWaiting = waits.waiting.count
     shownUnchecked = waits.unchecked.count
     shownReady = waits.ready.count
+    shownRevealing = waits.shownRevealing.count
+    shownUnrevealed = waits.unrevealed.count
+    shownFound = waits.found.count
 
     // The app is reachable from any Space, so VoiceOver hears it wherever the window sits.
     if !joined.isEmpty { postAnnouncement(NSApp as Any, joined.joined(separator: " ")) }
+  }
+
+  /// What VoiceOver calls the banner. A failure comes first, then the opens, then the downloads.
+  private static func label(for waits: OpenWaits) -> String {
+    if !waits.unchecked.isEmpty { return "File could not be checked" }
+    if !waits.unrevealed.isEmpty { return "Download could not be checked" }
+    if !waits.waiting.isEmpty || !waits.ready.isEmpty { return "Opening files" }
+
+    return "Showing a download in Finder"
+  }
+
+  @objc private func cancelReveals() {
+    waits?.cancelReveals()
+  }
+
+  @objc private func retryReveals() {
+    waits?.retryReveals()
+  }
+
+  @objc private func dismissUnrevealed() {
+    waits?.dismissUnrevealed()
+  }
+
+  @objc private func showInFinder() {
+    waits?.showFirstFound()
+  }
+
+  @objc private func dismissFound() {
+    waits?.dismissFound()
   }
 
   @objc private func cancel() {

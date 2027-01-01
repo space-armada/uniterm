@@ -208,6 +208,14 @@ public protocol AppletHost: AnyObject {
   /// pane beside this one when none does.
   func applet(_ applet: any Applet, open file: URL)
 
+  /// The user asked to see a downloaded file in Finder. The applet makes no look at the file of its
+  /// own, since its drive may have stopped answering. The host checks it off the main thread, shows
+  /// the wait in the window's banner, and reveals it, or says why it did not. The answer may come
+  /// after the applet's pane has closed.
+  ///
+  /// The protocol has no default for it, so a host cannot drop the request unnoticed.
+  func applet(_ applet: any Applet, revealDownload file: URL)
+
   /// The user clicked a path the pane showed as text. The host checks through a lookup helper that the
   /// path is still the file or folder it names, with no link on the way, and opens what that check
   /// opened. It then walks as `open` does.

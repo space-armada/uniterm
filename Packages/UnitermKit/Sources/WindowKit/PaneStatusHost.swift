@@ -170,6 +170,12 @@ final class PaneStatusHost: AppletHost {
     window?.applet(applet, in: pane, open: file)
   }
 
+  /// The outcome goes by a route that outlives this host, since the answer may come after the pane
+  /// closed.
+  func applet(_ applet: any Applet, revealDownload file: URL) {
+    window?.revealDownload(file, outcome: outcomeRoute())
+  }
+
   func applet(_ applet: any Applet, openShown shown: ShownPath) async {
     await window?.applet(applet, in: pane, openShown: shown)
   }

@@ -117,6 +117,16 @@ public final class RoutedOpener {
   /// The looker for a path a pane showed as text.
   let lookShown: FileLooker
 
+  /// How a download is looked for before Finder shows it, and what shows it.
+  let lookForReveal: RevealLooker
+  let showInFinder: FinderRevealer
+
+  /// Whether uniterm is the app in front.
+  let isAppActive: @MainActor () -> Bool
+
+  /// Waits between two looks at whether the user moved on while Finder is being asked.
+  let revealTick: OpenPatience
+
   /// The room for checked files held between their looks and their viewers' reads.
   let checkedFiles: CheckedFileBudget
 
@@ -161,10 +171,19 @@ public final class RoutedOpener {
   /// one, nothing opens from such a click.
   /// `patience` is how long it may take before the banner shows it, and `gather` how long the
   /// failures of files that waited are gathered before they are posted.
+  ///
+  /// `lookForReveal` and `showInFinder` serve a pane that asks to see a download in Finder. Without
+  /// them, the banner says that it could not be checked.
   public init(
     windows: WindowSet, declarations: [AppletTypeDeclaration],
     factories: [String: AppletSourceFactory], look: @escaping FileLooker,
     lookShown: @escaping FileLooker = { _, _ in .refused(.nothingThere) },
+    lookForReveal: @escaping RevealLooker = { _, _ in
+      .unchecked("uniterm has no way to look for it.")
+    },
+    showInFinder: @escaping FinderRevealer = { _ in .failed("") },
+    isAppActive: @escaping @MainActor () -> Bool = { NSApp.isActive },
+    revealTick: @escaping OpenPatience = RoutedOpener.quarterSecond,
     patience: @escaping OpenPatience = RoutedOpener.halfSecond,
     gather: @escaping OpenPatience = RoutedOpener.halfSecond,
     now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -198,6 +217,10 @@ public final class RoutedOpener {
     self.sheetSleeper = sheetSleeper
     self.look = look
     self.lookShown = lookShown
+    self.lookForReveal = lookForReveal
+    self.showInFinder = showInFinder
+    self.isAppActive = isAppActive
+    self.revealTick = revealTick
     self.patience = patience
     self.gather = gather
     self.now = now

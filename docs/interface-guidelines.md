@@ -112,6 +112,15 @@ An applet that needs something the app already has uses the shared one. It adds 
 - One open asks one question at a time. A file that waited takes its pane before the next question comes up.
 - A window too short for the banner and its panes grows while the banner shows, as far as the screen allows. It goes
   back after, keeping where the user moved it. A window the user resized is left as it is.
+- A command that shows a file in Finder asks the host with `revealDownload`, and looks at the file nowhere itself. Past
+  half a second the banner says `Still looking for the download "<name>".` in a row of its own, whose Cancel stops only
+  that. A found file that answers late takes Finder to the front only when the user has not moved on and uniterm is
+  still the active app. Otherwise the row offers Show in Finder. A user who moves on while a late `open` still runs
+  ends it, and gets the same offer. Only a missing file is said to be moved or deleted.
+  Any other failure of the check stays in the banner with the system's reason and Try Again. These rows outlive the
+  pane that asked.
+- uniterm shows a file in Finder by running `open -R` as a process it can end. AppKit's reveal reads the file on the
+  calling thread, so a drive that stopped answering would hold the app.
 
 ## Script and Program Interfaces
 

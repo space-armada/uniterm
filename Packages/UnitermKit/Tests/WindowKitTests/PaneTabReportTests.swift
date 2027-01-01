@@ -9,11 +9,6 @@ import XCTest
 @testable import BrowserApplet
 @testable import WindowKit
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// What the window does with an applet's tab report, against a real browser pane of 1,000 tabs.
 /// Each test counts the entries the report makes anyone read, and asserts a constant, never a time.
 /// The palette's wake is injected and left unfired, so the counts are the report handler's alone.
@@ -38,7 +33,7 @@ final class PaneTabReportTests: XCTestCase {
   override func setUpWithError() throws {
     let services = BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]))
 
     let tabs = (0..<Self.large).map {

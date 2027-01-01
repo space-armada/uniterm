@@ -1,6 +1,7 @@
 # Reveal Latest Download can hang uniterm when the download's drive stops answering
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31. See "Fix note 2026-12-31".
 **Estimate:** medium. Open design decisions: the route from the applet to the window's notice, what a late answer
 does once the user has moved on, the notice's words for a reveal, and what to do if the reveal call itself waits. See
 "Triage 2026-12-31"
@@ -264,3 +265,50 @@ The user answered on 2026-12-31, after the trace: the reveal runs `/usr/bin/open
 end, in place of `activateFileViewerSelecting`. uniterm then makes no call on the file, and a stuck reveal can be
 cancelled. Before it is built, two things are checked: that Finder selects the file, and that Finder comes forward as
 it does for the AppKit call. No design call is left open.
+
+## Checks of `open -R` 2026-12-31
+
+Both checks passed, so the reveal was built on it. They ran in a test VM with macOS 26.6.2, never on the user's Mac,
+and no committed test drives Finder.
+
+A throwaway Swift app made itself the active app, then called either `activateFileViewerSelecting` or
+`/usr/bin/open -R -- <path>` as a child process. The app reported the frontmost app before and after. A screenshot
+showed what Finder had selected, since Apple events to Finder are not allowed in the VM.
+
+- Selection: Finder selected the file, between two other files, for a plain name, for a name that begins with `-` and
+  holds a space and an accented letter, through a linked folder, and with a Finder window already on another file of
+  the folder. Through the link, both calls showed the link's target folder.
+- Coming forward: the probe app was active and in front before each call. Finder was in front after each call, the
+  same for both.
+- A missing file: `open` exited 1 and said on stderr that the file does not exist.
+- `--`: the man page does not mention it. `open` accepts it. Without it, a relative name that begins with `-` was
+  read as an option, and with it the file was revealed. uniterm passes an absolute path, and passes `--` anyway.
+
+uniterm's settings allow starting the process: the app sandbox is off, and the hardened runtime does not restrict it.
+
+## Fix note 2026-12-31
+
+Reveal Latest Download no longer touches the file in the applet. It asks the host, through the new required
+`AppletHost` method `applet(_:revealDownload:)`. The window looks for the file through the lookup helpers, with links
+followed, and shows it by running `/usr/bin/open -R`.
+
+What a user sees change:
+
+- A look or a reveal that takes more than half a second shows a row in the window's banner,
+  `Still looking for the download "<name>".`, with a Cancel that stops only that.
+- A file found after the user moved on, or switched to another app, is offered with Show in Finder and Dismiss.
+- A drive can stop answering after the look, and hold `open` itself. Once the row shows, a user who moves on or
+  switches apps ends that process with `SIGKILL`, and gets the same offer. The window looks every quarter second, and
+  ends the process only after two looks in a row, since `open` brings Finder forward a moment before it exits. Ending
+  `open` cannot take back a request it already sent to Finder.
+- A check that fails for another reason than a missing file says so with the system's reason, and offers Try Again.
+  Before, every failure said "moved or deleted".
+- When `open` itself fails, the status bar says `Could not show <name>.` followed by what the system said.
+
+Files, under `Packages/UnitermKit/Sources`: `AppletKit/Applet.swift`, `BrowserApplet/BrowserApplet.swift`,
+`BrowserApplet/BrowserServices.swift`, `BrowserModel/DownloadName.swift`, `WindowKit/RoutedOpener+Reveal.swift`,
+`WindowKit/FinderProcess.swift`, `WindowKit/RoutedOpener.swift`, `WindowKit/OpenWaits.swift`,
+`WindowKit/OpenWaitBanner.swift`, `WindowKit/HelperFileLooker.swift`, `WindowKit/PaneStatusHost.swift`, and
+`WindowKit/MainWindowController+Links.swift`. Also `App/AppDelegate.swift` and `docs/interface-guidelines.md`.
+
+No stuck drive was run. The tests hold the look and the reveal instead.

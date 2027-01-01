@@ -156,6 +156,11 @@ public enum DownloadMessage {
   public static func moved(_ name: String) -> String {
     "Could not show \(AddressDisplay.bounded(name)). It was moved or deleted."
   }
+
+  public static func notShown(_ name: String, reason: String) -> String {
+    "Could not show \(AddressDisplay.bounded(name)). \(AddressDisplay.bounded(reason))"
+      .trimmingCharacters(in: .whitespaces)
+  }
 }
 
 /// A page's own words, made fit for a question. A page chooses its tab title, so the dialog that

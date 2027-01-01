@@ -391,11 +391,11 @@ final class BrowserDownloadTests: XCTestCase {
 
   // MARK: Reveal
 
-  /// Catches a reveal that is offered with nothing to show, one that opens Finder in a test, and a
-  /// moved file that goes quiet. The command is unavailable with no finished download.
-  func testRevealLatestDownloadShowsTheNewestFileAndExplainsAMovedOne() async throws {
-    let revealer = FakeRevealer()
-    let harness = try await make(services: .testing(reveal: revealer))
+  /// Catches a reveal that is offered with nothing to show, and an applet that looks at the file
+  /// itself, on the main thread, where a drive that stopped answering holds the app. A removed file
+  /// is the host's to find, so the command says nothing and stays.
+  func testRevealLatestDownloadAsksTheHostAndLooksAtNothingItself() async throws {
+    let harness = try await make()
     defer { harness.stop() }
 
     let command = try XCTUnwrap(
@@ -406,34 +406,28 @@ final class BrowserDownloadTests: XCTestCase {
 
     harness.applet.revealLatestDownload()
 
-    XCTAssertEqual(revealer.revealed, [])
+    XCTAssertEqual(harness.host.recording.revealedDownloads, [])
 
     harness.applet.submit(address: harness.server.url("/file").absoluteString)
     await harness.host.until("the download is announced") { !harness.posts.isEmpty }
 
     XCTAssertTrue(command.isAvailable(harness.applet))
 
-    command.run(harness.applet)
-
     let file = try XCTUnwrap(harness.downloadsDirectory).appending(path: "report.txt")
-
-    XCTAssertEqual(revealer.revealed.map(\.lastPathComponent), ["report.txt"])
 
     harness.host.recording.forgetSent()
     try FileManager.default.removeItem(at: file)
     command.run(harness.applet)
 
-    XCTAssertEqual(revealer.revealed.count, 1)
     XCTAssertEqual(
-      harness.posts.map(\.text), ["Could not show report.txt. It was moved or deleted."])
-    XCTAssertEqual(harness.posts.map(\.level), [.warning])
+      harness.host.recording.revealedDownloads.map(\.lastPathComponent), ["report.txt"])
+    XCTAssertEqual(harness.posts.map(\.text), [])
     XCTAssertTrue(command.isAvailable(harness.applet))
   }
 
   /// Catches a reveal of an older file once a newer one finishes.
   func testRevealPicksTheNewestFinishedFile() async throws {
-    let revealer = FakeRevealer()
-    let harness = try await make(services: .testing(reveal: revealer))
+    let harness = try await make()
     defer { harness.stop() }
 
     for _ in 0..<2 {
@@ -444,7 +438,8 @@ final class BrowserDownloadTests: XCTestCase {
 
     harness.applet.revealLatestDownload()
 
-    XCTAssertEqual(revealer.revealed.map(\.lastPathComponent), ["report 2.txt"])
+    XCTAssertEqual(
+      harness.host.recording.revealedDownloads.map(\.lastPathComponent), ["report 2.txt"])
   }
 
   // MARK: Page-made downloads

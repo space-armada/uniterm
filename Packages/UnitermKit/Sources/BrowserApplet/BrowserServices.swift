@@ -6,23 +6,6 @@ import DirectoryResolution
 import OSLog
 import Preferences
 
-/// Shows a file in Finder. The browser never calls `NSWorkspace` for it, so a test supplies one that
-/// opens nothing.
-@MainActor
-public protocol FileRevealing: AnyObject {
-  func reveal(_ url: URL)
-}
-
-/// The system's own Finder reveal.
-@MainActor
-public final class WorkspaceFileRevealer: FileRevealing {
-  public init() {}
-
-  public func reveal(_ url: URL) {
-    NSWorkspace.shared.activateFileViewerSelecting([url])
-  }
-}
-
 /// What the host gives each browser pane when it builds one. Every construction site passes the
 /// same ones, so a restored pane and a new one cannot differ.
 ///
@@ -55,9 +38,6 @@ public struct BrowserServices {
 
   /// What Save Tabs As waits on while its folder is looked up. A test replaces it.
   var panelWait: PanelWait = DirectoryResolver.twoSeconds
-
-  /// Shows a finished download in Finder.
-  public var reveal: any FileRevealing
 
   /// The file work of a download, run off the main thread.
   public var downloadFiles: DownloadFileOperations
@@ -119,7 +99,7 @@ public struct BrowserServices {
   public init(
     searchEngine: @escaping @MainActor () -> SearchEngine, hsts: HSTSStore,
     contentBlocking: ContentBlockingCatalog = ContentBlockingCatalog(),
-    downloadsDirectory: @escaping @MainActor () -> URL?, reveal: any FileRevealing,
+    downloadsDirectory: @escaping @MainActor () -> URL?,
     downloadFiles: DownloadFileOperations = .live,
     downloadSweeper: DownloadSweeper = DownloadSweeper(),
     downloadCancelGrace: Duration = .seconds(30),
@@ -134,7 +114,6 @@ public struct BrowserServices {
     self.hsts = hsts
     self.contentBlocking = contentBlocking
     self.downloadsDirectory = downloadsDirectory
-    self.reveal = reveal
     self.downloadFiles = downloadFiles
     self.downloadSweeper = downloadSweeper
     self.downloadCancelGrace = downloadCancelGrace
@@ -215,7 +194,6 @@ extension BrowserServices {
       searchEngine: searchEngine, hsts: store, contentBlocking: catalog,
       downloadsDirectory: {
         FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-      },
-      reveal: WorkspaceFileRevealer())
+      })
   }
 }

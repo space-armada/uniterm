@@ -9,11 +9,6 @@ import XCTest
 @testable import BrowserApplet
 @testable import WindowKit
 
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
-}
-
 /// What the command palette's tab work costs as one browser pane grows. Each row prints
 /// milliseconds and asserts counts, never times. The printed numbers go in the proposal's As built
 /// block, where a later change compares against them.
@@ -86,7 +81,7 @@ final class PaletteCostTests: XCTestCase {
   private func measure(_ count: Int) throws {
     let services = BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]))
     let store = WKWebsiteDataStore.nonPersistent()
 

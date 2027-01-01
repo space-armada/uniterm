@@ -179,6 +179,11 @@ extension RoutedOpener {
     try? await Task.sleep(for: .milliseconds(500))
   }
 
+  /// How often a reveal that takes long looks at whether the user moved on.
+  public static let quarterSecond: OpenPatience = {
+    try? await Task.sleep(for: .milliseconds(250))
+  }
+
   /// What the drive of `path` is called in the banner, or nil on the startup disk and where no name
   /// is known.
   private func driveName(_ path: String) -> String? { reads.driveName(of: path) }

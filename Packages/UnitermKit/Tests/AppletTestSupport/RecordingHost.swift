@@ -240,6 +240,13 @@ public final class RecordingHost: AppletHost {
     openedFiles.append(file)
   }
 
+  /// The downloads the applet asked the host to show in Finder, in order. Nothing is shown.
+  public private(set) var revealedDownloads: [URL] = []
+
+  public func applet(_ applet: any Applet, revealDownload file: URL) {
+    revealedDownloads.append(file)
+  }
+
   /// Stands for the window's check of a shown path. A test holds or fails it here, and false means
   /// the check found nothing to open.
   public var checkShownPath: (String) async -> Bool = { _ in true }

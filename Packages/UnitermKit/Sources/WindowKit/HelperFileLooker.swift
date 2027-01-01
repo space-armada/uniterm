@@ -18,6 +18,39 @@ public enum HelperFileLooker {
     { file, again in await look(atShown: file, again: again, over: pool) }
   }
 
+  /// A looker for a download to show in Finder. Only what is there is asked, with every link
+  /// followed, and nothing is opened.
+  public static func revealLooker(over pool: LookupPool) -> RevealLooker {
+    { file, again in await look(toReveal: file, again: again, over: pool) }
+  }
+
+  private static func look(toReveal file: URL, again: Bool, over pool: LookupPool) async
+    -> RevealLook
+  {
+    guard let path = LookupPath(file.path) else { return .unchecked(systemReason(EINVAL)) }
+
+    let answer = await pool.answer(
+      .info(path, followsLink: true), for: .noPane, skippingRestartWait: again)
+
+    switch answer {
+    case .yes(.info):
+      return .there
+
+    case .no(.posix(let code)):
+      return refusal(for: .posix(code)) == .missing ? .missing : .unchecked(systemReason(code))
+
+    case .unchecked(let reason):
+      return .unchecked(reason.message)
+
+    case .yes, .no:
+      return .unchecked(LookupUnchecked.failed(EPROTO).message)
+    }
+  }
+
+  private static func systemReason(_ code: Int32) -> String {
+    "\(String(cString: strerror(code)))."
+  }
+
   private static func look(atShown file: URL, again: Bool, over pool: LookupPool) async -> FileLook
   {
     let expected = PrivateAliases.expanded(file.path)

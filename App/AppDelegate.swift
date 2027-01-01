@@ -918,6 +918,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windows: windows, declarations: BuiltInApplets.declarations, factories: sourceFactories,
       look: Self.makeFileLooker(debugEnvironment, looking: lookupPool),
       lookShown: HelperFileLooker.shown(over: lookupPool),
+      lookForReveal: HelperFileLooker.revealLooker(over: lookupPool),
+      showInFinder: FinderProcess.revealer(),
       preparations: preparations, tabbedTypes: BuiltInApplets.filesAsTabs,
       pageLoadingTypes: BuiltInApplets.pageLoadingTypes,
       store: SavedChoiceStore(defaults: defaults))

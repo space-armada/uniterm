@@ -157,7 +157,7 @@ final class ExecPaneFixture {
   private var browserServices: BrowserServices {
     BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]),
       savePanel: browserSavePanel ?? SystemSavePanel.begin)
   }
@@ -1286,9 +1286,4 @@ private final class Turns {
     pending = []
     for body in bodies { body() }
   }
-}
-
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
 }

@@ -70,7 +70,7 @@ final class BrowserWindowTests: XCTestCase {
   private static func services(savePanel: @escaping SavePanelPresenter) -> BrowserServices {
     BrowserServices(
       searchEngine: { .duckDuckGo }, hsts: HSTSStore(), downloadsDirectory: { nil },
-      reveal: NoReveal(), capabilities: BrowserCapabilities.shipped,
+      capabilities: BrowserCapabilities.shipped,
       privateCapabilities: PrivateCapabilityReport(available: [.userGestureScript]),
       savePanel: savePanel)
   }
@@ -948,11 +948,6 @@ private final class OlderBrowser: FakeApplet, AppletCommandHandling {
 
     return .immediate(.object([:]))
   }
-}
-
-@MainActor
-private final class NoReveal: FileRevealing {
-  func reveal(_ url: URL) {}
 }
 
 extension ScriptPaneReference {

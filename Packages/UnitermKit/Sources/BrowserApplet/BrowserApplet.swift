@@ -1886,17 +1886,12 @@ public final class BrowserApplet: Applet, TabOpening, URLTabOpening, GroupMarked
   /// Whether a finished download is there to reveal.
   var hasFinishedDownload: Bool { downloads.latest != nil }
 
-  /// Shows the newest finished download in Finder. A file that was moved or deleted gets a
-  /// message instead, and the command stays, so the user hears why.
+  /// Asks the host to show the newest finished download in Finder. The host does the looking, so
+  /// nothing here touches the file, and the command stays whatever the host finds.
   func revealLatestDownload() {
     guard !closed, let latest = downloads.latest else { return }
 
-    guard FileManager.default.fileExists(atPath: latest.url.path(percentEncoded: false)) else {
-      deliverDownload(.warning, DownloadMessage.moved(latest.name))
-      return
-    }
-
-    services.reveal.reveal(latest.url)
+    host?.applet(self, revealDownload: latest.url)
   }
 
   func tab(_ tab: BrowserTab, historyButton: BrowserWebView.HistoryButton) {
