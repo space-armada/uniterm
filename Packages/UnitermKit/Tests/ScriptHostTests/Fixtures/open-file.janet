@@ -6,7 +6,7 @@
 (assert (= (made :new-pane) true) "a pane the open made says so")
 (assert (= (made :pane-id) "p:99@7") "the new pane names itself")
 
-(def tab (uniterm/open-file "/synthetic/notes.txt" :pane "p:1"))
+(def tab (uniterm/open-file "/synthetic/notes.txt" :pane-id "p:1"))
 
 (assert (= (tab :outcome) "opened") "the tab open says it opened")
 (assert (nil? (tab :new-pane)) "a tab in a named pane is no new pane")

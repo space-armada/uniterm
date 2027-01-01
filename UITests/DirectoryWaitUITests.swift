@@ -5,10 +5,18 @@ import XCTest
 /// folder, so the folder itself is a real one the shell can enter.
 @MainActor
 final class DirectoryWaitUITests: UnitermUITestCase {
-  private func makeFolder() throws -> URL {
+  /// Makes an empty folder at a path that is the same in every run, since a review screenshot shows
+  /// the whole path. Each caller passes its own `name`. A run that crashed can leave the folder or
+  /// its release file behind, so both are cleared first.
+  private func makeFolder(_ name: String) throws -> URL {
     let folder = URL(fileURLWithPath: NSTemporaryDirectory())
-      .appendingPathComponent("uniterm-stalled-\(UUID().uuidString.prefix(8))", isDirectory: true)
+      .appendingPathComponent("uniterm-stalled-\(name)", isDirectory: true)
       .resolvingSymlinksInPath()
+
+    for path in [folder.path, folder.path + ".release"]
+    where FileManager.default.fileExists(atPath: path) {
+      try FileManager.default.removeItem(atPath: path)
+    }
 
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
@@ -38,7 +46,7 @@ final class DirectoryWaitUITests: UnitermUITestCase {
   /// leave it waiting. Only the button starts the shell, in the home folder, with the typed text
   /// never run.
   func testANewTabWaitsOnAStalledFolderUntilTheButtonStartsHome() throws {
-    let folder = try makeFolder()
+    let folder = try makeFolder("new-tab")
     let home = String(cString: getpwuid(getuid())!.pointee.pw_dir)
 
     let app = launchApp(environment: ["UNITERM_TEST_STALLED_DIRECTORY": folder.path])
@@ -90,7 +98,8 @@ final class DirectoryWaitUITests: UnitermUITestCase {
   /// review screenshot in each appearance.
   func testAFolderThatCouldNotBeCheckedKeepsTheTabWaitingUntilTryAgain() throws {
     for appearance in ["light", "dark"] {
-      let folder = try makeFolder()
+      // The second launch restores the first one's tabs, so its folder must not be theirs.
+      let folder = try makeFolder("unchecked-\(appearance)")
       let release = folder.path + ".release"
       addTeardownBlock { try? FileManager.default.removeItem(atPath: release) }
 
@@ -140,7 +149,7 @@ final class DirectoryWaitUITests: UnitermUITestCase {
   /// Catches an open panel that waits on a folder that does not answer, or one that opens in it. The
   /// panel opens in the home folder, and the status bar names the folder that did not answer.
   func testTheOpenPanelFallsBackToHomeWhenItsFolderDoesNotAnswer() throws {
-    let folder = try makeFolder()
+    let folder = try makeFolder("open-panel")
     let home = String(cString: getpwuid(getuid())!.pointee.pw_dir)
 
     let app = launchApp(environment: ["UNITERM_TEST_STALLED_DIRECTORY": folder.path])

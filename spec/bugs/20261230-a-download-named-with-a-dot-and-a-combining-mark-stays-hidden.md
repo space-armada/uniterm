@@ -150,3 +150,8 @@ Beside this bug, each in need of a file of its own before this one closes: `spli
 so `x<U+0D4E>.pdf` numbers as `x<U+0D4E>.pdf 2`; `WindowKit/Screenshots/ScreenshotNaming.swift`, line 56, has the same
 leading trim, with its reach not checked; and `isInvisible` says it covers "scalars that show nothing", while U+FE0F
 and U+034F pass through it anywhere in a name.
+
+## Decided 2026-12-31, on a mark left at the start
+
+The user answered on 2026-12-31: the mark is kept. Only dots and spaces are trimmed, by scalar and at both ends. No
+design call is left open.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report how often a pull request's CI run fails on its first attempt, and what failed.
+"""Report how a pull request's CI run ends on its first attempt, and what failed.
 
 It reads GitHub's records of the `ci` workflow's pull request runs created inside a window. Answers are
 kept under .build and read once. A finished run's jobs and logs never change. GitHub stops serving old
@@ -10,6 +10,11 @@ are counted apart and left out of the figures.
 
 The unit is a run, which is one push to a pull request. Its first try is attempt 1. A rerun of the
 same commit is a later attempt of the same run. A failure fixed by a new push is a new run.
+
+A first try passed, got no runner for a job, ran and failed, or was cancelled by a newer push. GitHub
+ends the last two of these and a job past its time limit alike, as cancelled, and only the job's
+annotations say which it was. A test is named only for its own failure, so a job cut off as a whole
+names none of the tests it was running.
 """
 
 import argparse
@@ -28,11 +33,33 @@ PACKAGE = os.path.join(ROOT, "Packages", "UnitermKit")
 
 FAILED = ("failure", "timed_out")
 
+# What GitHub attaches to a job it ends as cancelled.
+NO_RUNNER = "The job was not acquired by Runner"
+NEWER_PUSH = "Canceling since a higher priority waiting request"
+TIME_LIMIT = "The job has exceeded the maximum execution time of"
+
+# The rows of a first try. A run goes in the first row that fits, in the order first_try_row asks.
+PASSED, UNSTARTED, FAILED_ROW, PUSHED = "passed", "no runner", "ran and failed", "cancelled by a push"
+NO_ROW = "none of those four"
+
 # A pull request's code decides what its job logs hold, so a log can carry terminal control sequences.
 # Everything from a log or from GitHub that the report prints passes through plain() first.
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
-FAILED_TEST = re.compile(r"Test Case '-\[(\S+) (\S+)\]' failed|error: -\[(\S+) (\S+)\]")
+# A test's own failure: an assertion, or passing the limit for one test. xcodebuild says the latter of a
+# UI test, and run-swift-tests.sh of a package test.
+FAILED_TEST = re.compile(
+    r"Test Case '-\[(\S+) (\S+)\]' (?:failed|exceeded execution time allowance)"
+    r"|error: -\[(\S+) (\S+)\]"
+    r"|run-swift-tests: -\[(\S+) (\S+)\] has run for "
+)
+# A test in the list xcodebuild prints under "Failing tests:", after the log's timestamp.
+LISTED_TEST = re.compile(r"(?:\S+Z)?\s+(?:\w+\.)*?(\w+)\.(\w+)\(\)\s*")
+TEST_CASE = re.compile(r"Test Case '-\[(\S+) (\S+)\]' (started|passed|failed|skipped)")
+# swift test's line for a test process that a signal ended.
+PROCESS_DIED = re.compile(r"error: (?:Process .* e|E)xited with unexpected signal code (\d+)")
+# SIGINT and SIGTERM ask a process to stop, as a cancelled or cut-off job does, so no test is to blame.
+ASKED_TO_STOP = ("2", "15")
 
 
 def parse_args():
@@ -151,10 +178,38 @@ def fresh_jobs(github, run):
             seen.add(key)
 
             job["minutes"] = (moment(job["completed_at"]) - moment(job["started_at"])).total_seconds() / 60
-            job["macos"] = any("macos" in label for label in job["labels"])
+            job["macos"] = any("macos" in label or "getmac" in label for label in job["labels"])
+            # A job cancelled before it got a runner used no machine.
+            job["ran"] = job["conclusion"] != "cancelled" or bool(job.get("runner_id") or job.get("steps"))
+
+            # The first listing of a job is the one that holds its annotations.
+            said = cancellation(github, job) if job["conclusion"] == "cancelled" and job["name"] != "ci" else []
+            job["unstarted"] = not job["ran"] and any(NO_RUNNER in message for message in said)
+            job["pushed"] = any(NEWER_PUSH in message for message in said)
+            job["failed"] = job["conclusion"] in FAILED or any(message.startswith(TIME_LIMIT) for message in said)
             fresh.append(job)
         attempts.append(fresh)
     return attempts
+
+
+def cancellation(github, job):
+    """The messages GitHub attached to a cancelled job."""
+    listed = github.json(f"check-runs/{job['id']}/annotations?per_page=100", f"annotations-{job['id']}.json")
+    return [annotation["message"] or "" for annotation in listed]
+
+
+def first_try_row(jobs):
+    """The row of an attempt 1. The ci job only gathers the others' results, so alone it says nothing."""
+    others = [job for job in jobs if job["name"] != "ci"]
+    if any(job["failed"] for job in others):
+        return FAILED_ROW
+    if any(job["unstarted"] for job in others):
+        return UNSTARTED
+    if any(job["pushed"] for job in others):
+        return PUSHED
+    if all(job["conclusion"] == "success" for job in jobs):
+        return PASSED
+    return NO_ROW
 
 
 def wall_minutes(jobs):
@@ -170,10 +225,41 @@ def short(name):
 
 
 def failing_tests(log):
-    tests = set()
-    for match in FAILED_TEST.finditer(log):
-        tests.add(f"{short(match.group(1) or match.group(3))}/{match.group(2) or match.group(4)}")
-    return tests
+    """The tests a job's log names for their own failure.
+
+    Besides the failed ones, that is a test that started, never finished, and was running when its
+    process died. A test still running when its whole step or job ended is not named.
+    """
+    tests, finished, died = set(), set(), set()
+    running, listing = None, False
+
+    for line in log.split("\n"):
+        if listing:
+            listed = LISTED_TEST.fullmatch(line)
+            if listed:
+                tests.add(f"{listed.group(1)}/{listed.group(2)}")
+                continue
+        listing = line.rstrip().endswith("Failing tests:")
+
+        for match in FAILED_TEST.finditer(line):
+            suite, test = (group for group in match.groups() if group)
+            tests.add(f"{short(suite)}/{test}")
+
+        case = TEST_CASE.search(line)
+        if case:
+            name = f"{short(case.group(1))}/{case.group(2)}"
+            if case.group(3) == "started":
+                running = name
+            else:
+                finished.add(name)
+                running = None
+
+        death = PROCESS_DIED.search(line)
+        if death and death.group(1) not in ASKED_TO_STOP and running:
+            died.add(running)
+            running = None
+
+    return tests | (died - finished)
 
 
 # ci-select.py and check-helper-launches.py load PACKAGE, package_targets, and reach_of from this
@@ -229,28 +315,53 @@ def main():
     with ThreadPoolExecutor(6) as pool:
         attempts_of = dict(zip((run["id"] for run in runs), pool.map(lambda run: fresh_jobs(github, run), runs)))
 
-    # A run that only changed documents skips the test jobs, so it says nothing about a first try.
-    runs = [run for run in runs if any(job["name"].startswith("app") for job in attempts_of[run["id"]][0])]
-    subsets = [run for run in runs if any("subset" in job["name"] for job in attempts_of[run["id"]][0])]
+    # The attempt that first reaches the test jobs can be a rerun, so every attempt is asked.
+    def every_job(run):
+        return [job for attempt in attempts_of[run["id"]] for job in attempt]
+
+    subsets = [run for run in runs if any("subset" in job["name"] for job in every_job(run))]
     runs = [run for run in runs if run not in subsets]
+    reached = [run for run in runs if any(job["name"].startswith("app") and job["ran"] for job in every_job(run))]
+
+    # A run that only changed documents skips the test jobs with nothing lost, so it is not counted.
+    never_started = [
+        run for run in runs if run not in reached and any(job["conclusion"] != "success" for job in every_job(run))
+    ]
+    runs = reached
     if not runs:
         sys.exit("No pull request run in the window ran the full test jobs.")
 
-    def first_failed(run):
-        return any(job["conclusion"] in FAILED for job in attempts_of[run["id"]][0])
-
+    row_of = {run["id"]: first_try_row(attempts_of[run["id"]][0]) for run in runs}
+    rows = collections.Counter(row_of.values())
     green = [run for run in runs if run["conclusion"] == "success"]
     clean = [run for run in green if run["run_attempt"] == 1]
     rerun_green = [run for run in green if run["run_attempt"] > 1]
-    failed_first = [run for run in runs if first_failed(run)]
+    failed_first = [run for run in runs if row_of[run["id"]] == FAILED_ROW]
+    failed_then_passed = [run for run in failed_first if run["conclusion"] == "success"]
+
+    # The real failure rate covers the first tries that could be judged, which are those where no job
+    # was cancelled before it got a runner.
+    judged = [
+        run for run in runs
+        if row_of[run["id"]] in (PASSED, FAILED_ROW) and all(job["ran"] for job in attempts_of[run["id"]][0])
+    ]
+    real = sum(1 for run in judged if row_of[run["id"]] == FAILED_ROW)
 
     print(f"Window: {args.since} to {args.until}")
     print(f"Pull request runs that ran the test jobs: {len(runs)}")
     if subsets:
         print(f"  left out, since they ran a subset of the tests: {len(subsets)}")
+    if never_started:
+        print(f"  left out, since their test jobs never started: {len(never_started)}")
     print(f"  ended: {dict(collections.Counter(plain(run['conclusion']) for run in runs))}")
-    print(f"  first try failed: {len(failed_first)} of {len(runs)} ({len(failed_first) / len(runs):.0%})")
-    print(f"  failed, then passed on a rerun of the same commit: {len(rerun_green)} ({len(rerun_green) / len(runs):.0%})")
+    print("  first tries:")
+    for row in (PASSED, UNSTARTED, FAILED_ROW, PUSHED, NO_ROW):
+        if rows[row] or row != NO_ROW:
+            print(f"    {row}: {rows[row]} of {len(runs)} ({rows[row] / len(runs):.0%})")
+    rate = f" ({real / len(judged):.0%})" if judged else ""
+    print(f"  real failures: {real} of the {len(judged)} first tries where every job got a runner{rate}")
+    print(f"  failed, then passed on a rerun of the same commit: {len(failed_then_passed)} "
+          f"({len(failed_then_passed) / len(runs):.0%})")
     print(f"  attempts of the runs that ended green: {sorted(collections.Counter(run['run_attempt'] for run in green).items())}")
 
     print("\nMinutes:")
@@ -267,17 +378,24 @@ def main():
         ]
         print(f"  a passing `{prefix}` job: {summary(passed)}")
 
-    reruns = [attempt for run in runs for attempt in attempts_of[run["id"]][1:] if attempt]
+    # A rerun in which only the gathering job got a runner reran nothing.
+    reruns = [
+        [job for job in attempt if job["ran"]]
+        for run in runs
+        for attempt in attempts_of[run["id"]][1:]
+        if any(job["ran"] and job["name"] != "ci" for job in attempt)
+    ]
     print(f"  wall time of one rerun: {summary([wall_minutes(attempt) for attempt in reruns])}")
     print(f"  macOS runner minutes of one rerun: {summary([sum(job['minutes'] for job in attempt if job['macos']) for attempt in reruns])}")
     to_green = [wall_minutes([job for attempt in attempts_of[run["id"]] for job in attempt]) for run in rerun_green]
     print(f"  first start to green, for a run that needed a rerun: {summary(to_green)}")
 
-    every = [job for run in runs for attempt in attempts_of[run["id"]] for job in attempt if job["macos"]]
+    every = [job for run in runs for job in every_job(run) if job["macos"] and job["ran"]]
     total = sum(job["minutes"] for job in every)
     in_reruns = sum(job["minutes"] for attempt in reruns for job in attempt if job["macos"])
-    in_failed = sum(job["minutes"] for job in every if job["conclusion"] in FAILED)
-    print(f"  macOS runner minutes: {total:.0f}, {in_reruns / total:.0%} in reruns, {in_failed / total:.0%} in jobs that failed")
+    in_failed = sum(job["minutes"] for job in every if job["failed"])
+    shares = f", {in_reruns / total:.0%} in reruns, {in_failed / total:.0%} in jobs that failed" if total else ""
+    print(f"  macOS runner minutes: {total:.0f}{shares}")
 
     # Which tests failed, and on how many branches.
     failed_jobs = [
@@ -285,7 +403,7 @@ def main():
         for run in runs
         for attempt in attempts_of[run["id"]]
         for job in attempt
-        if job["conclusion"] in FAILED and job["name"] != "ci"
+        if job["failed"] and job["name"] != "ci"
     ]
     with ThreadPoolExecutor(6) as pool:
         logs = list(pool.map(lambda pair: github.log(pair[1]["id"]), failed_jobs))
@@ -319,12 +437,12 @@ def main():
     # A failed first try is a proven flake when the same commit later passed. It is a likely flake
     # when every test it failed also failed on another branch. The rest failed a test only their own
     # branch failed, or a job that named no test.
-    proven = likely = own = 0
+    proven, likely, own = len(failed_then_passed), 0, 0
     for run in failed_first:
         tests = tests_of_run[run["id"]]
         if run["conclusion"] == "success":
-            proven += 1
-        elif tests and run["id"] not in unnamed_runs and all(len(branches_of[test]) >= 2 for test in tests):
+            continue
+        if tests and run["id"] not in unnamed_runs and all(len(branches_of[test]) >= 2 for test in tests):
             likely += 1
         else:
             own += 1

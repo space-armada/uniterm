@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Created:** 2026-12-28
-**Updated:** 2026-12-28
+**Updated:** 2026-12-31
 
 ## Dependencies
 
@@ -234,7 +234,48 @@ happen there.
 
 ## Design Decisions (Open)
 
-None.
+### Whether uniterm keeps holding an open file of a frozen SMB share
+
+Added 2026-12-31; see Decision Log. The question comes from
+[uniterm cannot finish quitting while a read is stuck on an SMB share](../bugs/20261228-uniterm-cannot-finish-quitting-while-a-read-is-stuck-on-smb.md).
+It is not answered here. The three quit tests it waited on ran on 2026-12-31, once on each of two SMB servers in the
+test VM. Their results are in the bug file, under "Quit tests, 2026-12-31".
+
+This proposal does not say whether uniterm still receives, checks, and closes the open file once a helper reads it.
+Two records pull apart:
+
+- UTERM-089 "The helper passes an opened file to uniterm already open", decided by the user on 2026-12-25, has the
+  helper pass the open file to uniterm. It says a later read or close there can still block. uniterm's own `fstat`
+  and `close` of such a file run in the app, in `LookupFileChecks` and `LookupFileCloser` of
+  `LookupWire/LookupFile.swift`. UTERM-089 records both calls blocked on a frozen SMB share.
+- "Every file call of uniterm's own moves" above, decided by the user on 2026-12-28, moves any call that uniterm's
+  own code makes on a file the user chose. Read literally, that covers `fstat` and `close`.
+
+So moving the reads alone may still leave uniterm unable to quit. Whether it does has not been tried. The three tests
+run against a frozen SMB server, with uniterm as the file's only holder:
+
+- A quit with only a `close` stuck.
+- A quit with only a file check stuck.
+- A quit with nothing stuck, while uniterm still holds an open file of the share, such as a file that waits for its
+  turn to read. The kernel closes it as the process ends, and the last `close` of a file blocks on a frozen SMB
+  share.
+
+Their results are recorded in the bug file. Until they are, the decision of 2026-12-25 stands: the helper passes the
+open file to uniterm.
+
+The candidates:
+
+- uniterm keeps receiving, checking, and closing the open file, as UTERM-089 decided.
+- uniterm keeps the open file, and its `fstat` and `close` calls move to a helper. This is not enough if the third
+  test holds the quit.
+- uniterm holds no descriptor of a file on another volume. This narrows the decision of 2026-12-25. The reading
+  helper must then still get the same file that was checked. Opening it again by path brings back the swap that
+  decision closed, and this proposal names no mechanism for it.
+
+The bug file's critique of 2026-12-30 recommends the third, and says the call is the user's. No answer is recorded.
+
+M2, M3, and M4 check a quit with a read stuck. None checks a quit with only an `fstat` or a `close` stuck, or with an
+open file held and nothing stuck. The answer says which milestone checks them.
 
 ## Risks
 
@@ -335,11 +376,16 @@ None.
 - 2026-12-28: The user approved 3.2 and accepted the proposal.
 - 2026-12-28 (new-proposal): ADR candidate, "An interrupted write never leaves a user's file damaged, and an unknown
   outcome is reported as unknown". Undecided.
+- 2026-12-31: "Whether uniterm keeps holding an open file of a frozen SMB share" is added as an open question.
+  "Design Decisions (Open)" said "None." before. The user answered that three quit tests run first, in the test VM
+  against an SMB server set up inside it, and that the decision of 2026-12-25 in UTERM-089 stands until their result
+  is in. The tests ran later that day, and the bug file holds their results. The question is still open.
 
 ## References
 
 - ADR-05 P4, ADR-07 P2, ADR-08 P1, ADR-10 C1 and P2, ADR-11 P1, and ADR-14 P11: what a helper may do, and what the
   design has to state.
+- [uniterm cannot finish quitting while a read is stuck on an SMB share](../bugs/20261228-uniterm-cannot-finish-quitting-while-a-read-is-stuck-on-smb.md)
 - [Reading a driver package on a dead drive holds a shared thread](../bugs/20261227-reading-a-driver-package-on-a-dead-drive-holds-a-shared-thread.md)
 - [A drive that stops answering just before a driver starts freezes uniterm](../bugs/20261226-a-drive-that-stops-answering-just-before-a-driver-starts-freezes-uniterm.md)
 - [A dead network drive can freeze uniterm when the Apple menu fills](../bugs/20261225-a-dead-network-drive-can-freeze-uniterm-when-the-apple-menu-fills.md)

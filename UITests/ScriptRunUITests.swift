@@ -169,7 +169,7 @@ final class ScriptRunUITests: UnitermUITestCase {
       (def own ((uniterm/list-windows) 0))
       (def made (uniterm/open-file "\(project.path)"))
       (def viewer (uniterm/open-pane :text-viewer (own :pane-id) :control :remote-controlled))
-      (def tab (uniterm/open-file "\(notes.path)" :pane (viewer :pane-id)))
+      (def tab (uniterm/open-file "\(notes.path)" :pane-id (viewer :pane-id)))
 
       (print "folder " (made :outcome) " " (made :new-pane))
       (print "file " (tab :outcome) " " (= (tab :pane-id) (viewer :pane-id)))

@@ -814,7 +814,7 @@ final class FormSpecTests: XCTestCase {
     let result = FormOutcome.submitted(
       submission: Int(ScriptProtocol.maxID), action: "x", answers: answers
     )
-    .scriptValue(form: ScriptProtocol.maxID, spec: spec)!
+    .scriptValue(form: FormHandle.text(ScriptProtocol.maxID), spec: spec)!
     let bytes = try result.encoded()
 
     XCTAssertLessThanOrEqual(bytes.count, ScriptProtocol.maxReplyPayload)
@@ -827,6 +827,59 @@ final class FormSpecTests: XCTestCase {
     for value in fields.values { XCTAssertEqual(value, .string(full)) }
   }
 
+  /// Catches a result budget that measures a handle other than the longest one a form can have. A
+  /// shorter one would accept a form whose result does not fit, and a longer one would refuse a form
+  /// that fits. The spec fills the reply to the byte, a choice's value giving the last steps.
+  func testTheResultBudgetCountsTheLongestHandleToTheByte() throws {
+    func form(full: Int, last: Int, value: Int) -> String {
+      var items = (0..<full).map { #"{"id": "q\#($0)", "text": "t", "type": "text"}"# }
+
+      items.append(
+        #"{"id": "l", "text": "t", "type": "text", "validate": {"maxLength": \#(last)}}"#)
+      items.append(
+        #"{"id": "c", "text": "t", "type": "choice", "choices": [{"value": "\#(String(repeating: "v", count: value))"}]}"#
+      )
+
+      return #"{"items": [\#(items.joined(separator: ","))]}"#
+    }
+
+    func largest(_ range: ClosedRange<Int>, _ reads: (Int) -> Bool) -> Int {
+      range.reversed().first(where: reads) ?? range.lowerBound
+    }
+
+    let full = largest(0...(FormLimits.maxItems - 2)) {
+      (try? decodeSpec(form(full: $0, last: 1, value: 1))) != nil
+    }
+    let last = largest(1...(FormLimits.maxTextAnswerBytes / 4)) {
+      (try? decodeSpec(form(full: full, last: $0, value: 1))) != nil
+    }
+    let value = largest(1...FormLimits.maxChoiceBytes) {
+      (try? decodeSpec(form(full: full, last: last, value: $0))) != nil
+    }
+
+    XCTAssertEqual(
+      refusal(form(full: full, last: last, value: value + 1))?.field, "items[\(full + 1)]")
+
+    let spec = try decodeSpec(form(full: full, last: last, value: value))
+    let answers = Dictionary(
+      uniqueKeysWithValues: spec.questions.map { question in
+        let answer =
+          question.id == "c"
+          ? FormAnswer.choice(.value(String(repeating: "v", count: value)))
+          : .text(String(repeating: "x", count: question.answerByteLimit))
+
+        return (question.id, answer)
+      })
+    let bytes = try FormOutcome.submitted(
+      submission: Int(ScriptProtocol.maxID),
+      action: String(repeating: "x", count: FormLimits.maxIDBytes), answers: answers
+    )
+    .scriptValue(form: FormHandle.text(ScriptProtocol.maxID), spec: spec)!
+    .encoded()
+
+    XCTAssertEqual(bytes.count, FormLimits.maxResultBytes)
+  }
+
   /// The answers record is a reply record, so the spec's question count meets the encoder's field
   /// cap and every id is a legal key.
   func testAFormOfEveryQuestionTheCapAllowsFitsOneReply() throws {
@@ -837,7 +890,7 @@ final class FormSpecTests: XCTestCase {
     let answers = Dictionary(
       uniqueKeysWithValues: spec.questions.map { ($0.id, FormAnswer.number("-9007199254740991")) })
     let bytes = try FormOutcome.submitted(submission: 1, action: "ok", answers: answers)
-      .scriptValue(form: 1, spec: spec)!.encoded()
+      .scriptValue(form: "h1", spec: spec)!.encoded()
 
     XCTAssertLessThanOrEqual(bytes.count, ScriptProtocol.maxReplyPayload)
   }
@@ -850,18 +903,19 @@ final class FormSpecTests: XCTestCase {
     XCTAssertEqual(
       FormOutcome.submitted(
         submission: 1, action: "ok", answers: ["a": .number("-3"), "b": .text("hi")]
-      ).scriptValue(form: 7, spec: spec),
+      ).scriptValue(form: "h7", spec: spec),
       .record([
-        "form": .integer(7), "submission": .integer(1), "action": .string("ok"),
+        "form": .string("h7"), "submission": .integer(1), "action": .string("ok"),
         "answers": .record(["a": .number(-3), "b": .string("hi"), "c": .null]),
       ]))
     XCTAssertEqual(
-      FormOutcome.cancelled(action: "cancel").scriptValue(form: 7, spec: spec),
-      .record(["form": .integer(7), "outcome": .string("cancelled"), "action": .string("cancel")]))
+      FormOutcome.cancelled(action: "cancel").scriptValue(form: "h7", spec: spec),
+      .record(["form": .string("h7"), "outcome": .string("cancelled"), "action": .string("cancel")])
+    )
     XCTAssertEqual(
-      FormOutcome.dismissed.scriptValue(form: 7, spec: spec),
-      .record(["form": .integer(7), "outcome": .string("dismissed")]))
-    XCTAssertNil(FormOutcome.ended.scriptValue(form: 7, spec: spec))
+      FormOutcome.dismissed.scriptValue(form: "h7", spec: spec),
+      .record(["form": .string("h7"), "outcome": .string("dismissed")]))
+    XCTAssertNil(FormOutcome.ended.scriptValue(form: "h7", spec: spec))
   }
 
   /// Catches a result that leans on the widgets for its caps. A button that does not validate
@@ -889,7 +943,7 @@ final class FormSpecTests: XCTestCase {
         "m": picked("a", "b", "c"), "f": .list([long, "/b", "/c"]), "p": .list([long, "/b"]),
         "i": .number("1.5"),
       ]
-    ).scriptValue(form: 1, spec: spec)!
+    ).scriptValue(form: "h1", spec: spec)!
 
     guard case .record(let top) = result, case .record(let answers)? = top["answers"] else {
       return XCTFail("no answers record")

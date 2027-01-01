@@ -1,6 +1,7 @@
 # The first-try report counts a missing runner as a failed or flaky first try
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** say how often a pull request's first CI attempt fails and which tests fail, per the docstring of
 `scripts/ci-first-try-report.py` at lines 2 to 15 and the `ci-first-try-report` target in the `Makefile` at line 658.
 "Queue Rows That Wait on CI" in `CLAUDE.md`, line 243, counts runs toward the next measurement, and "Landing
@@ -298,3 +299,49 @@ The other choices stand, with these requirements.
   tries that ran and failed. Line 338 needs a guard against a total of zero.
 - The best check of the whole fix is the fourth window again, which should print 6, 49, 8, and 3 of 66, and 6 of 12.
   It needs GitHub.
+
+## Decided 2026-12-31, on naming a test
+
+The user answered on 2026-12-31: a test is named only for its own failure. That is a test in xcodebuild's
+`Failing tests:` list, one whose process died, or one that passed the limit for one test. When a whole step, shard,
+or job is cut off or cancelled, no test is named, and the nightly job keeps recording the job's name.
+
+## Decided 2026-12-31, on the annotation text
+
+The user answered on 2026-12-31: the text GitHub attaches to a job that hit its time limit is read from GitHub with
+one read-only call, and the fixture is written around it. No design call is left open.
+
+## The annotation text, read 2026-12-31
+
+`gh api repos/space-armada/uniterm/check-runs/155433294907/annotations` gave two annotations, both at level `failure`
+with path `.github` and an empty title:
+
+```text
+The job has exceeded the maximum execution time of 5m0s
+The operation was canceled.
+```
+
+So a job that hit its time limit carries a message that starts "The job has exceeded the maximum execution time of".
+The duration at its end varies with the job's limit. "The operation was canceled." alone does not tell the two apart,
+since this job carries it too.
+
+## Fix note, 2026-12-31
+
+`scripts/ci-first-try-report.py` holds the fix, and `scripts/test-ci.sh` its fixtures. `scripts/ci-nightly.py` is
+unchanged, since it loads `failing_tests` from the report.
+
+What `make ci-first-try-report` shows now:
+
+- First tries in four rows: passed, no runner, ran and failed, and cancelled by a push. A fifth line, for a first try in
+  none of them, prints only when it is not zero.
+- The real failure rate, over the first tries that passed, or failed with every job on a runner.
+- A run whose test jobs ran only on a rerun is kept. A run whose test jobs never started is counted on its own line.
+- A job that got no runner is in no minute total, a GetMac job counts as macOS, and a job past its time limit counts as
+  failed.
+
+In the report and in the nightly issue, a test in xcodebuild's `Failing tests:` list, past the limit for one test, or
+running when its test process died is now named. In the nightly issue it takes the place of the job's name. A job cut off
+or cancelled as a whole still names no test. A death by SIGINT or SIGTERM is read as a cut-off.
+
+The report was run only against fixtures and the four saved logs, which name the expected tests. The fourth window was
+not measured again, so its expected counts of 6, 49, 8, and 3 of 66, and 6 of 12, are not checked against GitHub.

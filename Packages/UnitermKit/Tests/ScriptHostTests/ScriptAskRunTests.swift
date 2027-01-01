@@ -326,7 +326,7 @@ final class ScriptAskRunTests: XCTestCase {
 
     XCTAssertEqual(printed["action"] as? String, "deploy")
     XCTAssertEqual(printed["submission"] as? Int, 1)
-    XCTAssertNotNil(printed["form"] as? Int)
+    XCTAssertEqual(printed["form"] as? String, "h1")
     XCTAssertEqual(
       printed["answers"] as? NSDictionary, ["region": "eu", "count": 4] as NSDictionary)
     XCTAssertEqual(result.standardOutput.last, "\n")
@@ -530,7 +530,7 @@ final class ScriptAskRunTests: XCTestCase {
 
       guard case .request(let id, .openForm)? = next() else { return false }
 
-      let handle = (try? ScriptValue.record(["form": .integer(1)]).encoded()) ?? Data()
+      let handle = (try? ScriptValue.record(["form": .string("h1")]).encoded()) ?? Data()
 
       try? socket.send(ScriptAppMessage.reply(id: id, result: .ok(handle)).frame())
 
@@ -615,12 +615,12 @@ final class ScriptAskRunTests: XCTestCase {
 
         switch call {
         case .openForm:
-          result = .ok((try? ScriptValue.record(["form": .integer(9)]).encoded()) ?? Data())
+          result = .ok((try? ScriptValue.record(["form": .string("h9")]).encoded()) ?? Data())
 
         case .waitForm:
           result = .ok(
             (try? ScriptValue.record([
-              "form": .integer(9), "submission": .integer(1), "action": .string("ok"),
+              "form": .string("h9"), "submission": .integer(1), "action": .string("ok"),
               "answers": .record(["answer": .string("x")]),
             ]).encoded()) ?? Data())
 
@@ -647,7 +647,7 @@ final class ScriptAskRunTests: XCTestCase {
     let calls = await seen.value
 
     XCTAssertEqual(calls.count, 3)
-    XCTAssertEqual(calls.last, .discardForm(form: 9))
+    XCTAssertEqual(calls.last, .discardForm(form: "h9"))
   }
 
   /// Catches a command that runs in no tab being refused with another status than a refusal once

@@ -52,8 +52,9 @@ A reply or an event from an applet with tabs names the tab it is about. A viewer
 `pin-selected` events carry the same three keys. An exec driver reads them as strings. A program learns a tab's
 identity from the call that made or found it, and sends it back with every later command.
 
-A reply uses the keys `:window-id`, `:pane-id`, and `:tab-id`. The keys `:window`, `:pane`, and `:tab` are retired, and
-no reply carries them.
+Every message names a place by the keys `:window-id`, `:pane-id`, and `:tab-id`, or their JSON spellings, whether the
+program sends it or reads it. The keys `:window`, `:pane`, and `:tab` are retired. No reply, event, or frame from
+uniterm carries them, and one that a program sends is refused.
 
 ## What a Call Takes
 
@@ -62,7 +63,7 @@ calls, `open-file` alone has an optional target.
 
 - A pane-level call takes a pane identity. These are `open-pane`, `open-tab`, `open-file`, and `request-layout`, and an
   applet command that acts on the pane as a whole, such as the browser's `open`.
-- `open-file` takes its pane identity as the optional `:pane`. Without it, the file opens by placement, in a new pane
+- `open-file` takes its pane identity as the optional `:pane-id`. Without it, the file opens by placement, in a new pane
   beside the program's own pane. That works only when the file's applet never takes a file in place. See
   [Opening a File](#opening-a-file) for where a program in no uniterm tab places it.
 - A call on an applet with tabs takes a tab identity. This holds for `send-command` and `send`. A pane identity is
@@ -260,9 +261,9 @@ own title. A name repeated within one kind is refused.
   `:selected` are strings of at most 256 bytes, never cut. The layout as JSON is at most 32 KiB, and an SF Symbol name at most 128 bytes.
 - Before the first call, the drop-down holds only uniterm's lines. The layout belongs to the run. `remove-menu-bar-icon`
   keeps it, and the next icon shows it. It goes when the run's authority ends.
-- Choosing a row records a command event, read through `command-events` and `each-command`. Its `:input` is
-  `:menu-bar`. It has no `:pane` and no `:window`. An entry's event also has a `:value`, the string the script set. An
-  action's event has none.
+- Choosing a row records a command event, read through `command-events` and `each-command`. Its `:input` is `:menu-bar`.
+  It has no `:pane-id` and no `:window-id`. An entry's event also has a `:value`, the string the script set. An action's
+  event has none.
 - Choosing a row brings nothing forward, and the drop-down works while another app is in front. Choosing an entry moves
   no checkmark. The checkmark moves when the next layout selects the entry.
 - A stopped script keeps its icon, dimmed. Its drop-down shows uniterm's header, a line that says it is stopped, and
@@ -303,7 +304,7 @@ file, and a choice you saved for its type holds. The call never walks to a pane,
 never hands the file to another app.
 
 ```janet
-(uniterm/open-file "/Users/me/notes/plan.md" :pane viewer)
+(uniterm/open-file "/Users/me/notes/plan.md" :pane-id viewer)
 (uniterm/open-file "/Users/me/project")
 ```
 
@@ -320,16 +321,17 @@ never hands the file to another app.
   moved since the script asked, the question waits in the banner behind an Open button, and the call waits with it.
   Dismissing it ends the call as `:refused`, with "The open was cancelled."
 - A script that exits, or loses its control, withdraws the opens and commands it is still waiting on.
-- With `:pane`, a pane identity the script may control, the file opens as a tab in that pane. The pane must be the
+- With `:pane-id`, a pane identity the script may control, the file opens as a tab in that pane. The pane must be the
   applet that opens the file, and that applet must take a file as a tab. Two opens naming one pane land in it as two
   tabs.
-- With no `:pane`, the file opens in a new pane only when its applet never takes a file in place, such as the terminal
-  for a folder. The new pane goes beside the script's own pane. For a program that runs in no uniterm tab, it goes where
-  `open-pane` with `:own-window` puts it. It joins the script's group, as a pane from `open-pane` does, and starts disconnected. It needs
-  `pane-control`. A pane that loads a page, such as the browser's, also needs `browser-navigation`, whatever the file
-  holds. With no room beside the script's pane, the call fails and no window opens.
-- A file whose applet takes files as tabs, with no `:pane` named, and a named pane that does not open the file, fail as
-  `:not-found`. So does a file that several applets open equally, and one no applet opens. Nothing is asked.
+- With no `:pane-id`, the file opens in a new pane only when its applet never takes a file in place, such as the
+  terminal for a folder. The new pane goes beside the script's own pane. For a program that runs in no uniterm tab, it
+  goes where `open-pane` with `:own-window` puts it. It joins the script's group, as a pane from `open-pane` does, and
+  starts disconnected. It needs `pane-control`. A pane that loads a page, such as the browser's, also needs
+  `browser-navigation`, whatever the file holds. With no room beside the script's pane, the call fails and no window
+  opens.
+- A file whose applet takes files as tabs, with no `:pane-id` named, and a named pane that does not open the file, fail
+  as `:not-found`. So does a file that several applets open equally, and one no applet opens. Nothing is asked.
 
 The reply is `{:outcome "opened" :window-id ... :pane-id ... :tab-id ...}`, with `:new-pane true` when the call made a
 pane. A failure raises a struct of `:kind` and `:message`. A missing `path-read` or `browser-navigation` power is
@@ -644,11 +646,11 @@ sent. A driver that never declares a command gets no command frame.
   driver's own pane does not end the commands. Disconnecting any other pane of a group ends them in that pane. Revoke
   All Controllers ends them everywhere, and the pane offers it whenever its driver holds the grant, even when the driver
   owns no group.
-- The app pushes `{"type":"invocation","command":"rerun","pane":"p:...","input":{"kind":"palette"}}` when the user
-  runs a command. The `pane` is the identity of the pane whose content had the keyboard, the same text a pane has as
-  `pane-id`. The `input` is `{"kind":"palette"}`, or `{"kind":"key","key":"cmd-shift-r"}`, with the key in its canonical
-  spelling. The app checks the driver's grant when it queues each invocation. A revocation drops the ones still
-  queued, as below.
+- The app pushes `{"type":"invocation","command":"rerun","pane-id":"p:...","input":{"kind":"palette"}}` when the user
+  runs a command. The `pane-id` is the identity of the pane whose content had the keyboard, the same text the hello
+  carries under that key. The `input` is `{"kind":"palette"}`, or `{"kind":"key","key":"cmd-shift-r"}`, with the key in
+  its canonical spelling. The app checks the driver's grant when it queues each invocation. A revocation drops the ones
+  still queued, as below.
 - On a revocation the app pushes `{"type":"commands","state":"ended","reason":"revoked"}` to a driver that held the
   grant. Its rows and keys leave first. The driver keeps its own channel, its commands, and its events. A declaration
   still waiting leaves the panel, and its error says the request ended. Invocations the app has queued and not yet
@@ -713,26 +715,29 @@ the run. The exec protocol version is still 0, and the app's hello is the same o
 no capture frame runs as before. A uniterm built before these frames refuses a `capture` by name, and takes no other
 action.
 
-- `{"type":"capture","id":3,"pane":"p:...","of":"content","tab":"t:..."}` captures. `pane` is the identity the hello
-  and a find return, and it is required. The driver's own pane is the one its hello named, and the other targets are
-  remote-controlled members of groups the run owns. `of` is `content`, `pane`, or `full-page`. A `content` or
-  `full-page` capture names a tab in `tab`, the string a find returns. A `pane` capture names the pane and no tab.
-  A frame with no `pane` is refused by name and ends the driver, as a `command` with no `pane-id` is. A `pane` capture
-  that names a tab, and a `content` or `full-page` capture that names none, are answered with `bad-argument`. A
-  capture never selects a tab.
+- `{"type":"capture","id":3,"pane-id":"p:...","of":"tab","tab-id":"t:..."}` captures. `pane-id` is the identity the
+  hello and a find return, and it is required. The driver's own pane is the one its hello named, and the other targets
+  are remote-controlled members of groups the run owns. `of` is `tab`, `pane`, or `full-page`, the words a script's
+  capture takes. A frame with no `of` captures the tab. A `tab` or `full-page` capture names a tab in `tab-id`, the
+  string a find returns. A `pane` capture names the pane and no tab. A frame with no `pane-id` is refused by name and
+  ends the driver, as a `command` with no `pane-id` is. A `pane` capture that names a tab, and a `tab` or `full-page`
+  capture that names none, are answered with `bad-argument`. A capture never selects a tab.
+- The frames' earlier names are retired. A driver that sends the key `pane` or `tab`, the value `content`, or the
+  message type `read-result` or `discard` is ended, and the error names what replaced it: `pane-id`, `tab-id`, `tab`,
+  `read-capture`, or `discard-capture`. A browser's or canvas's `read-result` is a `command`, and keeps its name.
 - The reply is held until the PNG is ready, and matches the request by `id`, like any reply. It is
   `{"handle":"h1","size":1234,"clamped":false,"scale":2}`. `handle` is a string. `size` is the PNG's bytes. `scale` is
   the image's pixels per point after any clamp, which is the density the PNG records. `clamped` says the image holds
   less than the target, so `clamped` with `scale` tells a cropped image from a scaled one. The time bound starts when
   the capture starts, not when the user is asked. A driver cannot cancel its own pending capture. The user's cancel
   and the time bound end it. A second capture of a pane that has one pending is refused with `busy`.
-- `{"type":"read-result","id":4,"handle":"h1","offset":0}` reads a chunk. `offset` counts raw bytes. The reply is
+- `{"type":"read-capture","id":4,"handle":"h1","offset":0}` reads a chunk. `offset` counts raw bytes. The reply is
   `{"data":"...","offset":0}`. `data` is the chunk's bytes as base64, and `offset` echoes the read, since replies
   arrive in any order. A chunk holds at most 512 KiB of raw bytes, which fits a 1 MiB frame after base64. It may hold
   fewer. A driver advances by the length of the bytes it decoded, and has read the image when the offset plus that
   length reaches `size`. A read does not free the handle, so a chunk may be read again.
-- `{"type":"discard","id":5,"handle":"h1"}` frees a handle, and answers `{}`. A driver discards a handle it no longer
-  needs. The run's end, a revoke, and the target pane's close free the rest.
+- `{"type":"discard-capture","id":5,"handle":"h1"}` frees a handle, and answers `{}`. A driver discards a handle it no
+  longer needs. The run's end, a revoke, and the target pane's close free the rest.
 - A handle belongs to the run's attachment. A read or a discard of another driver's handle, of one that is unknown,
   and of one already freed, answers the same `not-found`. A handle freed by the target pane's close answers that way
   too. A tab holds 16 handles, and a run keeps at most 32 MiB of results together with the browser's.
@@ -749,7 +754,7 @@ action.
 
 The error object of any reply may carry a `reason` beside `code` and `message`. A reason appears only for the reasons
 in the table below. A refusal for a bad argument, a missing place or pane, `busy`, an undeclared power, or a failed
-`read-result` carries a `code` and a `message` alone. Each reason rides one fixed `code`:
+`read-capture` carries a `code` and a `message` alone. Each reason rides one fixed `code`:
 
 | Reason | Code |
 | --- | --- |
@@ -782,12 +787,12 @@ in the table below. A refusal for a bad argument, a missing place or pane, `busy
 - A read of a held result runs when the app's outbound queue has room, so a driver that sends every read of an image
   before it reads its stdin gets every chunk and is not ended. The same hold covers a browser's `read-result` commands,
   and the two share one count. The app promises a floor on the reads it holds, never an exact count, and never
-  publishes the room it waits for. A read past the count is refused with `busy`. A `busy` on a `read-result` leaves the
-  handle readable, so the same read is safe to send again once the driver has read its replies.
+  publishes the room it waits for. A read past the count is refused with `busy`. A `busy` on a `read-capture` or a
+  `read-result` leaves the handle readable, so the same read is safe to send again once the driver has read its replies.
 - A revoke drops the chunk replies the app queued and has not yet written, and writes an `error` for each one's `id` in
-  its place, with the reason `ended`. A reply the writer already took is written whole, once. A `read-result` error after
-  a revoke therefore means the chunks the driver already has are partial. Other queued replies and events keep their
-  place.
+  its place, with the reason `ended`. A reply the writer already took is written whole, once. A `read-capture` error
+  after a revoke therefore means the chunks the driver already has are partial. Other queued replies and events keep
+  their place.
 
 ## Budgets
 
@@ -905,11 +910,11 @@ does.
 | `find-panes`         | An optional query                     | Pane results                                     |
 | `open-pane`          | A kind, and a pane identity or `:own-window` | The new pane and its first tab           |
 | `open-tab`           | A pane identity                       | The new tab                                      |
-| `open-file`          | An absolute path, and an optional `:pane` identity | The outcome, and the tab or new pane it opened |
+| `open-file`          | An absolute path, and an optional `:pane-id`          | The outcome, and the tab or new pane it opened |
 | `send`               | A tab identity, a name, content       | The pane and tab it filled                       |
 | `send-command`       | A tab identity, or a pane identity for an applet with one tab, and the command | The applet's reply |
 | `request-layout`     | A pane identity, and a layout         | The panes of the layout                          |
-| `open-form`          | A form                                | The form's handle, and its pane and tab          |
+| `open-form`          | A form                                | The form's handle, a string, and its pane and tab |
 | `capture`            | A tab or pane identity, and `:of`     | A handle, the PNG's size, and whether it was cut |
 | `read-capture`       | A handle, and a byte offset           | A chunk of the PNG, and its offset               |
 | `discard-capture`    | A handle                              | Nothing                                          |
@@ -1057,13 +1062,13 @@ swaps the PDF for Markdown, as it does after the user's own swap, since a key is
 `(uniterm/command-events)` returns a reader that starts from now, so make it before the user can invoke anything. It
 holds its own cursor, so two readers never take each other's events.
 
-- `(uniterm/next-command reader &opt timeout)` returns the next event as
-  `{:name :next-slide :pane id :window id :input :palette}`, or nil when the timeout passes. `:window` is the identity of
-  the window the user invoked the command in. A command from a key or the palette of a second window names that window,
-  so a program that opened one can tell which window the user was in. `:input` is `:palette`, or the canonical spelling
-  of the key that triggered it, such as `:right` or `:cmd-shift-g`, or `:menu-bar` for a choice in the menu bar
-  drop-down. A menu bar event has no `:pane` and no `:window`, and a choice of a group or list entry has a `:value`. The
-  timeout is in milliseconds. With none, it waits for an event.
+- `(uniterm/next-command reader &opt timeout)` returns the next event as `{:name :next-slide :pane-id id :window-id id
+  :input :palette}`, or nil when the timeout passes. `:window-id` is the identity of the window the user invoked the
+  command in. A command from a key or the palette of a second window names that window, so a program that opened one can
+  tell which window the user was in. `:input` is `:palette`, or the canonical spelling of the key that triggered it,
+  such as `:right` or `:cmd-shift-g`, or `:menu-bar` for a choice in the menu bar drop-down. A menu bar event has no
+  `:pane-id` and no `:window-id`, and a choice of a group or list entry has a `:value`. The timeout is in milliseconds.
+  With none, it waits for an event.
 - `(uniterm/each-command reader handlers &opt stop)` calls the handler for each event until it stops. The handlers are a
   struct from a command name to a function of the event. An event with no handler is skipped. A handler key that names
   no declared command raises `:bad-argument` before anything is read. The loop stops after a handler returns `:stop`,
@@ -1261,11 +1266,11 @@ further permission it needs.
 - **Events.** A tab keeps a bounded buffer of page events, and a reader takes them past a cursor. Each kind needs the
   permission whose data it shows: `browser-read` for navigation, redirect, process-loss, and frame events,
   `browser-script` for dialog, frame, and script-finished events, `pane-capture` for capture-finished,
-  `browser-cookies` for cookies-finished, `browser-network-read` for resource-loaded, network-request,
-  network-response, network-finished, network-watch, and body-finished, `browser-console` for console-message,
-  uncaught-exception, and console-watch, `browser-debug` for debugger-paused, debugger-resumed, and debugger, and
-  `browser-network-control` for network-intercepted and network-control. A reader never sees a kind its program's
-  permissions hide.
+  `browser-cookies` for cookies-finished, `browser-network-read` for resource-loaded, network-request-sent,
+  network-response-received, network-finished, network-watch-changed, and body-finished, `browser-console` for
+  console-message-logged, uncaught-exception-thrown, and console-watch-changed, `browser-debug` for debugger-paused,
+  debugger-resumed, and debugger-changed, and `browser-network-control` for network-intercepted and
+  network-control-changed. A reader never sees a kind its program's permissions hide.
 - **Results.** A command that finishes later answers at once with a handle, and its result is read under the handle
   with `read-result` in chunks of at most 48 KiB. A tab holds 16 handles at once, pending or done, and the next is
   refused with `busy`. One result is at most 16 MiB, and one program's results together at most 32 MiB. A result over a
@@ -1302,6 +1307,21 @@ the set only once its command works.
   `:deadline`, 30000 milliseconds when none is given, and returns `:stopped` or `:deadline`. Each raises `:hidden-kind`
   when the program cannot see the kind, `:dialog` when a dialog opens with no `:on-dialog` handler, `:dropped` when
   events were lost, and `:ended` when a change of control ended the reader.
+- uniterm renamed nine events. `wait-for` and `each-event`'s `:stop-on` refuse an old name with `:bad-argument`,
+  which names the new one. A handler that compares `(event :kind)` itself, and a program that reads `next-events`
+  replies, get no refusal, so an old name there matches nothing.
+
+  | Retired name         | New name                    |
+  | -------------------- | --------------------------- |
+  | `server-redirect`    | `server-redirected`         |
+  | `console-message`    | `console-message-logged`    |
+  | `uncaught-exception` | `uncaught-exception-thrown` |
+  | `network-request`    | `network-request-sent`      |
+  | `network-response`   | `network-response-received` |
+  | `console-watch`      | `console-watch-changed`     |
+  | `network-watch`      | `network-watch-changed`     |
+  | `network-control`    | `network-control-changed`   |
+  | `debugger`           | `debugger-changed`          |
 - A tab keeps 256 events. A full buffer drops its oldest, and the next read says how many were dropped. A reply carries at
   most 64 events.
 - `list-frames` answers with the frames of the page now shown, each with its ID, origin, and parent.
@@ -1563,19 +1583,19 @@ whose capability is missing is refused with `unsupported`, and the message names
   events. A page the tab opens is never watched.
 - `watch-console` starts the report of the tab's console. It opens a hidden Web Inspector on the tab and turns on its
   developer tools support, so the page's context menu offers Inspect Element until the watch ends. It answers at once
-  with `watching`. A `console-watch` event with `state` `ready` follows when the connection is up. Messages from
-  before that are not reported. A `console-message` event carries `level`, `source`, `type`, `text`, `truncated`,
-  `url`, `line`, `column`, `args`, and `worker`. An `uncaught-exception` event is an error the page did not catch,
-  including an unhandled promise rejection, with the same fields and up to 4 `frames`. The `text` is cut to 1024
+  with `watching`. A `console-watch-changed` event with `state` `ready` follows when the connection is up. Messages from
+  before that are not reported. A `console-message-logged` event carries `level`, `source`, `type`, `text`, `truncated`,
+  `url`, `line`, `column`, `args`, and `worker`. An `uncaught-exception-thrown` event is an error the page did not
+  catch, including an unhandled promise rejection, with the same fields and up to 4 `frames`. The `text` is cut to 1024
   bytes, and `bytes` then holds its full size. A report past 16 KiB arrives with `oversized` and no text. At most 8
   `args` come as text of at most 256 bytes each, and an object shows as its description, never as a handle. Messages
   whose source is the network are not reported, since a load's address belongs to `browser-network-read`. A dedicated
-  worker that the page starts after the watch began is reported with its `worker` ID. A shared worker, a service
-  worker, and a worker that was running before the watch report nothing. A repeat of the previous message is counted
-  as lost, not reported. What the page logs past a burst of 256 events, or a steady 200 a second, is counted. A
-  `console-watch` event with `state` `lost` carries the `reason`, the `count`, and the `total` since the watch
-  started. WebKit itself may deliver fewer lines than a page logs in a tight loop, and no count covers those. The
-  tab's 256-event buffer also drops its oldest events and counts them in `dropped`. A `console-watch` event with
+  worker that the page starts after the watch began is reported with its `worker` ID. A shared worker, a service worker,
+  and a worker that was running before the watch report nothing. A repeat of the previous message is counted as lost,
+  not reported. What the page logs past a burst of 256 events, or a steady 200 a second, is counted. A
+  `console-watch-changed` event with `state` `lost` carries the `reason`, the `count`, and the `total` since the watch
+  started. WebKit itself may deliver fewer lines than a page logs in a tight loop, and no count covers those. The tab's
+  256-event buffer also drops its oldest events and counts them in `dropped`. A `console-watch-changed` event with
   `state` `stopped` and a `reason` ends the watch. The reasons are `user-inspector`, when the user opens Web Inspector
   on the tab, `frontend-gone`, `invalid-message`, when a page logs a value the adapter does not know,
   `revalidation-failed`, `connect-failed`, and `cleanup-failed`. A stopped watch starts again only by another
@@ -1584,22 +1604,23 @@ whose capability is missing is refused with `unsupported`, and the message names
   the adapter does not know can end its own watch, so a script that needs every line should watch for `stopped`.
 - `watch-network` starts the report of the tab's network. It shares the tab's hidden Web Inspector with
   `watch-console`, turns on the page's developer tools support, and so offers Inspect Element until the last watch on
-  the tab ends. It answers at once with `watching`. A `network-watch` event with `state` `ready` follows. Loads from
-  before that are not reported. Each request is a `network-request` event, each response a `network-response` event,
-  and each end or failure a `network-finished` event. All carry `request`, an opaque reference to the request that
-  `get-response-body` takes. A request event carries `url`, `method`, `type`, `frame`, `headers`, `header-count`,
-  `post-bytes`, and, for a redirect hop, `redirect-status` and `redirect-location`. A request body is reported as its
-  size only. A response event carries `status`, `status-text`, `mime`, `source`, and `headers`. A finished event
-  carries `size`, `size-known`, and `failed`, with `error` and `canceled` for a failure. A load WebKit answers from its
-  memory cache is one finished event with `cached` and its `size`. `headers` is a list of `[name value]` pairs cut to
-  32 pairs, 64-byte names, 512-byte values, and 4 KiB together, with `header-count` beside and `headers-truncated` when
-  anything was cut. They include cookies and authorization. A request a dedicated worker makes arrives as a page
-  request. A request of a main document that a cross-site navigation starts is lost before the new page commits, so
-  its response and end may arrive with no request. WebSockets are not reported. A `network-watch` event with `state`
-  `lost` carries the `reason`, `count`, and `total`, and one with `state` `stopped` and a `reason` ends the watch, for
-  the same reasons as the console. A program holds a hidden inspector on at most 4 tabs, for the console or the
-  network or both, and is refused with `busy` past that. The tab's 256-event buffer drops its oldest events and counts
-  them in `dropped`. A caller needs `browser-network-read` to see these events, and a caller that loses it reads none.
+  the tab ends. It answers at once with `watching`. A `network-watch-changed` event with `state` `ready` follows. Loads
+  from before that are not reported. Each request is a `network-request-sent` event, each response a
+  `network-response-received` event, and each end or failure a `network-finished` event. All carry `request`, an opaque
+  reference to the request that `get-response-body` takes. A request event carries `url`, `method`, `type`, `frame`,
+  `headers`, `header-count`, `post-bytes`, and, for a redirect hop, `redirect-status` and `redirect-location`. A request
+  body is reported as its size only. A response event carries `status`, `status-text`, `mime`, `source`, and `headers`.
+  A finished event carries `size`, `size-known`, and `failed`, with `error` and `canceled` for a failure. A load WebKit
+  answers from its memory cache is one finished event with `cached` and its `size`. `headers` is a list of
+  `[name value]` pairs cut to 32 pairs, 64-byte names, 512-byte values, and 4 KiB together, with `header-count` beside
+  and `headers-truncated` when anything was cut. They include cookies and authorization. A request a dedicated worker
+  makes arrives as a page request. A request of a main document that a cross-site navigation starts is lost before the
+  new page commits, so its response and end may arrive with no request. WebSockets are not reported. A
+  `network-watch-changed` event with `state` `lost` carries the `reason`, `count`, and `total`, and one with `state`
+  `stopped` and a `reason` ends the watch, for the same reasons as the console. A program holds a hidden inspector on at
+  most 4 tabs, for the console or the network or both, and is refused with `busy` past that. The tab's 256-event buffer
+  drops its oldest events and counts them in `dropped`. A caller needs `browser-network-read` to see these events, and a
+  caller that loses it reads none.
 - `get-response-body` reads the body of a finished request by its `request` reference and answers at once with a
   `handle`. Read it with `read-result` in chunks of at most 48 KiB and free it with `discard-result`. A
   `body-finished` event names the `handle`, the `size`, whether it is `text`, and on failure a `reason`. The body is
@@ -1623,21 +1644,21 @@ whose capability is missing is refused with `unsupported`, and the message names
   `request` stage, the default, holds a request before it is sent. A rule at the `response` stage holds it after the
   server answered. A held request is one `network-intercepted` event with `intercept`, `stage`, `rule`, `url`,
   `truncated`, and `method` and `post-bytes` or `status`, `status-text`, and `mime`. It carries no header and no body.
-  A rule applies once a `network-control` event with `state` `rule-ready` and its `rule` arrives, so wait for that
-  before the page action that should be held. A request sent sooner may pass. After a cross-site navigation swaps the
-  page target, requests also pass unheld until a `network-control` event with `state` `reapplied` arrives. A rule
-  WebKit or the frontend refuses arrives as `rule-failed` with a `reason` and is gone. A pattern the frontend cannot
-  compile is `bad-pattern`. A removal WebKit refuses is `rule-failed` too, and the rule stays until the run ends,
+  A rule applies once a `network-control-changed` event with `state` `rule-ready` and its `rule` arrives, so wait for
+  that before the page action that should be held. A request sent sooner may pass. After a cross-site navigation swaps
+  the page target, requests also pass unheld until a `network-control-changed` event with `state` `reapplied` arrives. A
+  rule WebKit or the frontend refuses arrives as `rule-failed` with a `reason` and is gone. A pattern the frontend
+  cannot compile is `bad-pattern`. A removal WebKit refuses is `rule-failed` too, and the rule stays until the run ends,
   when a reset removes it again. The bridge matches rules in the frontend's JavaScript. It does not match an address
-  over 2048 characters, so that request is not held and continues. A pathological regular expression can still stall
-  the frontend's thread, which also runs the answers and the 40-second fallback, so a held request stays held until
-  it recovers. WebKit matches regular-expression rules in the page's own process as well. A program holds 32 rules, patterns of 2048 bytes, and 64 held
-  requests at once. A request past 64 continues at once and counts in a `lost` event with the reason
-  `intercept-overflow`, and a burst past 128 reports with `intercept-rate`. Control opens the same hidden inspector as
-  the watches, counts against the same 4 tabs, and offers Inspect Element until it ends. A `network-control` event
-  reports `ready`, `rule-ready`, `rule-failed`, `lost`, `expired`, `answer-failed`, `cache-ready`, `cache-failed`, `reapplied`, and
-  `stopped` with a `reason`, such as `user-inspector` or `view-replaced`. A caller needs `browser-network-control` to
-  see the events and the commands.
+  over 2048 characters, so that request is not held and continues. A pathological regular expression can still stall the
+  frontend's thread, which also runs the answers and the 40-second fallback, so a held request stays held until it
+  recovers. WebKit matches regular-expression rules in the page's own process as well. A program holds 32 rules,
+  patterns of 2048 bytes, and 64 held requests at once. A request past 64 continues at once and counts in a `lost` event
+  with the reason `intercept-overflow`, and a burst past 128 reports with `intercept-rate`. Control opens the same
+  hidden inspector as the watches, counts against the same 4 tabs, and offers Inspect Element until it ends. A
+  `network-control-changed` event reports `ready`, `rule-ready`, `rule-failed`, `lost`, `expired`, `answer-failed`,
+  `cache-ready`, `cache-failed`, `reapplied`, and `stopped` with a `reason`, such as `user-inspector` or
+  `view-replaced`. A caller needs `browser-network-control` to see the events and the commands.
 - `continue-request`, `mock-response`, and `fail-request` answer a held request by its `intercept` reference and
   return `answered` at once. What WebKit says later arrives as `answer-failed`. `continue-request` with no other
   argument lets the request go. At the request stage `:url`, `:method`, `:post-data`, `:set-headers` as `[name value]`
@@ -1661,41 +1682,42 @@ whose capability is missing is refused with `unsupported`, and the message names
   protocol has no command that slows the network.
 - `watch-debugger` starts controller debugging of the tab, or with false stops it and resumes the page. It opens the same
   hidden inspector as the watches, counts against the same 4 tabs, and offers Inspect Element until it ends. A
-  `debugger` event with `state` `ready` says breakpoints and pauses work. The frontend consumes every pause, so a
-  page's own `debugger` statement never pauses it and never brings a window up. A pause the page caused is resumed at
+  `debugger-changed` event with `state` `ready` says breakpoints and pauses work. The frontend consumes every pause, so
+  a page's own `debugger` statement never pauses it and never brings a window up. A pause the page caused is resumed at
   once and counted in a `foreign-pauses` event. A tab that has a pop-up, or is one, is refused with `shared-page-group`,
   since a pause measured here stopped a pop-up's timers and a pop-up belongs to no controller. A pop-up that appears
   while the tab is debugged ends debugging the way a recovery does.
 - `set-breakpoint` sets a breakpoint at a `line` of a script, by its whole `:url` or by a `:url-regex` its address
   matches, and answers at once with a `breakpoint` reference. A regular expression runs in the page's process, so a
-  backtracking one can stall the page. A program holds 32 breakpoints and patterns of 2048 bytes. A `debugger` event
-  with `state` `breakpoint-resolved` says WebKit found the line, and `breakpoint-failed` says it did not. A breakpoint
-  has no condition and no action, since both would run page code. A pause is one `debugger-paused` event with
+  backtracking one can stall the page. A program holds 32 breakpoints and patterns of 2048 bytes. A `debugger-changed`
+  event with `state` `breakpoint-resolved` says WebKit found the line, and `breakpoint-failed` says it did not. A
+  breakpoint has no condition and no action, since both would run page code. A pause is one `debugger-paused` event with
   `episode`, `reason`, `breakpoint` when one of the program's own caused it, `frames`, and `frames-cut`. A frame is
   `index`, `function`, `url`, `line`, and `column`, and at most 16 are kept. The frame's `index` names it for
   `evaluate-on-frame` for as long as the page stays in that pause.
 - A pause lasts at most 30 seconds from the first pause of an episode. A step keeps the episode and its deadline. A
   resume ends it, and a later pause starts a new one. At the deadline the host resumes the page and removes the
-  breakpoints, a `debugger` event with `state` `deadline` and `recovered` says so, and debugging stays off. Every
-  debugger command is refused with `not-found` and `recovered` until `watch-debugger` starts it again. So a recurring
-  breakpoint cannot pause the page a second time. The pane shows a card over a paused page with Resume and Stop.
-  Resume does what the deadline does. Stop ends every inspector feature of the tab, console and network too, with the
-  stop reason `user-stopped`. A paused tab in the background shows a marker in the tab bar. The timer and the pane
-  never wait on the program, so they work while it reads no event and while an evaluation is unanswered. If the
-  frontend cannot confirm a resume, debugging ends with `cleanup-failed`, and the pane says so and offers Reload. The
-  tab is never reloaded on its own.
-  A step sends no resume. One that leaves the outermost frame pauses at the next statement the page runs, and when the
-  page runs none it settles after 2 seconds as a `debugger-resumed` event, which ends the episode. The
-  user's own navigation, by address, Reload, Back, or Forward, resumes a paused page first and clears the stopped card.
+  breakpoints, a `debugger-changed` event with `state` `deadline` and `recovered` says so, and debugging stays off.
+  Every debugger command is refused with `not-found` and `recovered` until `watch-debugger` starts it again. So a
+  recurring breakpoint cannot pause the page a second time. The pane shows a card over a paused page with Resume and
+  Stop. Resume does what the deadline does. Stop ends every inspector feature of the tab, console and network too, with
+  the stop reason `user-stopped`. A paused tab in the background shows a marker in the tab bar. The timer and the pane
+  never wait on the program, so they work while it reads no event and while an evaluation is unanswered. If the frontend
+  cannot confirm a resume, debugging ends with `cleanup-failed`, and the pane says so and offers Reload. The tab is
+  never reloaded on its own. A step sends no resume. One that leaves the outermost frame pauses at the next statement
+  the page runs, and when the page runs none it settles after 2 seconds as a `debugger-resumed` event, which ends the
+  episode. The user's own navigation, by address, Reload, Back, or Forward, resumes a paused page first and clears the
+  stopped card.
 - `evaluate-on-frame` runs `expression` in a frame of the current pause, signed in as the user, and answers with a
   handle. It runs page code, so it needs `browser-script` as well as `browser-debug`, and a call without it is refused
   as `permission-missing`. The tab counts as scripted, so the run's end rebuilds it and cuts what the code started. The
-  result is read with `await-debug-result` after a `debugger` event with `state` `result` names it. It is JSON of a `kind` and a `value`: a string up to 4096 characters, a number, a boolean, `undefined`, or `null`, a
+  result is read with `await-debug-result` after a `debugger-changed` event with `state` `result` names it. It is JSON
+  of a `kind` and a `value`: a string up to 4096 characters, a number, a boolean, `undefined`, or `null`, a
   `string-too-long` with its `size`, an `object` whose `value` names its type, or an `error`. No object of the page's
   ever leaves it. `:gesture true` makes the page see user activation and needs `browser-input` as well. A tab the page
   opens in answer spends an `opening` turn. Without it no activation was measured on this build. An expression that
-  never returns leaves the page unable to resume, and the debugger ends with `cleanup-failed`. A call with no answer
-  in time fails its handle with the kind `timed-out`, and the page may still run it.
+  never returns leaves the page unable to resume, and the debugger ends with `cleanup-failed`. A call with no answer in
+  time fails its handle with the kind `timed-out`, and the page may still run it.
 - `get-matched-styles` answers with a handle for the CSS rules that match the first element a selector finds, at most
   32 rules with 24 properties each, with their selector, origin, address, and `!important`. A reply the size of a whole
   page is cut in the frontend, and WebKit has relayed it through the app before the cut.

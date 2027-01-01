@@ -427,7 +427,7 @@ public final class CanvasApplet: Applet, AppletCommandHandling {
   }
 
   /// Sends a click at a point of the view to the program that owns the scene: into its queue, and
-  /// as a `click` event when the attached driver is that program. A scene from an earlier run, or
+  /// as a `clicked` event when the attached driver is that program. A scene from an earlier run, or
   /// one no program drew, takes no click. A point far outside the extent is clamped to the
   /// coordinates a scene may hold.
   func deliverClick(atViewPoint point: CGPoint) {
@@ -441,7 +441,7 @@ public final class CanvasApplet: Applet, AppletCommandHandling {
 
     clicks.record(click, for: target.recipient)
 
-    if events.sinkGrant == target.recipient { events.emit("click", CanvasClickHub.value(click)) }
+    if events.sinkGrant == target.recipient { events.emit("clicked", CanvasClickHub.value(click)) }
   }
 
   /// Hands the board's committed state to the view, and tells the host when the segments changed.

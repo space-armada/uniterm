@@ -303,3 +303,9 @@ in its `sandbox` docstring and error, and stays as a known exception.
 
 No doc calls message text stable, and nothing in the sources or `examples/` matches on these messages. The error kinds
 are the contract, and they stay. New assertions pin the full new phrase.
+
+## Decided 2026-12-31, on the `--allow` powers
+
+The user answered on 2026-12-31: the powers that `--allow` grants are called "Janet power" wherever a message means
+that subset. Other powers stay "power". The REPL's menu item is titled "Restart REPL with Janet Powers…", and its
+sheet's title matches. No design call is left open.

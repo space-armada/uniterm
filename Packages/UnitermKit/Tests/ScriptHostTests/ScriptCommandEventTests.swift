@@ -256,7 +256,8 @@ final class ScriptCommandEventTests: XCTestCase {
         return XCTFail("no event")
       }
 
-      XCTAssertEqual(event["pane"], .string("p:1"))
+      XCTAssertEqual(event["pane-id"], .string("p:1"))
+      XCTAssertNil(event["pane"])
       XCTAssertEqual(event["input"], .string("palette"))
     }
   }
@@ -614,7 +615,8 @@ final class ScriptCommandEventTests: XCTestCase {
     }
 
     XCTAssertEqual(event["input"], .string("cmd-shift-right-bracket"))
-    XCTAssertEqual(event["window"], .string("w:2"))
+    XCTAssertEqual(event["window-id"], .string("w:2"))
+    XCTAssertNil(event["window"])
 
     XCTAssertTrue(host.noteDroppedKey(connection: connection, key: right))
     XCTAssertFalse(host.noteDroppedKey(connection: connection, key: right))

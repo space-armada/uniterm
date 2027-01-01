@@ -32,29 +32,62 @@ final class ExecCaptureFramesTests: XCTestCase {
   /// Catches a decoder that drops a key a capture frame carries, or reads one in another shape.
   func testTheThreeFramesDecodeWithEveryKey() throws {
     XCTAssertEqual(
-      try decode(#"{"type":"capture","id":3,"pane":"p:1","of":"content","tab":"t:1"}"#),
-      .capture(id: .number(3), pane: "p:1", of: .content, tab: "t:1"))
+      try decode(#"{"type":"capture","id":3,"pane-id":"p:1","of":"tab","tab-id":"t:1"}"#),
+      .capture(id: .number(3), pane: "p:1", of: .tab, tab: "t:1"))
     XCTAssertEqual(
-      try decode(#"{"type":"capture","id":3,"pane":"p:1","of":"pane"}"#),
+      try decode(#"{"type":"capture","id":3,"pane-id":"p:1","of":"pane"}"#),
       .capture(id: .number(3), pane: "p:1", of: .pane, tab: nil))
     XCTAssertEqual(
-      try decode(#"{"type":"capture","id":"x","pane":"p:1","of":"full-page","tab":"t:2"}"#),
+      try decode(#"{"type":"capture","id":"x","pane-id":"p:1","of":"full-page","tab-id":"t:2"}"#),
       .capture(id: .string("x"), pane: "p:1", of: .fullPage, tab: "t:2"))
     XCTAssertEqual(
-      try decode(#"{"type":"read-result","id":4,"handle":"h1","offset":524288}"#),
-      .readResult(id: .number(4), handle: "h1", offset: 524_288))
+      try decode(#"{"type":"read-capture","id":4,"handle":"h1","offset":524288}"#),
+      .readCapture(id: .number(4), handle: "h1", offset: 524_288))
     XCTAssertEqual(
-      try decode(#"{"type":"discard","id":5,"handle":"h1"}"#),
-      .discard(id: .number(5), handle: "h1"))
+      try decode(#"{"type":"discard-capture","id":5,"handle":"h1"}"#),
+      .discardCapture(id: .number(5), handle: "h1"))
+  }
+
+  /// Catches a capture with no `of` that is refused, or read as anything but a tab capture, which
+  /// is what a script's capture takes when it names none.
+  func testACaptureThatNamesNothingCapturesTheTab() throws {
+    XCTAssertEqual(
+      try decode(#"{"type":"capture","id":3,"pane-id":"p:1","tab-id":"t:1"}"#),
+      .capture(id: .number(3), pane: "p:1", of: .tab, tab: "t:1"))
+  }
+
+  /// Catches an old driver's word that is read, or refused without saying what replaced it. Each
+  /// retired key, value, and message type of a capture is sent.
+  func testEveryRetiredCaptureWordIsRefusedByNameWithItsNewOne() {
+    for (line, old, replacement) in [
+      (#"{"type":"capture","id":1,"pane":"p:1","of":"pane"}"#, "\"pane\"", "\"pane-id\""),
+      (#"{"type":"capture","id":1,"pane-id":"p:1","tab":"t:1"}"#, "\"tab\"", "\"tab-id\""),
+      (#"{"type":"capture","id":1,"pane-id":"p:1","of":"content"}"#, "\"content\"", "\"tab\""),
+      (
+        #"{"type":"read-result","id":1,"handle":"h","offset":0}"#, "\"read-result\"",
+        "\"read-capture\""
+      ),
+      (#"{"type":"discard","id":1,"handle":"h"}"#, "\"discard\"", "\"discard-capture\""),
+    ] {
+      guard case .unrecognized(let text)? = refusal(line) else {
+        XCTFail("not refused by name: \(line)")
+
+        continue
+      }
+
+      XCTAssertTrue(text.contains(old), text)
+      XCTAssertTrue(text.contains("retired"), text)
+      XCTAssertTrue(text.contains("renamed to \(replacement)"), text)
+    }
   }
 
   /// Catches a frame that reads an unknown key under its old meaning, and a capture with no pane
   /// that is read as one for the driver's own. Each is refused by name, which ends the driver.
   func testEachFrameRefusesAnUnknownKeyAndACaptureWithNoPaneByName() throws {
     for (type, line) in [
-      ("capture", #"{"type":"capture","id":1,"pane":"p:1","of":"pane","scale":2}"#),
-      ("read-result", #"{"type":"read-result","id":1,"handle":"h","offset":0,"length":9}"#),
-      ("discard", #"{"type":"discard","id":1,"handle":"h","offset":0}"#),
+      ("capture", #"{"type":"capture","id":1,"pane-id":"p:1","of":"pane","scale":2}"#),
+      ("read-capture", #"{"type":"read-capture","id":1,"handle":"h","offset":0,"length":9}"#),
+      ("discard-capture", #"{"type":"discard-capture","id":1,"handle":"h","offset":0}"#),
     ] {
       guard case .unrecognized(let text)? = refusal(line) else {
         return XCTFail("\(type) was not refused by name")
@@ -67,21 +100,24 @@ final class ExecCaptureFramesTests: XCTestCase {
     else { return XCTFail("a capture with no pane was not refused by name") }
 
     XCTAssertTrue(text.contains("names no pane"), text)
+    XCTAssertTrue(text.contains("pane-id"), text)
   }
 
-  /// Catches a value that is read as another: a target this build lacks, a missing or negative
-  /// offset, an empty handle, a request with no ID, and a pane that is not a string.
+  /// Catches a value that is read as another: a target this build lacks, an `of` that is present
+  /// and no string, a missing or negative offset, an empty handle, a request with no ID, and a pane
+  /// that is not a string.
   func testBadValuesAreMalformedAndEndNothingElse() {
     for line in [
-      #"{"type":"capture","id":1,"pane":"p:1","of":"tab"}"#,
-      #"{"type":"capture","id":1,"pane":"p:1"}"#,
-      #"{"type":"capture","id":1,"pane":7,"of":"pane"}"#,
-      #"{"type":"capture","pane":"p:1","of":"pane"}"#,
-      #"{"type":"read-result","id":1,"handle":"h","offset":-1}"#,
-      #"{"type":"read-result","id":1,"handle":"h"}"#,
-      #"{"type":"read-result","id":1,"handle":"","offset":0}"#,
-      #"{"type":"discard","id":1,"handle":7}"#,
-      #"{"type":"discard","handle":"h"}"#,
+      #"{"type":"capture","id":1,"pane-id":"p:1","of":"window"}"#,
+      #"{"type":"capture","id":1,"pane-id":"p:1","of":null}"#,
+      #"{"type":"capture","id":1,"pane-id":"p:1","of":7}"#,
+      #"{"type":"capture","id":1,"pane-id":7,"of":"pane"}"#,
+      #"{"type":"capture","pane-id":"p:1","of":"pane"}"#,
+      #"{"type":"read-capture","id":1,"handle":"h","offset":-1}"#,
+      #"{"type":"read-capture","id":1,"handle":"h"}"#,
+      #"{"type":"read-capture","id":1,"handle":"","offset":0}"#,
+      #"{"type":"discard-capture","id":1,"handle":7}"#,
+      #"{"type":"discard-capture","handle":"h"}"#,
     ] {
       guard case .malformed? = refusal(line) else {
         XCTFail("not malformed: \(line), got \(String(describing: refusal(line)))")
@@ -146,7 +182,9 @@ final class ExecCaptureFramesTests: XCTestCase {
         "the table lacks \(pair.reason)")
     }
 
-    for frame in [#""type":"capture""#, #""type":"read-result""#, #""type":"discard""#] {
+    for frame in [
+      #""type":"capture""#, #""type":"read-capture""#, #""type":"discard-capture""#,
+    ] {
       XCTAssertTrue(docs.contains(frame), "the documentation never shows \(frame)")
     }
   }
@@ -173,7 +211,8 @@ final class ExecCaptureFramesTests: XCTestCase {
   }
 
   /// Catches a read of a kept capture that skips the hold a browser's result read goes through.
-  func testAReadResultIsAHeldRead() {
+  func testACaptureReadAndAResultReadAreHeldReads() {
+    XCTAssertTrue(ExecProtocol.heldCommands.contains("read-capture"))
     XCTAssertTrue(ExecProtocol.heldCommands.contains("read-result"))
   }
 

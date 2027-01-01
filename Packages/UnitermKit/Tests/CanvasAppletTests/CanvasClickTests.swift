@@ -5,7 +5,7 @@ import XCTest
 
 @testable import CanvasApplet
 
-/// Clicks back to the program: the `click` event, the `next-clicks` read, the bounded queue, who
+/// Clicks back to the program: the `clicked` event, the `next-clicks` read, the bounded queue, who
 /// gets clicks, and which gestures make one.
 ///
 /// Every command goes through shared dispatch, and the timeouts run on a scheduler the test fires
@@ -85,9 +85,9 @@ final class CanvasClickTests: XCTestCase {
     click(canvas, 120, 117)
     click(canvas, 500, 500)
 
-    XCTAssertEqual(sink.events.map(\.name), ["click", "click", "click"])
+    XCTAssertEqual(sink.events.map(\.name), ["clicked", "clicked", "clicked"])
 
-    let declared = try XCTUnwrap(CanvasSchema.schema.event(named: "click"))
+    let declared = try XCTUnwrap(CanvasSchema.schema.event(named: "clicked"))
 
     for event in sink.events {
       guard case .object(let fields) = event.data else { return XCTFail("\(event.data)") }
@@ -116,7 +116,7 @@ final class CanvasClickTests: XCTestCase {
   /// Catches a click event the schema does not declare, or whose example does not fit it. A driver
   /// author copies the example.
   func testTheClickEventIsDeclaredAndItsExampleFitsIt() throws {
-    let declared = try XCTUnwrap(CanvasSchema.schema.event(named: "click"))
+    let declared = try XCTUnwrap(CanvasSchema.schema.event(named: "clicked"))
 
     guard case .object(let example) = declared.example else { return XCTFail("no example") }
 

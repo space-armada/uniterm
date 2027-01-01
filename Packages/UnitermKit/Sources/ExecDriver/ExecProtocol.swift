@@ -17,9 +17,11 @@ import SourceAccess
 /// 4, are refused at the hello.
 ///
 /// Every message, and every key of one, that this build does not know is refused by name. A change
-/// of meaning never reuses a message type or a key. The changed thing takes a new name, and the
-/// old one goes into `ExecRetired`. The meaning of an omitted key is part of its message's
-/// meaning, so a message that changes what an omission does takes a new name too.
+/// of meaning never reuses a message type, a key, or an enumerated value. The changed thing takes a
+/// new name, and the old one goes into `ExecRetired`. The meaning of an omitted key is part of its
+/// message's meaning, so a message that changes what an omission does takes a new name too. An
+/// omission that was refused is the exception. It may gain a meaning under the same name, since no
+/// older driver's message can be misread.
 public enum ExecProtocol {
   public static let version = 0
 
@@ -40,11 +42,11 @@ public enum ExecProtocol {
   /// frames written but not yet taken by the driver.
   public static let maxRetainedBytes = 4 << 20
 
-  /// The commands whose replies the app holds until the outbound queue has room. A read of a kept
-  /// result sends up to a chunk, so a driver that sends every read before it reads its stdin would
-  /// fill the retained bound and be ended. The app holds the read itself, and runs it when room
-  /// opens, so the handle it names resolves when the reply is sent.
-  public static let heldCommands: Set<String> = ["read-result"]
+  /// The message types and commands whose replies the app holds until the outbound queue has room.
+  /// A read of a kept capture or result sends up to a chunk, so a driver that sends every read
+  /// before it reads its stdin would fill the retained bound and be ended. The app holds the read
+  /// itself, and runs it when room opens, so the handle it names resolves when the reply is sent.
+  public static let heldCommands: Set<String> = ["read-capture", "read-result"]
 
   /// The room a held read needs before it runs: a chunk at the ceiling as base64, and its envelope.
   public static let heldReadReserve = ResultLimits.live.driverChunkBytes / 3 * 4 + 4096
@@ -88,24 +90,45 @@ public enum ExecProtocol {
 }
 
 /// A name the exec wire retired, so a driver that still sends it is refused by name. A message
-/// type is retired with no key. A key is retired with the type of the message it sat in.
+/// type is retired with no key. A key is retired with the type of the message it sat in. An
+/// enumerated value is retired with its message type and its key.
 public struct ExecRetiredName: Equatable, Sendable {
   public let messageType: String
   public let key: String?
+  public let value: String?
 
-  public init(messageType: String, key: String? = nil) {
+  /// The name a driver writes now, which the refusal tells it.
+  public let renamedTo: String?
+
+  public init(
+    messageType: String, key: String? = nil, value: String? = nil, renamedTo: String? = nil
+  ) {
     self.messageType = messageType
     self.key = key
+    self.value = value
+    self.renamedTo = renamedTo
+  }
+
+  /// The end of the refusal of this name.
+  fileprivate var refusal: String {
+    let retired = "which this uniterm retired"
+
+    return renamedTo.map { "\(retired). It was renamed to \"\($0)\"" } ?? retired
   }
 }
 
 /// The names the exec wire retired while it stays at version 0. A change of meaning never reuses
-/// a message type or a key. The changed thing takes a new name, and its old name is added here.
+/// a message type, a key, or a value. The changed thing takes a new name, and its old name is added
+/// here.
 public enum ExecRetired {
-  /// A command named its pane by number in `pane`. A pane is named by the identity the hello and
-  /// every answer carry, under `pane-id`.
   public static let names: [ExecRetiredName] = [
-    ExecRetiredName(messageType: "command", key: "pane")
+    // A command once named its pane by number under this key.
+    ExecRetiredName(messageType: "command", key: "pane", renamedTo: "pane-id"),
+    ExecRetiredName(messageType: "capture", key: "pane", renamedTo: "pane-id"),
+    ExecRetiredName(messageType: "capture", key: "tab", renamedTo: "tab-id"),
+    ExecRetiredName(messageType: "capture", key: "of", value: "content", renamedTo: "tab"),
+    ExecRetiredName(messageType: "read-result", renamedTo: "read-capture"),
+    ExecRetiredName(messageType: "discard", renamedTo: "discard-capture"),
   ]
 }
 
@@ -192,15 +215,15 @@ public enum ExecDriverMessage: Sendable, Equatable {
   case requestRead(id: JSONValue, directories: JSONValue)
 
   /// A capture of a pane or one of its tabs. The pane is an identity, the driver's own or a member
-  /// of a group it owns. Only a content or full-page capture names a tab, and only a pane capture
+  /// of a group it owns. Only a tab or full-page capture names a tab, and only a pane capture
   /// names none. The reply is held until the PNG is ready, and carries a handle for it.
   case capture(id: JSONValue, pane: String, of: ExecCaptureTarget, tab: String?)
 
   /// A read of one chunk of a kept capture, from a byte offset.
-  case readResult(id: JSONValue, handle: String, offset: Int)
+  case readCapture(id: JSONValue, handle: String, offset: Int)
 
   /// Frees a kept capture.
-  case discard(id: JSONValue, handle: String)
+  case discardCapture(id: JSONValue, handle: String)
 
   /// The driver refuses the app, such as for an app hello it does not support. The text is shown.
   case refusal(String)
@@ -331,7 +354,7 @@ public enum ExecWire {
       }
 
       object = [
-        "type": .string("invocation"), "command": .string(command), "pane": .string(pane),
+        "type": .string("invocation"), "command": .string(command), "pane-id": .string(pane),
         "input": kind,
       ]
 
@@ -473,40 +496,39 @@ public enum ExecWire {
         id: try requestID(fields["id"]), directories: fields["directories"] ?? .null)
 
     case "capture":
-      try refuseUnknownKeys(of: fields, in: "capture", known: ["id", "pane", "of", "tab"], retired)
+      try refuseUnknownKeys(
+        of: fields, in: "capture", known: ["id", "pane-id", "of", "tab-id"], retired)
 
       let id = try requestID(fields["id"])
 
-      guard let target = fields["pane"] else {
+      guard let target = fields["pane-id"] else {
         throw .unrecognized(
           "a \"capture\" message that names no pane, which this uniterm refuses. Name the pane "
-            + "with pane, the identity the app's hello and a find carry")
+            + "with pane-id, the identity the app's hello and a find carry")
       }
 
-      guard case .string(let text)? = fields["of"], let of = ExecCaptureTarget(rawValue: text)
-      else { throw .malformed("its of is not content, pane, or full-page") }
-
+      let of = try captureTarget(fields["of"], retired)
       var tab: String?
 
-      if let named = fields["tab"] { tab = try identity(named, "tab") }
+      if let named = fields["tab-id"] { tab = try identity(named, "tab-id") }
 
-      return .capture(id: id, pane: try identity(target, "pane"), of: of, tab: tab)
+      return .capture(id: id, pane: try identity(target, "pane-id"), of: of, tab: tab)
 
-    case "read-result":
+    case "read-capture":
       try refuseUnknownKeys(
-        of: fields, in: "read-result", known: ["id", "handle", "offset"], retired)
+        of: fields, in: "read-capture", known: ["id", "handle", "offset"], retired)
 
       let offset = try integer(fields["offset"], "offset")
 
       guard offset >= 0 else { throw .malformed("its offset is not a whole number of 0 or more") }
 
-      return .readResult(
+      return .readCapture(
         id: try requestID(fields["id"]), handle: try handle(fields["handle"]), offset: offset)
 
-    case "discard":
-      try refuseUnknownKeys(of: fields, in: "discard", known: ["id", "handle"], retired)
+    case "discard-capture":
+      try refuseUnknownKeys(of: fields, in: "discard-capture", known: ["id", "handle"], retired)
 
-      return .discard(id: try requestID(fields["id"]), handle: try handle(fields["handle"]))
+      return .discardCapture(id: try requestID(fields["id"]), handle: try handle(fields["handle"]))
 
     case "error":
       // The text is `error.message` or the top-level `message`. Both forms are read.
@@ -526,8 +548,8 @@ public enum ExecWire {
     default:
       let shown = String(type.prefix(32))
 
-      if retired.contains(where: { $0.messageType == type && $0.key == nil }) {
-        throw .unrecognized("the message type \"\(shown)\", which this uniterm retired")
+      if let name = retired.first(where: { $0.messageType == type && $0.key == nil }) {
+        throw .unrecognized("the message type \"\(shown)\", \(name.refusal)")
       }
 
       throw .unrecognized("the message type \"\(shown)\", which this uniterm does not know")
@@ -544,14 +566,38 @@ public enum ExecWire {
     for key in fields.keys.sorted() where key != "type" && !known.contains(key) {
       let shown = String(key.prefix(32))
 
-      if retired.contains(where: { $0.messageType == messageType && $0.key == key }) {
+      if let name = retired.first(where: {
+        $0.messageType == messageType && $0.key == key && $0.value == nil
+      }) {
         throw .unrecognized(
-          "the key \"\(shown)\" in a \"\(messageType)\" message, which this uniterm retired")
+          "the key \"\(shown)\" in a \"\(messageType)\" message, \(name.refusal)")
       }
 
       throw .unrecognized(
         "the key \"\(shown)\" in a \"\(messageType)\" message, which this uniterm does not know")
     }
+  }
+
+  /// What a capture shows. A frame that leaves `of` out captures the tab, as a script's capture does.
+  private static func captureTarget(
+    _ value: JSONValue?, _ retired: [ExecRetiredName]
+  ) throws(ExecWireError) -> ExecCaptureTarget {
+    guard let value else { return .tab }
+
+    guard case .string(let text) = value else {
+      throw .malformed("its of is not tab, pane, or full-page")
+    }
+
+    if let of = ExecCaptureTarget(rawValue: text) { return of }
+
+    if let name = retired.first(where: {
+      $0.messageType == "capture" && $0.key == "of" && $0.value == text
+    }) {
+      throw .unrecognized(
+        "the value \"\(text.prefix(32))\" of \"of\" in a \"capture\" message, \(name.refusal)")
+    }
+
+    throw .malformed("its of is not tab, pane, or full-page")
   }
 
   private static func integer(_ value: JSONValue?, _ field: String) throws(ExecWireError) -> Int {

@@ -640,7 +640,7 @@ final class ScriptLintTests: XCTestCase {
     let declared = "(declare-permissions {:kind :ask-user})\n"
 
     for call in [
-      "(uniterm/open-form \"{}\")", "(uniterm/wait-form 1)", "(uniterm/discard-form 1)",
+      "(uniterm/open-form \"{}\")", "(uniterm/wait-form \"h1\")", "(uniterm/discard-form \"h1\")",
     ] {
       XCTAssertEqual(summary(findings(declared + "(import uniterm)\n" + call)), [], call)
 

@@ -687,7 +687,7 @@ final class ExecDriverTrustTests: XCTestCase {
     applet.mode = .held
     fixture.nextApplet = { applet }
 
-    let capture = #"request:{"type":"capture","pane":"@own","of":"pane"}"#
+    let capture = #"request:{"type":"capture","pane-id":"@own","of":"pane"}"#
     let (controller, pane) = try await start(
       package, mode: "declare", [capture], type: CaptureFixture.typeID)
 
@@ -716,7 +716,7 @@ final class ExecDriverTrustTests: XCTestCase {
     applet.mode = .held
     fixture.nextApplet = { applet }
 
-    let capture = #"request:{"type":"capture","pane":"@own","of":"pane"}"#
+    let capture = #"request:{"type":"capture","pane-id":"@own","of":"pane"}"#
     let (controller, pane) = try await start(
       package, mode: "declare", [capture], type: CaptureFixture.typeID)
 

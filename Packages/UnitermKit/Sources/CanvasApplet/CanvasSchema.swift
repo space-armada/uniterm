@@ -307,7 +307,7 @@ public enum CanvasSchema {
     ],
     events: [
       AppletMessageSchema(
-        name: "click",
+        name: "clicked",
         summary:
           "The user clicked the scene this driver's commit made: the point in the scene's own "
           + "coordinates, the revision it hit, and the id of the topmost clickable shape there. A "

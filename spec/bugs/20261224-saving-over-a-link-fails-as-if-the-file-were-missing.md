@@ -197,3 +197,10 @@ both `writeSynchronously` functions.
 
 Not asked, and not part of this fix: after a Save As over a link, a map's later plain Saves take the map's own path,
 which has no owner check.
+
+## Decided 2026-12-31, on a volume that will not open a link
+
+The user answered on 2026-12-31: where a volume refuses to open a link, the save falls back to reading the link's
+owner and its target without opening it, and checks that the link did not change in between. Whether SMB or NFS
+refuses the open is checked on a share when the fix is built. No design call is left open. The pieces in "Critique
+2026-12-31" each have one answer.

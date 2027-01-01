@@ -97,6 +97,8 @@
 | [UTERM-093](UTERM-093-one-shape-for-the-janet-event-readers.md) | The two families of Janet event readers take one shape for a time limit, a loop, a stop rule, and an event's name | draft |
 | [UTERM-094](UTERM-094-reach-a-panes-buttons-with-tab.md) | Tab reaches the buttons in a pane under keyboard navigation, and fewer buttons refuse keyboard focus | draft |
 | [UTERM-095](UTERM-095-start-each-driver-through-a-launcher.md) | A small bundled launcher starts each exec driver, so a drive that stops answering never holds uniterm, and a driver gets a stated open-file limit | draft |
+| [UTERM-096](UTERM-096-compare-names-as-their-volume-does.md) | Two names that differ only in Unicode form count as one only where their volume says so, in approvals, opens, launch grants, and image listings | draft |
+| [UTERM-097](UTERM-097-hold-review-screenshots-still.md) | Two retakes of the same uniterm give the same review screenshots, with each cause of a false difference removed or left to a person | draft |
 
 ## Dependency Graph
 

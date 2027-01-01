@@ -94,3 +94,10 @@ stub, so the runs show the helper alone. Nothing was run in the app or against a
   run. Its open question lacks the third choice, which so far is only in this file.
 - The two sibling bugs UTERM-093 carries are `proposed`. This one is still `open`, though the proposal's settled
   decision, at lines 130-136, names it.
+
+## Decided 2026-12-31, on a dialog with no handler
+
+The user answered on 2026-12-31: when `:stop-on` names `dialog-opened` and no `:on-dialog` is given, the loop's own
+handler gets the dialog event, and the loop then stops. With an `:on-dialog` handler, the kind is compared after that
+handler runs, and the loop stops. No design call is left open for this fault. The rest of the readers' shape stays
+with UTERM-093, whose open question gains this answer.

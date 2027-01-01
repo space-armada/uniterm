@@ -1,6 +1,7 @@
 # The canvas names its click event `click` while sibling applets name events in the past tense
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Estimate:** large, since it renames ten published event names, the canvas's and nine of the browser's; no open
 design decisions. See "Estimate 2026-12-31".
 **Purpose:** an exec driver that owns a canvas scene hears the user's clicks on it, per
@@ -237,3 +238,24 @@ Dependencies text and cited line numbers are updated after.
 
 The limit to tell the user: a script that compares `(event :kind)` itself, or a program that reads raw `next-events`
 replies, cannot be refused. An old name there stops matching with no error. UTERM-063 allows that at version 0.
+
+## Decided 2026-12-31, to build
+
+The user answered on 2026-12-31: build the event renames now. No design call is open. "Critique 2026-12-31" lists the
+corrections the build follows.
+
+## Fixed 2026-12-31
+
+The canvas's `click` event is now `clicked`, and the nine browser events have the names in the table above.
+`browser/wait-for` and `each-event`'s `:stop-on` refuse an old browser name with `:bad-argument`, which names the new
+one. A driver that matches `click`, a handler that compares `(event :kind)` with an old name, and a program that reads
+raw `next-events` replies get no refusal and match nothing. `browser/await-debug-result` waits for `debugger-changed`.
+
+The exec wire's retired-name table gained no entry. It refuses what a driver sends, and no driver message carries an
+event name.
+
+Changed, under `Packages/UnitermKit/Sources/`: `CanvasApplet/CanvasSchema.swift`, `CanvasApplet/CanvasApplet.swift`,
+`BrowserApplet/BrowserEvents.swift`, `BrowserApplet/BrowserApplet+Remote.swift`, `BrowserApplet/BrowserApplet+Debug.swift`,
+`BrowserApplet/BrowserApplet+NetworkControl.swift`, and `CJanet/uniterm_janet.c`. Also `docs/scripting.md`, the tests,
+and `driver.pl`. UTERM-010 and UTERM-020 carry Decision Log entries, and UTERM-093's dependency text and line numbers
+are updated.

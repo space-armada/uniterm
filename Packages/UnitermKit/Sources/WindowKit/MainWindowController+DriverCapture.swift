@@ -16,7 +16,7 @@ extension MainWindowController {
     let shows: String
 
     switch kind {
-    case .content: shows = "the content of a tab"
+    case .tab: shows = "the content of a tab"
     case .pane: shows = "the whole pane"
     case .fullPage: shows = "the full page of a tab"
     }
@@ -38,10 +38,10 @@ extension MainWindowController {
         identity, of: kind, tab: tab, attachment: attachment, run: run, pane: pane, owner: owner,
         drives: drives, reply: reply)
 
-    case .readResult(let handle, let offset):
+    case .readCapture(let handle, let offset):
       driverReadCapture(handle, offset: offset, owner: owner, reply: reply)
 
-    case .discard(let handle):
+    case .discardCapture(let handle):
       do {
         try programCaptures.discard(handle, by: Self.captureGrant(of: owner), kind: .driver)
         reply(.success(.object([:])))
@@ -105,7 +105,7 @@ extension MainWindowController {
       return reply(
         .failure(
           AppletCommandError(
-            .badArgument, "A pane capture names a pane, and no tab. Leave tab out.")))
+            .badArgument, "A pane capture names a pane, and no tab. Leave tab-id out.")))
     }
 
     if kind != .pane, tabIdentity == nil {
@@ -113,7 +113,7 @@ extension MainWindowController {
         .failure(
           AppletCommandError(
             .badArgument,
-            "A content or full-page capture names a tab. Find one with a find, and name it in tab."
+            "A tab or full-page capture names a tab. Find one with a find, and name it in tab-id."
           )))
     }
 
@@ -176,7 +176,7 @@ extension MainWindowController {
     let target: CaptureTarget
 
     switch kind {
-    case .content: target = .tab
+    case .tab: target = .tab
     case .pane: target = .pane
     case .fullPage: target = .fullPage
     }
@@ -301,7 +301,7 @@ extension MainWindowController {
     case .window?, .tab?:
       return AppletCommandError(
         .badArgument,
-        "The pane key names a window or a tab. Name the pane, and give a tab in tab.")
+        "The pane-id names a window or a tab. Name the pane, and give a tab in tab-id.")
 
     default:
       return AppletCommandError(.notFound, ExecDriverChannel.noSuchPlace)

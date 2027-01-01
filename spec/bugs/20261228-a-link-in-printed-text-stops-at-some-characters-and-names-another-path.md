@@ -215,3 +215,19 @@ Also for the fix.
 - `/tmp/a.txt→/tmp/b.txt` becomes one link. That follows from the answer.
 - Commas, apostrophes, and `Copy (2)` stay cut, three of the five kinds the Reach line names. The user settled the
   comma and the apostrophe. Parentheses are named only in an option. The Reach line narrows when the bug closes.
+
+## Decided 2026-12-31, on the four questions
+
+The user answered on 2026-12-31:
+
+- U+FFFD joins a link anywhere in a path, the end included, and a click on such a link is refused with a reason. This
+  is an exception to the rule that a symbol never ends a link.
+- The joiner and tag characters pass a click only inside a well-formed emoji sequence, for a printed path and for a
+  file link a program sends. Elsewhere they are still refused.
+- A word after a space joins the link only when it holds an ordinary path character. `/tmp/build ✓ done` links as
+  `/tmp/build`, and `/tmp/My 🎉 Party/x.jpg` still links as `/tmp/My`.
+- Box-drawing characters do not join a path. This narrows the earlier answer by that group of symbols, so
+  `/tmp/x.txt│next` keeps linking `/tmp/x.txt`.
+
+Only symbols outside ASCII join a path. No design call is left open. The refusal for U+FFFD lands with the pattern
+change or before it.

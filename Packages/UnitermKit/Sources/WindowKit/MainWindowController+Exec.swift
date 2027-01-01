@@ -656,7 +656,7 @@ extension MainWindowController {
           return driverRequestedRead(
             scope, attachment: attachment, run: run, pane: pane, drives: drives, reply: reply)
 
-        case .capture, .readResult, .discard:
+        case .capture, .readCapture, .discardCapture:
           return driverAskedCapture(
             request, attachment: attachment, run: run, pane: pane, owner: owner, drives: drives,
             reply: reply)
@@ -859,7 +859,7 @@ extension MainWindowController {
     case .requestRead:
       reply(.failure(AppletCommandError(.failed, "a read request is answered elsewhere")))
 
-    case .capture, .readResult, .discard:
+    case .capture, .readCapture, .discardCapture:
       reply(.failure(AppletCommandError(.failed, "a capture is answered elsewhere")))
 
     case .command(let target, let tabIdentity, let sent):
@@ -1134,8 +1134,8 @@ extension MainWindowController {
         clipboard.writeText(text)
         reply(.success(.object([:])))
 
-      case .layout, .command, .find, .declareCommands, .requestRead, .capture, .readResult,
-        .discard:
+      case .layout, .command, .find, .declareCommands, .requestRead, .capture, .readCapture,
+        .discardCapture:
         reply(.failure(AppletCommandError(.failed, "not a clipboard request")))
       }
     }
@@ -1253,7 +1253,7 @@ extension MainWindowController {
       return sourceRefusal(pane, doing: "command other panes")
 
     case .clipboardRead, .clipboardWrite, .find, .declareCommands, .requestRead, .capture,
-      .readResult, .discard:
+      .readCapture, .discardCapture:
       return nil
     }
   }

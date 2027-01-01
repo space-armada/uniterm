@@ -346,6 +346,7 @@ either kind. (autonomous)
   caller pane sits there. `uniterm/list-panes` takes an opened window's reference too.
 - A command event keeps `:pane` and adds `:window` beside it, so scripts that read `:pane` keep working. The field is on
   ScriptWire only. An exec driver never spans windows, so its events under UTERM-028 carry no window.
+  Changed by the user on 2026-12-31; see Decision Log.
 - The `:window-open` approval says the controller may open one window of its own, holding only panes it opens.
 - A `controller.json` that names either kind is refused, and its error says a package cannot declare it.
 
@@ -1005,6 +1006,8 @@ tests cannot show them.
   See `spec/bugs/20261210-proposal-text-stale-after-later-changes.md`.
 - 2026-12-22: M5 is DONE, and the proposal is implemented. Every M5 check has passed or is retired. The user approved
   closing it on the 2026-12-07 results, with the laptop and projector run standing for the separate Spaces check.
+- 2026-12-31: Changed by the user. A command event names its pane `pane-id` and its window `window-id`, as every
+  message names a place. It carries no `pane` or `window`, so a script that reads `:pane` gets nil until it is updated.
 
 ## References
 

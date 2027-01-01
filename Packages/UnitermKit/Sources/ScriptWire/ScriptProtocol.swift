@@ -515,10 +515,10 @@ public enum ScriptCall: Equatable, Sendable {
 
   /// Waits for a form's result. It only reads, so its reply may come later. Reading does not
   /// consume the result.
-  case waitForm(form: UInt64)
+  case waitForm(form: String)
 
   /// Frees a form's handle. A form still open closes as ended.
-  case discardForm(form: UInt64)
+  case discardForm(form: String)
 
   /// Finds the tabs or panes the caller may name, and answers with their identities.
   case find(ScriptFindQuery)
@@ -544,7 +544,7 @@ public enum ScriptCall: Equatable, Sendable {
   /// back and the connection can call again. It shares the read's code and its Janet function.
   case cancelCommandEvents
 
-  /// The longest result handle a script may name, in UTF-8 bytes.
+  /// The longest result or form handle a script may name, in UTF-8 bytes.
   public static let maxHandleBytes = 32
 
   /// The longest a read of command events may wait, in milliseconds.
@@ -571,9 +571,9 @@ public enum ScriptCall: Equatable, Sendable {
     case .requestLayout: return 8
     case .readClipboard: return 9
     case .writeClipboard: return 10
-    case .openForm: return 11
-    case .waitForm: return 12
-    case .discardForm: return 13
+    case .openForm: return 29
+    case .waitForm: return 30
+    case .discardForm: return 31
     case .find: return 15
     case .capture: return 16
     case .readCapture: return 17
@@ -669,7 +669,7 @@ public enum ScriptCall: Equatable, Sendable {
       body.put(raw: bytes)
 
     case .waitForm(let form), .discardForm(let form):
-      body.put(id: form)
+      body.put(string: form, limit: Self.maxHandleBytes)
 
     case .find(let query):
       body.put(find: query)
@@ -830,16 +830,6 @@ public enum ScriptCall: Equatable, Sendable {
     case 10:
       return .writeClipboard(text: try reader.string(limit: ScriptProtocol.maxClipboardBytes))
 
-    case 11:
-      return .openForm(
-        spec: try reader.json(limit: ScriptProtocol.maxFormBytes, what: "the form spec is"))
-
-    case 12:
-      return .waitForm(form: try reader.id())
-
-    case 13:
-      return .discardForm(form: try reader.id())
-
     case 16:
       let targetByte = try reader.u8()
 
@@ -876,6 +866,16 @@ public enum ScriptCall: Equatable, Sendable {
       }
 
       return .readCommandEvents(cursor: flag == 1 ? cursor : nil, timeoutMilliseconds: timeout)
+
+    case 29:
+      return .openForm(
+        spec: try reader.json(limit: ScriptProtocol.maxFormBytes, what: "the form spec is"))
+
+    case 30:
+      return .waitForm(form: try reader.string(limit: maxHandleBytes))
+
+    case 31:
+      return .discardForm(form: try reader.string(limit: maxHandleBytes))
 
     default:
       throw retired.refusal(callTag: callTag)

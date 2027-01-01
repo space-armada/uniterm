@@ -447,9 +447,6 @@ enum {
     CALL_REQUEST_LAYOUT = 8,
     CALL_READ_CLIPBOARD = 9,
     CALL_WRITE_CLIPBOARD = 10,
-    CALL_OPEN_FORM = 11,
-    CALL_WAIT_FORM = 12,
-    CALL_DISCARD_FORM = 13,
     CALL_FIND = 15,
     CALL_CAPTURE = 16,
     CALL_READ_CAPTURE = 17,
@@ -463,7 +460,10 @@ enum {
     CALL_REMOVE_MENU_BAR_ICON = 25,
     CALL_SET_MENU_BAR_MENU = 26,
     CALL_ADOPT_GROUP = 27,
-    CALL_OPEN_FILE = 28
+    CALL_OPEN_FILE = 28,
+    CALL_OPEN_FORM = 29,
+    CALL_WAIT_FORM = 30,
+    CALL_DISCARD_FORM = 31
 };
 
 /* The largest ID a script may hold. Every integer below it is exact in a double. */
@@ -1291,10 +1291,10 @@ static Janet cfun_open_tab(int32_t argc, Janet *argv) {
  *
  * The path is absolute, since a relative one would resolve against the helper's own directory.
  *
- * The only option is :pane, an identity string. An alias names no pane a file lands in, so it is
+ * The only option is :pane-id, an identity string. An alias names no pane a file lands in, so it is
  * refused here.
  *
- * Leaving :pane out asks for a new pane beside the script's own.
+ * Leaving :pane-id out asks for a new pane beside the script's own.
  */
 static Janet cfun_open_file(int32_t argc, Janet *argv) {
     janet_arity(argc, 1, 3);
@@ -1313,14 +1313,16 @@ static Janet cfun_open_file(int32_t argc, Janet *argv) {
     Janet pane = janet_wrap_nil();
 
     if (argc > 1) {
-        if (argc != 3) janet_panic("each option needs a value, as in :pane \"p:...\"");
+        if (argc != 3) janet_panic("each option needs a value, as in :pane-id \"p:...\"");
 
-        if (!janet_keyeq(argv[1], "pane")) janet_panic("the only option is :pane");
+        if (janet_keyeq(argv[1], "pane")) janet_panic("the :pane key is retired. Write :pane-id");
+
+        if (!janet_keyeq(argv[1], "pane-id")) janet_panic("the only option is :pane-id");
 
         pane = argv[2];
 
         if (janet_checktype(pane, JANET_KEYWORD)) {
-            janet_panic("the :pane must be a pane identity, and takes no alias. Leave it out to "
+            janet_panic("the :pane-id must be a pane identity, and takes no alias. Leave it out to "
                         "open a new pane beside the script's own");
         }
 
@@ -1337,7 +1339,7 @@ static Janet cfun_open_file(int32_t argc, Janet *argv) {
     } else {
         put_u8(request, 1);
         put_u8(request, 3);
-        put_text(request, identity_text(pane, "the :pane"));
+        put_text(request, identity_text(pane, "the :pane-id"));
     }
 
     return invoke_call(request, 1);
@@ -1910,13 +1912,23 @@ static Janet cfun_open_form(int32_t argc, Janet *argv) {
     return invoke_call(request, 1);
 }
 
+static JanetString string_handle(Janet value) {
+    if (!janet_checktype(value, JANET_STRING)) janet_panic("the handle must be a string");
+
+    JanetString handle = janet_unwrap_string(value);
+
+    check_text(handle, "the handle", UNITERM_JANET_MAX_RESULT_HANDLE_BYTES, 1);
+
+    return handle;
+}
+
 static Janet cfun_wait_form(int32_t argc, Janet *argv) {
     janet_fixarity(argc, 1);
 
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_WAIT_FORM);
-    put_id(request, checked_id(argv[0], "the form"));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -1927,7 +1939,7 @@ static Janet cfun_discard_form(int32_t argc, Janet *argv) {
     JanetBuffer *request = janet_buffer(16);
 
     put_u16(request, CALL_DISCARD_FORM);
-    put_id(request, checked_id(argv[0], "the form"));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -1998,20 +2010,10 @@ static Janet cfun_capture(int32_t argc, Janet *argv) {
     return invoke_call(request, 1);
 }
 
-static JanetString capture_handle(Janet value) {
-    if (!janet_checktype(value, JANET_STRING)) janet_panic("the handle must be a string");
-
-    JanetString handle = janet_unwrap_string(value);
-
-    check_text(handle, "the handle", UNITERM_JANET_MAX_RESULT_HANDLE_BYTES, 1);
-
-    return handle;
-}
-
 static Janet cfun_read_capture(int32_t argc, Janet *argv) {
     janet_arity(argc, 1, 2);
 
-    JanetString handle = capture_handle(argv[0]);
+    JanetString handle = string_handle(argv[0]);
     uint64_t offset = argc > 1 ? checked_id(argv[1], "the offset") : 0;
     JanetBuffer *request = janet_buffer(64);
 
@@ -2028,7 +2030,7 @@ static Janet cfun_discard_capture(int32_t argc, Janet *argv) {
     JanetBuffer *request = janet_buffer(48);
 
     put_u16(request, CALL_DISCARD_CAPTURE);
-    put_text(request, capture_handle(argv[0]));
+    put_text(request, string_handle(argv[0]));
 
     return invoke_call(request, 1);
 }
@@ -2288,14 +2290,14 @@ static Janet form_result(Janet decoded) {
  * Frees a form's handle after the form is done or the wait failed. A failure here, such as a
  * handle the app already freed, changes nothing the script needs, so it is dropped.
  */
-static void discard_form_quietly(uint64_t handle) {
+static void discard_form_quietly(JanetString handle) {
     JanetTryState state;
 
     if (janet_try(&state) == JANET_SIGNAL_OK) {
         JanetBuffer *request = janet_buffer(16);
 
         put_u16(request, CALL_DISCARD_FORM);
-        put_id(request, handle);
+        put_text(request, handle);
         invoke_call(request, 1);
     }
 
@@ -2327,8 +2329,12 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
     if (!janet_checktype(opened, JANET_STRUCT)) form_refuse("the app did not answer with a form");
 
     Janet form = janet_struct_get(janet_unwrap_struct(opened), janet_ckeywordv("form"));
-    uint64_t handle = checked_id(form, "the form");
+    JanetString handle = string_handle(form);
     JanetTryState state;
+
+    /* The wait and the discard outlive the reply that holds the handle. */
+    janet_gcroot(janet_wrap_string(handle));
+
     Janet result = janet_wrap_nil();
 
     call_interrupted = 0;
@@ -2337,7 +2343,7 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
         JanetBuffer *wait = janet_buffer(16);
 
         put_u16(wait, CALL_WAIT_FORM);
-        put_id(wait, handle);
+        put_text(wait, handle);
         result = invoke_call(wait, 1);
         janet_restore(&state);
     } else {
@@ -2345,16 +2351,19 @@ static Janet cfun_ask(int32_t argc, Janet *argv) {
 
         janet_restore(&state);
         discard_form_quietly(handle);
+        janet_gcunroot(janet_wrap_string(handle));
         janet_panicv(failure);
     }
 
     if (call_interrupted) {
         call_interrupted = 0;
+        janet_gcunroot(janet_wrap_string(handle));
 
         return janet_wrap_nil();
     }
 
     discard_form_quietly(handle);
+    janet_gcunroot(janet_wrap_string(handle));
 
     return form_result(result);
 }
@@ -2559,11 +2568,11 @@ static const JanetReg uniterm_cfuns[] = {
      ":kind and :message, and nothing changes. The kind is :rate-limited when the script is out "
      "of opening turns."},
     {"open-file", cfun_open_file,
-     "(uniterm/open-file path &named pane)\n\nOpens a file the way your own open routes it, and "
+     "(uniterm/open-file path &named pane-id)\n\nOpens a file the way your own open routes it, and "
      "returns {:outcome opened :window-id id :pane-id id :tab-id id}, with :new-pane true when it "
      "made a pane. The path is absolute and must lie inside a directory the script's path-read "
-     "power holds. With :pane, a pane identity, the file opens as a tab in that pane, which must "
-     "be the applet that opens the file. With no :pane, it opens in a new pane beside the "
+     "power holds. With :pane-id, a pane identity, the file opens as a tab in that pane, which must "
+     "be the applet that opens the file. With no :pane-id, it opens in a new pane beside the "
      "script's own, only for an applet that never takes a file in place, such as the terminal for "
      "a folder. That needs pane-control, and a pane that loads a page also needs "
      "browser-navigation. A tab file that lists more than 15 tabs asks you in a sheet first. "
@@ -2677,6 +2686,7 @@ static const JanetReg uniterm_cfuns[] = {
     {"open-form", cfun_open_form,
      "(uniterm/open-form spec)\n\nShows a form to the user and returns {:form handle :window-id "
      "id :pane-id id :tab-id id} at once. The "
+     "handle is a string, which wait-form and discard-form take. The "
      "spec is the form's JSON text, at most 32 KiB, which uniterm reads strictly. Asking is a "
      "permission of its own, :ask-user, which gives no pane control. A failure raises a struct of "
      ":kind and :message, where :kind is :bad-argument for a spec uniterm refuses, :busy while "
@@ -2692,7 +2702,7 @@ static const JanetReg uniterm_cfuns[] = {
      "script declared, and returns {:events [...] :cursor n :dropped n :commands [...]}. The cursor "
      "is nil, which answers at once with the newest position and no events, or the :cursor of an "
      "earlier reply. The timeout is the most milliseconds to wait for an event, from 0 to 30000. "
-     "Each event is {:name \"next-slide\" :pane id :input \"palette\"}, and :commands holds "
+     "Each event is {:name \"next-slide\" :pane-id id :window-id id :input \"palette\"}, and :commands holds "
      "the names the script declared. The read only looks, so a reply that is lost loses nothing. "
      ":dropped counts the events the buffer of 256 dropped before the ones returned. A cursor past "
      "the newest event, or from before this run, raises :bad-argument. A failure raises a struct "
@@ -2844,7 +2854,7 @@ static const char helper_source[] =
     "  (put reader :cursor (reply :cursor))\n"
     "  (each raw (reply :events)\n"
     "    (array/push (reader :queue)\n"
-    "                {:name (keyword (raw :name)) :pane (raw :pane) :window (raw :window) :value (raw :value) :input (keyword (raw :input))}))\n"
+    "                {:name (keyword (raw :name)) :pane-id (raw :pane-id) :window-id (raw :window-id) :value (raw :value) :input (keyword (raw :input))}))\n"
     "  (def dropped (reply :dropped))\n"
     "  (when (> dropped 0)\n"
     "    (command-failure :dropped\n"
@@ -2858,7 +2868,7 @@ static const char helper_source[] =
     "  @{:cursor (head :cursor) :queue @[] :commands (tuple ;(map keyword (head :commands)))})\n"
     "\n"
     "(defn next-command\n"
-    "  \"(uniterm/next-command reader &opt timeout)\\n\\nReturns the next event as {:name :next-slide :pane id :window window-id :input :palette}, or nil when the timeout passes. The timeout is in milliseconds, and with none it waits for an event. The input is :palette, :menu-bar for a choice in the menu bar drop-down, or the key that invoked the command, such as :right. A menu bar event has no :pane and no :window. It has a :value, a string, when the user chose a group or list entry, and none for an action. When the app dropped events before the next one was read, it raises a struct of :kind :dropped and :dropped, the count. The reader has already moved past the drop, so the next call returns the next event and does not raise again.\"\n"
+    "  \"(uniterm/next-command reader &opt timeout)\\n\\nReturns the next event as {:name :next-slide :pane-id id :window-id id :input :palette}, or nil when the timeout passes. The timeout is in milliseconds, and with none it waits for an event. The input is :palette, :menu-bar for a choice in the menu bar drop-down, or the key that invoked the command, such as :right. A menu bar event has no :pane-id and no :window-id. It has a :value, a string, when the user chose a group or list entry, and none for an action. When the app dropped events before the next one was read, it raises a struct of :kind :dropped and :dropped, the count. The reader has already moved past the drop, so the next call returns the next event and does not raise again.\"\n"
     "  [reader &opt timeout]\n"
     "  (def queue (reader :queue))\n"
     "  (def limit (when timeout (+ (os/clock) (/ timeout 1000))))\n"
@@ -3057,12 +3067,31 @@ static const char browser_helper_source[] =
     "               :dropped (head :dropped))))\n"
     "  reader)\n"
     "\n"
+    "# The event names uniterm retired, with their new names. A wait for one would match no event.\n"
+    "(def- retired-kinds\n"
+    "  {\"server-redirect\" \"server-redirected\"\n"
+    "   \"console-message\" \"console-message-logged\"\n"
+    "   \"uncaught-exception\" \"uncaught-exception-thrown\"\n"
+    "   \"network-request\" \"network-request-sent\"\n"
+    "   \"network-response\" \"network-response-received\"\n"
+    "   \"console-watch\" \"console-watch-changed\"\n"
+    "   \"network-watch\" \"network-watch-changed\"\n"
+    "   \"network-control\" \"network-control-changed\"\n"
+    "   \"debugger\" \"debugger-changed\"})\n"
+    "\n"
+    "(defn- refuse-retired-kind [kind]\n"
+    "  (when-let [renamed (retired-kinds kind)]\n"
+    "    (failure :bad-argument\n"
+    "             (string \"this uniterm retired the page event \\\"\" kind\n"
+    "                     \"\\\". It was renamed to \\\"\" renamed \"\\\"\"))))\n"
+    "\n"
     "(defn wait-for\n"
     "  \"(browser/wait-for reader kind deadline &named :on-dialog :on-drop)\n"
     "\n"
-    "Waits up to deadline milliseconds for the next event of kind, a string such as \\\"navigation-finished\\\", and returns it. Events passed over stay queued in the reader. A dialog that opens while waiting goes to :on-dialog, and with no handler it raises a :dialog failure that carries it. Dropped events go to :on-drop, and with no handler raise a :dropped failure that carries the count. A kind the caller's permissions hide raises a :hidden-kind failure at once. A deadline that passes raises a :timeout failure. A change of control of the pane, such as the user's Disconnect and Enable, ends the reader. The wait then raises an :ended failure that carries :change, the number of the change, when the pane reports one. Make a new reader after it.\"\n"
+    "Waits up to deadline milliseconds for the next event of kind, a string such as \\\"navigation-finished\\\", and returns it. Events passed over stay queued in the reader. A dialog that opens while waiting goes to :on-dialog, and with no handler it raises a :dialog failure that carries it. Dropped events go to :on-drop, and with no handler raise a :dropped failure that carries the count. A kind the caller's permissions hide raises a :hidden-kind failure at once. A kind that uniterm retired raises a :bad-argument failure that names the new one. A deadline that passes raises a :timeout failure. A change of control of the pane, such as the user's Disconnect and Enable, ends the reader. The wait then raises an :ended failure that carries :change, the number of the change, when the pane reports one. Make a new reader after it.\"\n"
     "  [reader kind deadline &named on-dialog on-drop]\n"
     "  (def kind (string kind))\n"
+    "  (refuse-retired-kind kind)\n"
     "  (unless (find |(= $ kind) (reader :kinds))\n"
     "    (failure :hidden-kind (string \"this controller's permissions do not show \" kind \" events\")))\n"
     "  (def limit (+ (os/clock) (/ deadline 1000)))\n"
@@ -3077,8 +3106,9 @@ static const char browser_helper_source[] =
     "(defn each-event\n"
     "  \"(browser/each-event reader handler &named :deadline :stop-on :on-dialog :on-drop)\n"
     "\n"
-    "Calls handler with each event, in order, until the handler returns :stop, an event of kind :stop-on has been handled, or :deadline milliseconds pass, which is 30000 when not given. It returns :stopped or :deadline. A dialog goes to :on-dialog, and with no handler raises a :dialog failure that carries it. Dropped events go to :on-drop, and with no handler raise a :dropped failure. A handler may call wait-for on the same reader. A change of control of the pane ends the reader, and the call raises an :ended failure that carries :change, the number of the change, when the pane reports one.\"\n"
+    "Calls handler with each event, in order, until the handler returns :stop, an event of kind :stop-on has been handled, or :deadline milliseconds pass, which is 30000 when not given. It returns :stopped or :deadline. A :stop-on kind that uniterm retired raises a :bad-argument failure that names the new one, before any event is handled. A dialog goes to :on-dialog, and with no handler raises a :dialog failure that carries it. Dropped events go to :on-drop, and with no handler raise a :dropped failure. A handler may call wait-for on the same reader. A change of control of the pane ends the reader, and the call raises an :ended failure that carries :change, the number of the change, when the pane reports one.\"\n"
     "  [reader handler &named deadline stop-on on-dialog on-drop]\n"
+    "  (when stop-on (refuse-retired-kind (string stop-on)))\n"
     "  (default deadline 30000)\n"
     "  (def limit (+ (os/clock) (/ deadline 1000)))\n"
     "  (def queue (reader :queue))\n"
@@ -3293,14 +3323,14 @@ static const char browser_helper_source[] =
     "(defn watch-console\n"
     "  \"(browser/watch-console tab &opt enabled)\n"
     "\n"
-    "Starts, or with false stops, the report of the console of a tab this script opened, and returns {:watching b}. Each console message becomes a console-message event and each error the page does not catch an uncaught-exception event, with :level, :source, :text cut to 1024 bytes, :url, :line, :column, up to 8 :args as text, and for an error up to 4 :frames. A dedicated worker started after the watch began adds :worker. A console-watch event reports :state ready, lost with a :reason and :count, or stopped with a :reason such as user-inspector. A stopped watch starts again only by this call. Messages from before the call are not reported. While a tab is watched its context menu offers Inspect Element. Needs browser console.\"\n"
+    "Starts, or with false stops, the report of the console of a tab this script opened, and returns {:watching b}. Each console message becomes a console-message-logged event and each error the page does not catch an uncaught-exception-thrown event, with :level, :source, :text cut to 1024 bytes, :url, :line, :column, up to 8 :args as text, and for an error up to 4 :frames. A dedicated worker started after the watch began adds :worker. A console-watch-changed event reports :state ready, lost with a :reason and :count, or stopped with a :reason such as user-inspector. A stopped watch starts again only by this call. Messages from before the call are not reported. While a tab is watched its context menu offers Inspect Element. Needs browser console.\"\n"
     "  [tab &opt enabled]\n"
     "  (send-command tab :browser [0 0] :watch-console (if (nil? enabled) {} {:enabled enabled})))\n"
     "\n"
     "(defn watch-network\n"
     "  \"(browser/watch-network tab &opt enabled)\n"
     "\n"
-    "Starts, or with false stops, the report of the network of a tab this script opened, and returns {:watching b}. Each request becomes a network-request event with :request, :url, :method, :type, :headers as a list of [name value] pairs, :header-count, and :post-bytes, each response a network-response event with :status, :mime, and :headers, and each end or failure a network-finished event with :size and :failed. :request is a reference that get-response-body takes. Headers carry cookies and authorization. A network-watch event reports :state ready, lost with a :reason and :count, or stopped with a :reason such as user-inspector. A stopped watch starts again only by this call. Loads from before the call are not reported. While a tab is watched its context menu offers Inspect Element. Needs browser network read.\"\n"
+    "Starts, or with false stops, the report of the network of a tab this script opened, and returns {:watching b}. Each request becomes a network-request-sent event with :request, :url, :method, :type, :headers as a list of [name value] pairs, :header-count, and :post-bytes, each response a network-response-received event with :status, :mime, and :headers, and each end or failure a network-finished event with :size and :failed. :request is a reference that get-response-body takes. Headers carry cookies and authorization. A network-watch-changed event reports :state ready, lost with a :reason and :count, or stopped with a :reason such as user-inspector. A stopped watch starts again only by this call. Loads from before the call are not reported. While a tab is watched its context menu offers Inspect Element. Needs browser network read.\"\n"
     "  [tab &opt enabled]\n"
     "  (send-command tab :browser [0 0] :watch-network (if (nil? enabled) {} {:enabled enabled})))\n"
     "\n"
@@ -3323,7 +3353,7 @@ static const char browser_helper_source[] =
     "(defn add-interception\n"
     "  \"(browser/add-interception tab url &named :stage :regex :case-sensitive)\n"
     "\n"
-    "Adds a rule that holds the requests of a tab this script opened whose whole address is url, and returns {:rule r}. With :regex true the url is a regular expression that is matched anywhere in the address. :stage is :request, the default, which holds a request before it is sent, or :response, which holds it after the server answered. A held request becomes a network-intercepted event with :intercept, :stage, :rule, :url, and :method or :status, and waits for continue-request, mock-response, or fail-request. A request nobody answers within 30 seconds continues unmodified and a late answer is refused as expired. A rule applies once its network-control event reports :state rule-ready, so wait for that before a page action that should be held. A rule WebKit refuses is reported as :state rule-failed with a :reason, and it is gone. After a cross-site navigation swaps the page, requests pass unheld until a network-control event reports :state reapplied. A regular expression matches anywhere in the address, an address over 2048 characters is not matched and continues, and a pathological pattern can stall interception. At most 32 rules, patterns of 2048 bytes. Rules end with the run. While a tab is controlled its context menu offers Inspect Element. Needs browser network control.\"\n"
+    "Adds a rule that holds the requests of a tab this script opened whose whole address is url, and returns {:rule r}. With :regex true the url is a regular expression that is matched anywhere in the address. :stage is :request, the default, which holds a request before it is sent, or :response, which holds it after the server answered. A held request becomes a network-intercepted event with :intercept, :stage, :rule, :url, and :method or :status, and waits for continue-request, mock-response, or fail-request. A request nobody answers within 30 seconds continues unmodified and a late answer is refused as expired. A rule applies once its network-control-changed event reports :state rule-ready, so wait for that before a page action that should be held. A rule WebKit refuses is reported as :state rule-failed with a :reason, and it is gone. After a cross-site navigation swaps the page, requests pass unheld until a network-control-changed event reports :state reapplied. A regular expression matches anywhere in the address, an address over 2048 characters is not matched and continues, and a pathological pattern can stall interception. At most 32 rules, patterns of 2048 bytes. Rules end with the run. While a tab is controlled its context menu offers Inspect Element. Needs browser network control.\"\n"
     "  [tab url &named stage regex case-sensitive]\n"
     "  (def body @{:url url :stage (string (or stage :request))})\n"
     "  (unless (nil? regex) (put body :regex regex))\n"
@@ -3344,7 +3374,7 @@ static const char browser_helper_source[] =
     "(defn continue-request\n"
     "  \"(browser/continue-request tab intercept &named :url :method :post-data :set-headers :remove-headers)\n"
     "\n"
-    "Lets a held request go on, and returns {:answered true} at once. With no named argument the request goes on unchanged. At the request stage :url, :method, :post-data, :set-headers as a tuple of [name value] pairs, and :remove-headers as a tuple of names change the request. A header edit applies on top of the request's own headers, and at most 16 edits are taken. A held response cannot be changed, only replaced by mock-response. A WebKit refusal after the answer, such as a request that is gone, arrives as a network-control event with :state answer-failed. Needs browser network control.\"\n"
+    "Lets a held request go on, and returns {:answered true} at once. With no named argument the request goes on unchanged. At the request stage :url, :method, :post-data, :set-headers as a tuple of [name value] pairs, and :remove-headers as a tuple of names change the request. A header edit applies on top of the request's own headers, and at most 16 edits are taken. A held response cannot be changed, only replaced by mock-response. A WebKit refusal after the answer, such as a request that is gone, arrives as a network-control-changed event with :state answer-failed. Needs browser network control.\"\n"
     "  [tab intercept &named url method post-data set-headers remove-headers]\n"
     "  (def body @{:intercept intercept})\n"
     "  (unless (nil? url) (put body :url url))\n"
@@ -3396,7 +3426,7 @@ static const char browser_helper_source[] =
     "(defn watch-debugger\n"
     "  \"(browser/watch-debugger tab &opt enabled)\n"
     "\n"
-    "Starts, or with false stops, controller debugging of a tab this script opened, and returns {:debugging b}. It opens a hidden Web Inspector on the tab, so the page's context menu offers Inspect Element until it ends. A debugger event with :state \\\"ready\\\" says breakpoints and pauses work. A page's own debugger statement never pauses it. A paused page resumes at 30 seconds, when the user presses Resume or Stop in the pane, and when the run ends, and debugging then stays off until this starts it again. Needs browser debug.\"\n"
+    "Starts, or with false stops, controller debugging of a tab this script opened, and returns {:debugging b}. It opens a hidden Web Inspector on the tab, so the page's context menu offers Inspect Element until it ends. A debugger-changed event with :state \\\"ready\\\" says breakpoints and pauses work. A page's own debugger statement never pauses it. A paused page resumes at 30 seconds, when the user presses Resume or Stop in the pane, and when the run ends, and debugging then stays off until this starts it again. Needs browser debug.\"\n"
     "  [tab &opt enabled]\n"
     "  (send-command tab :browser [0 0] :watch-debugger (if (nil? enabled) {} {:enabled enabled})))\n"
     "\n"
@@ -3492,9 +3522,9 @@ static const char browser_helper_source[] =
     "(defn await-debug-result\n"
     "  \"(browser/await-debug-result reader handle deadline &named :on-dialog :on-drop)\n"
     "\n"
-    "Like await-result for the handle evaluate-on-frame, get-matched-styles, or start-profile made, and returns the result's raw bytes as a string, which hold JSON. It waits for a debugger event with :state \\\"result\\\", so a controller without browser debug raises a :hidden-kind failure at once.\"\n"
+    "Like await-result for the handle evaluate-on-frame, get-matched-styles, or start-profile made, and returns the result's raw bytes as a string, which hold JSON. It waits for a debugger-changed event with :state \\\"result\\\", so a controller without browser debug raises a :hidden-kind failure at once.\"\n"
     "  [reader handle deadline &named on-dialog on-drop]\n"
-    "  (await-handle reader handle deadline on-dialog on-drop \"debugger\" :debug identity))\n"
+    "  (await-handle reader handle deadline on-dialog on-drop \"debugger-changed\" :debug identity))\n"
     "\n"
     "(defn watch-raw\n"
     "  \"(browser/watch-raw tab &opt enabled)\n"

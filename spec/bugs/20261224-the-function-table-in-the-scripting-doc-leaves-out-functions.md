@@ -223,3 +223,9 @@ For whoever builds it.
   The helper requires a pane, as line 1280 shows and as `uniterm_janet.c` defines it. An author who copies it gets an
   arity error. The new `capabilities` row would contradict it, so this fix corrects it to
   `(browser/capabilities pane)`.
+
+## Decided 2026-12-31, on the browser rows
+
+The user answered on 2026-12-31: the helpers that are no command get one new table, keyed by helper, in a subsection
+of "Browser". Its columns say what each helper needs, takes, and answers. `capabilities` goes in it too. The command
+tables stay as they are. No design call is left open.

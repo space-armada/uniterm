@@ -1495,7 +1495,11 @@ case "$path" in
   issues\?*) file=issues.json ;;
   actions/runs/*/attempts/*/jobs\?*) file=jobs.json ;;
   actions/runs/*) file=run.json ;;
-  actions/jobs/*/logs) file=log.txt ;;
+  actions/jobs/*/logs)
+    job="${path#actions/jobs/}"
+    file="log-${job%/logs}.txt"
+    [[ -f "$FAKE_NIGHTLY/$file" ]] || file=log.txt
+    ;;
   compare/*\&page=*)
     file="compare-${path##*page=}.json"
     [[ -f "$FAKE_NIGHTLY/$file" ]] || { echo '{"total_commits":0,"commits":[]}'; exit 0; }
@@ -1741,6 +1745,19 @@ for untrusted in "pull_request stranger/repo" "schedule stranger/repo" "pull_req
 done
 run_json >"$nightly/run.json"
 printf '[]' >"$nightly/issues.json"
+
+# A test whose process died is named in place of its job. A shard cut off by its step's limit names no
+# test, so the issue keeps the job's name.
+printf '{"jobs":[%s,%s]}' "$(report_job 21 'full / package (1)' failure 9 '[{}]')" \
+  "$(report_job 22 'full / app (2)' failure 9 '[{}]')" >"$nightly/jobs.json"
+printf '%s\n' "Test Case '-[FooModule.CrashTests testDies]' started." \
+  "error: Process '/x/xctest /x/Tests.xctest' exited with unexpected signal code 5" >"$nightly/log-21.txt"
+printf '%s\n' "Test Case '-[uniterm_UITests.SlowUITests testInnocent]' started." \
+  "##[error]The action 'Shard 0 of 3' has timed out after 38 minutes." >"$nightly/log-22.txt"
+report_nightly
+expect_writes "the issue names a test whose process died, in place of its job" "CrashTests/testDies" "full / package (1)"
+expect_writes "a shard cut off by its step keeps its job's name and names no test" "full / app (2)" "testInnocent"
+rm "$nightly/log-21.txt" "$nightly/log-22.txt"
 
 warn_nightly() {
   nightly_script python3 "$root/scripts/ci-nightly.py" warn || {
@@ -5373,8 +5390,19 @@ path="${2#repos/example/repo/}"
 case "$path" in
   actions/runs\?*page=1) file=runs.json ;;
   actions/runs\?*) file=empty-runs.json ;;
-  actions/runs/*/attempts/*/jobs\?*) run="${path#actions/runs/}"; file="jobs-${run%%/*}.json" ;;
-  actions/jobs/*/logs) file=log.txt; is_log=1 ;;
+  actions/runs/*/attempts/*/jobs\?*)
+    run="${path#actions/runs/}"
+    attempt="${path#*/attempts/}"
+    file="jobs-${run%%/*}-${attempt%%/*}.json"
+    [[ -f "$FAKE_REPORT/$file" ]] || file="jobs-${run%%/*}.json"
+    ;;
+  actions/jobs/*/logs)
+    job="${path#actions/jobs/}"
+    file="log-${job%/logs}.txt"
+    [[ -f "$FAKE_REPORT/$file" ]] || file=log.txt
+    is_log=1
+    ;;
+  check-runs/*/annotations\?*) job="${path#check-runs/}"; file="annotations-${job%%/*}.json" ;;
   *) exit 2 ;;
 esac
 [[ -f "$FAKE_REPORT/$file" ]] || exit 1
@@ -5443,6 +5471,180 @@ expect_report() {
 expect_report "a failed job's log holding an escape sequence is read"
 FAKE_GH_FLAG=unknown expect_report "a gh that does not know the escape flag still reads the logs"
 FAKE_GH_FLAG=nohelp expect_report "a gh whose help query fails still reads the logs"
+
+# Which tests a job's log names. A test is named only for its own failure, so a job cut off as a whole
+# names none of the tests it was running.
+if ! python3 -B - "$root/scripts/ci-first-try-report.py" <<'PY'; then
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("report", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+def line(name, state, suite="M.FooTests"):
+    end = "." if state == "started" else " (1.000 seconds)."
+    return f"2026-12-01T00:00:00.0Z Test Case '-[{suite} {name}]' {state}{end}"
+
+def died(signal):
+    return f"2026-12-01T00:00:01.0Z error: Process '/x/xctest /x/T.xctest' exited with unexpected signal code {signal}"
+
+cases = (
+    ("xcodebuild's list of failing tests", [
+        line("testListed", "started"), line("testListed", "passed"),
+        "2026-12-01T00:00:02.0Z Failing tests:",
+        "2026-12-01T00:00:02.0Z \tFooTests.testListed()",
+        "2026-12-01T00:00:02.0Z \tBarUITests.testOther()",
+        "2026-12-01T00:00:02.0Z ",
+        "2026-12-01T00:00:02.0Z ** TEST FAILED **",
+    ], {"FooTests/testListed", "BarUITests/testOther"}),
+    ("a test whose process died", [
+        line("testSkips", "started"), line("testSkips", "skipped"), line("testDies", "started"), died(5),
+    ], {"FooTests/testDies"}),
+    ("a test past the package tests' limit", [
+        line("testHangs", "started"),
+        "2026-12-01T00:00:01.0Z run-swift-tests: -[M.FooTests testHangs] has run for 122 s, past the 120 s limit",
+    ], {"FooTests/testHangs"}),
+    ("a UI test past its time allowance", [
+        line("testSlow", "started"),
+        "2026-12-01T00:00:01.0Z Test Case '-[M.FooTests testSlow]' exceeded execution time allowance of 1 minute.",
+        line("testSlow", "passed"),
+    ], {"FooTests/testSlow"}),
+    ("a step past its limit", [
+        line("testRuns", "started"), "##[error]The action 'Shard 0 of 3' has timed out after 38 minutes.",
+    ], set()),
+    ("a run past its deadline", [
+        line("testRuns", "started"), "error: the UI test run reached its deadline, 10:00:00, so it was ended and fails.",
+    ], set()),
+    ("a cancelled job", [line("testRuns", "started"), "##[error]The operation was canceled."], set()),
+    ("a process told to stop", [line("testRuns", "started"), died(15)], set()),
+    ("a death after every test finished", [line("testDone", "started"), line("testDone", "passed"), died(5)], set()),
+)
+
+wrong = [(name, sorted(module.failing_tests("\n".join(lines)))) for name, lines, expected in cases
+         if module.failing_tests("\n".join(lines)) != expected]
+for name, got in wrong:
+    print(f"{name}: named {got}", file=sys.stderr)
+sys.exit(1 if wrong else 0)
+PY
+  echo "FAIL: report: the tests a job's log names are wrong" >&2
+  exit 1
+fi
+echo "PASS: report: a test is named only for its own failure"
+
+# A runner supply that runs short, a push, and a job's time limit each end a job as cancelled. Only the
+# job's annotations tell them apart.
+report="$scratch/report-rows"
+mkdir -p "$report"
+printf '{"workflow_runs":[]}' >"$report/empty-runs.json"
+printf "2026-12-10T00:05:00.0Z Test Case '-[FooModule.FooTests testA]' failed (1.000 seconds).\n" >"$report/log.txt"
+
+# Arguments: id, name, conclusion, and optionally the minutes and the runner label. A job with 15
+# minutes and no runner is one GitHub gave up on.
+row_job() {
+  local minutes="${4:-10}" label="${5:-macos-26}" runner=9 steps='[{}]'
+  if [[ "$3" == unstarted ]]; then
+    set -- "$1" "$2" cancelled
+    minutes=15 runner=0 steps='[]'
+  fi
+  printf '{"id":%s,"name":"%s","conclusion":"%s","runner_id":%s,"steps":%s,"started_at":"2026-12-10T00:00:00Z","completed_at":"2026-12-10T00:%02d:00Z","labels":["%s"]}' \
+    "$1" "$2" "$3" "$runner" "$steps" "$minutes" "$label"
+}
+
+row_gathering() {
+  row_job "$1" ci "$2" 1 ubuntu-latest
+}
+
+# Arguments: the run and attempt, then each job. Each attempt's jobs run in an hour of its own.
+row_jobs() {
+  local file="$report/jobs-$1.json" attempt="${1#*-}" jobs
+  shift
+  jobs="$(printf '%s,' "$@")"
+  printf '{"jobs":[%s]}' "${jobs%,}" | sed "s/T00:/T0$attempt:/g" >"$file"
+}
+
+annotate() {
+  printf '[{"message":"%s"},{"message":"The operation was canceled."}]' "$2" >"$report/annotations-$1.json"
+}
+
+no_runner="The job was not acquired by Runner of type hosted even after multiple attempts"
+
+# 1: a shard got no runner, and passed on a rerun.
+row_jobs 1-1 "$(row_job 101 'app (0)' success)" "$(row_job 102 'app (1)' unstarted)" "$(row_gathering 103 failure)"
+row_jobs 1-2 "$(row_job 104 'app (1)' success)" "$(row_gathering 105 success)"
+annotate 102 "$no_runner"
+# 2: an earlier job got no runner, so the test jobs were skipped until the rerun.
+row_jobs 2-1 "$(row_job 201 swiftpm unstarted)" "$(row_job 202 app skipped)" "$(row_gathering 203 failure)"
+row_jobs 2-2 "$(row_job 204 swiftpm success)" "$(row_job 205 'app (0)' success)" "$(row_gathering 206 success)"
+annotate 201 "$no_runner"
+# 3: passed first try, on a GetMac runner.
+row_jobs 3-1 "$(row_job 301 'app (0)' success 10 getmac-tahoe-rc)" "$(row_gathering 302 success)"
+# 4: a test failed, and the same commit passed on a rerun.
+row_jobs 4-1 "$(row_job 401 'app (0)' failure)" "$(row_gathering 402 failure)"
+row_jobs 4-2 "$(row_job 403 'app (0)' success)" "$(row_gathering 404 success)"
+# 5: a job hit its time limit.
+row_jobs 5-1 "$(row_job 501 'app (0)' cancelled)" "$(row_gathering 502 failure)"
+annotate 501 "The job has exceeded the maximum execution time of 5m0s"
+# 6: a newer push cancelled the run.
+row_jobs 6-1 "$(row_job 601 'app (0)' cancelled)" "$(row_gathering 602 failure)"
+annotate 601 "Canceling since a higher priority waiting request for ci exists"
+# 7: only the gathering job failed.
+row_jobs 7-1 "$(row_job 701 'app (0)' success)" "$(row_gathering 702 failure)"
+# 8: the test jobs never started on any attempt.
+row_jobs 8-1 "$(row_job 801 swiftpm unstarted)" "$(row_job 802 app skipped)" "$(row_gathering 803 failure)"
+annotate 801 "$no_runner"
+# 9: a run that changed only documents.
+row_jobs 9-1 "$(row_job 901 changes success)" "$(row_job 902 app skipped)" "$(row_gathering 903 success)"
+# 10: a subset, marked only by the attempt that reached the test jobs.
+row_jobs 10-1 "$(row_job 1001 swiftpm unstarted)" "$(row_job 1002 app skipped)" "$(row_gathering 1003 failure)"
+row_jobs 10-2 "$(row_job 1004 'app (0, subset)' success)" "$(row_gathering 1005 success)"
+annotate 1001 "$no_runner"
+# 11: a test failed beside a shard that got no runner, and only the gathering job got one on the rerun.
+row_jobs 11-1 "$(row_job 1101 'app (0)' failure)" "$(row_job 1102 'app (1)' unstarted)" "$(row_gathering 1103 failure)"
+row_jobs 11-2 "$(row_gathering 1104 failure)"
+row_jobs 11-3 "$(row_gathering 1105 failure)"
+annotate 1102 "$no_runner"
+
+row_run() {
+  report_run "$1" "$2" "2026-12-10T00:00:00Z" "branch$1" | sed "s/\"run_attempt\":1/\"run_attempt\":$3/"
+}
+
+printf '{"workflow_runs":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}' \
+  "$(row_run 1 success 2)" "$(row_run 2 success 2)" "$(row_run 3 success 1)" "$(row_run 4 success 2)" \
+  "$(row_run 5 failure 1)" "$(row_run 6 cancelled 1)" "$(row_run 7 failure 1)" "$(row_run 8 failure 1)" \
+  "$(row_run 9 success 1)" "$(row_run 10 success 2)" "$(row_run 11 failure 3)" >"$report/runs.json"
+
+if ! FAKE_REPORT="$report" python3 "$root/scripts/ci-first-try-report.py" --gh "$report_gh" --repo example/repo \
+  --cache "$scratch/report-cache-rows" --since 2026-12-01T00:00:00Z --until 2026-12-20T00:00:00Z \
+  >"$report/out" 2>&1; then
+  echo "FAIL: report: the first-try rows: it exited with an error" >&2
+  cat "$report/out" >&2
+  exit 1
+fi
+
+expect_row() {
+  local name="$1" expected="$2"
+  if ! grep -qF -- "$expected" "$report/out"; then
+    echo "FAIL: report: $name: expected \"$expected\"" >&2
+    cat "$report/out" >&2
+    exit 1
+  fi
+  echo "PASS: report: $name"
+}
+
+expect_row "a run that lost its test jobs to the runner supply is kept" "ran the test jobs: 8"
+expect_row "a run whose test jobs never started is counted apart" "left out, since their test jobs never started: 1"
+expect_row "a subset is told from any attempt" "left out, since they ran a subset of the tests: 1"
+expect_row "a first try that passed" "passed: 1 of 8"
+expect_row "a first try that only lost a runner is not a failure" "no runner: 2 of 8"
+expect_row "a failed test and a job past its time limit are failures" "ran and failed: 3 of 8"
+expect_row "a first try a push cancelled" "cancelled by a push: 1 of 8"
+expect_row "a first try that fits no row" "none of those four: 1 of 8"
+expect_row "the rate of real failures" "real failures: 2 of the 3 first tries where every job got a runner"
+expect_row "only a failed first try counts as passed on a rerun" "failed, then passed on a rerun of the same commit: 1 "
+expect_row "only a failed first try counts as a proven flake" "proven flake, the same commit passed on a rerun: 1"
+expect_row "a GetMac job counts as macOS" "macOS runner minutes of a run that passed first try: median 10.0"
+expect_row "a job no runner took is in no minute total" "macOS runner minutes: 110, 36% in reruns, 27% in jobs that failed"
+expect_row "a rerun that reached no machine but the gathering job is not timed" "wall time of one rerun: median 10.0, p90 10.0, n=3"
+expect_row "a job past its time limit is a failed job" "Failed jobs: 3, of which 0"
 
 # The class times and the flaky-test counts read the jobs' names. A run of a subset names only the
 # classes a change reached, and a shared job runs package tests under an app job's name.

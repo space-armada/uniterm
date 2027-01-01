@@ -7,7 +7,7 @@ import Foundation
 ///
 /// A rule picks the requests it holds, and each held request becomes a `network-intercepted` event
 /// that names it by a reference. An answer carries that reference. Every command answers at once.
-/// What WebKit says afterward arrives as a `network-control` event, since a command that changed
+/// What WebKit says afterward arrives as a `network-control-changed` event, since a command that changed
 /// something cannot wait and fail without saying whether it ran. A request nobody answers continues
 /// unmodified at the deadline, and a late answer is refused as expired.
 extension BrowserApplet {

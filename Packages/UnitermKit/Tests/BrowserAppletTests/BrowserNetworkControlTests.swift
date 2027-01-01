@@ -81,7 +81,7 @@ final class BrowserNetworkControlTests: XCTestCase {
   }
 
   private func controlStates(_ driver: ControllerDriver, _ tab: String) -> [String] {
-    events(driver, tab, kind: "network-control").compactMap {
+    events(driver, tab, kind: "network-control-changed").compactMap {
       if case .string(let state)? = $0["state"] { return state }
 
       return nil
@@ -113,7 +113,7 @@ final class BrowserNetworkControlTests: XCTestCase {
     }
 
     await driver.harness.eventually("the rule is ready", seconds: 40) {
-      self.events(driver, tab, kind: "network-control").contains {
+      self.events(driver, tab, kind: "network-control-changed").contains {
         $0["state"] == .string("rule-ready") && $0["rule"] == .string(reference)
       }
     }
@@ -306,7 +306,7 @@ final class BrowserNetworkControlTests: XCTestCase {
     XCTAssertEqual(hits(harness, "/x"), 1)
 
     await harness.eventually("the controller hears it expired", seconds: 30) {
-      self.events(driver, tab, kind: "network-control").contains {
+      self.events(driver, tab, kind: "network-control-changed").contains {
         $0["state"] == .string("expired") && $0["intercept"] == .string(references[0])
       }
     }
@@ -393,7 +393,7 @@ final class BrowserNetworkControlTests: XCTestCase {
     XCTAssertEqual(hits(harness, "/x"), settledHits, "nothing was replayed")
 
     let stop = try XCTUnwrap(
-      events(driver, tab, kind: "network-control").last {
+      events(driver, tab, kind: "network-control-changed").last {
         $0["state"] == .string("stopped")
       })
 
@@ -511,7 +511,7 @@ final class BrowserNetworkControlTests: XCTestCase {
         holding: Set(reduced)))
 
     XCTAssertFalse("\(seen)".contains("network-intercepted"))
-    XCTAssertFalse("\(seen)".contains("network-control"))
+    XCTAssertFalse("\(seen)".contains("network-control-changed"))
   }
 
   func testTheCommandsAreRefusedByNameWhenTheCapabilityIsOff() async throws {

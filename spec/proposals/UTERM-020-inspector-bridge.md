@@ -713,6 +713,7 @@ driver has run. M4 adds the drivers and the command names. Amended 2026-11-30; s
   outside it, and a WebKit point release that adds a field can do the same. "Protocol drift" asks for invalidation on
   invalid data, so the behavior stays. M5 turns the console on, so a watched page can end its own watch this way. The
   controller is told by a `console-watch` event that names the reason. Amended 2026-11-30; see Decision Log.
+  Changed by the user on 2026-12-31; see Decision Log.
 - Each readiness fix has a regression test that failed on the unfixed code.
 
 ### M4: Direct private methods
@@ -805,6 +806,7 @@ the console are the only inspector capabilities allowed over WebKit's relay. The
   lines, which may hold a token, and the context menu change. `watch-console` is the one command, under capability
   `browser/console`. It answers at once, and a `console-watch` event reports ready, lost, and stopped. The kinds
   `console-message`, `uncaught-exception`, and `console-watch` are visible only under browser console.
+  Changed by the user on 2026-12-31; see Decision Log.
 - The inspector route's gate is now a set of capabilities, `PrivateIngress.relayAllowed`, which holds the connection
   and the console. Bulk results stay off for every capability, and no admitted method can return one. A capability
   joins the set only in the milestone that builds its limits. See the Decision Log entry of 2026-11-30 for M5.
@@ -958,6 +960,7 @@ its own. The measurements and the best guesses are in the Decision Log entries o
   call on a tab opens the shared hidden inspector, and the work waits for it. A `network-control` event reports `ready`,
   and later `rule-ready`, `rule-failed`, `lost`, `expired`, `answer-failed`, `cache-ready`, `cache-failed`,
   `reapplied`, and `stopped` with a reason. `browser-network-control` is a new kind at edition 0, with review, policy, and Janet text.
+  Changed by the user on 2026-12-31; see Decision Log.
 - The frontend answers every interception itself, so the bridge consumes the ones that match a rule and the frontend
   never sees them. The frontend continues every one the bridge does not take. A held request is a `network-intercepted`
   event with a reference, and waits for the host. WebKit needs no `setInterceptionEnabled` from the bridge, since the
@@ -1978,6 +1981,13 @@ Changed by the user on 2026-12-28; see Decision Log.
   `Canvas.requestClientNodes`, which turned all of raw off there. As built, a command that is missing, or whose
   signature differs, is refused as `webkit-changed` before anything is sent, and the smoke driver records it by name
   and goes on.
+- 2026-12-31: Changed by the user: nine browser page events take past-tense names. `server-redirect` is now
+  `server-redirected`, `console-message` is `console-message-logged`, `uncaught-exception` is
+  `uncaught-exception-thrown`, `network-request` is `network-request-sent`, `network-response` is
+  `network-response-received`, `console-watch` is `console-watch-changed`, `network-watch` is `network-watch-changed`,
+  `network-control` is `network-control-changed`, and `debugger` is `debugger-changed`. `wait-for` and `:stop-on` refuse
+  an old name and name the new one. The answer is recorded under "Decided 2026-12-31" in
+  `spec/bugs/20261224-the-canvas-click-event-is-not-in-the-past-tense.md`.
 
 ## References
 

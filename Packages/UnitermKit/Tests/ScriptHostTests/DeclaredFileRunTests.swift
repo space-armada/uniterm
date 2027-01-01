@@ -922,7 +922,7 @@ final class DeclaredFileRunTests: XCTestCase {
       (print "ready")
       (flush)
       (uniterm/each-command reader
-        {:rerun (fn [e] (print "rerun " (e :input) " pane=" (e :pane) " window=" (e :window) " value=" (e :value)) (flush))
+        {:rerun (fn [e] (print "rerun " (e :input) " pane=" (e :pane-id) " window=" (e :window-id) " value=" (e :value)) (flush))
          :pick-build (fn [e] (print "pick " (e :input) " value=" (e :value)) (flush) :stop)})
       """,
       permissions: [

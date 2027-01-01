@@ -104,7 +104,7 @@ final class BrowserDebuggerTests: XCTestCase {
   }
 
   private func states(_ driver: ControllerDriver, _ tab: String) -> [String] {
-    events(driver, tab, kind: "debugger").compactMap {
+    events(driver, tab, kind: "debugger-changed").compactMap {
       if case .string(let state)? = $0["state"] { return state }
 
       return nil
@@ -410,7 +410,7 @@ final class BrowserDebuggerTests: XCTestCase {
     guard case .string(let handle)? = reply["handle"] else { return XCTFail("\(reply)") }
 
     await harness.eventually("the result is ready", seconds: 40) {
-      self.events(driver, tab, kind: "debugger").contains {
+      self.events(driver, tab, kind: "debugger-changed").contains {
         $0["state"] == .string("result") && $0["handle"] == .string(handle)
       }
     }
@@ -450,7 +450,7 @@ final class BrowserDebuggerTests: XCTestCase {
       guard case .string(let handle)? = reply["handle"] else { return XCTFail("\(reply)") }
 
       await harness.eventually("the result is ready", seconds: 40) {
-        self.events(driver, tab, kind: "debugger").contains {
+        self.events(driver, tab, kind: "debugger-changed").contains {
           $0["state"] == .string("result") && $0["handle"] == .string(handle)
         }
       }
@@ -478,7 +478,7 @@ final class BrowserDebuggerTests: XCTestCase {
     guard case .string(let handle)? = rules["handle"] else { return XCTFail("\(rules)") }
 
     await harness.eventually("the rules are ready", seconds: 40) {
-      self.events(driver, styled, kind: "debugger").contains {
+      self.events(driver, styled, kind: "debugger-changed").contains {
         $0["state"] == .string("result") && $0["handle"] == .string(handle)
       }
     }
@@ -495,7 +495,7 @@ final class BrowserDebuggerTests: XCTestCase {
     guard case .string(let profile)? = started["handle"] else { return XCTFail("\(started)") }
 
     await harness.eventually("the profile is ready", seconds: 40) {
-      self.events(driver, busy, kind: "debugger").contains {
+      self.events(driver, busy, kind: "debugger-changed").contains {
         $0["state"] == .string("result") && $0["handle"] == .string(profile)
       }
     }
@@ -685,7 +685,9 @@ final class BrowserDebuggerTests: XCTestCase {
 
     XCTAssertFalse(owned.debug.profiling)
 
-    let seen = events(driver, tab, kind: "debugger").filter { $0["state"] == .string("result") }
+    let seen = events(driver, tab, kind: "debugger-changed").filter {
+      $0["state"] == .string("result")
+    }
 
     XCTAssertEqual(seen.count, 2, "\(seen)")
     XCTAssertTrue(seen.allSatisfy { $0["error"] == .bool(true) })

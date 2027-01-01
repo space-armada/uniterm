@@ -89,7 +89,7 @@ final class QuestionsWireWindowTests: XCTestCase {
 
     guard case .ok(let payload) = try await reply(1),
       case .record(let opened) = try ScriptValue.decode(payload),
-      case .integer(let handle)? = opened["form"]
+      case .string(let handle)? = opened["form"]
     else { return XCTFail("the form did not open") }
 
     let found = try XCTUnwrap(controller.questionsPane())
@@ -110,7 +110,7 @@ final class QuestionsWireWindowTests: XCTestCase {
     else { return XCTFail("the wait did not answer") }
 
     XCTAssertEqual(fields["outcome"], .string("dismissed"))
-    XCTAssertEqual(fields["form"], .integer(handle))
+    XCTAssertEqual(fields["form"], .string(handle))
     XCTAssertNil(controller.paneArea.paneView(for: asker)?.askingMark)
   }
 }

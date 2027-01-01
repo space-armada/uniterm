@@ -106,10 +106,10 @@ final class ScriptFormTests: XCTestCase {
     return try await reply(peer, id)
   }
 
-  private func handle(of result: ScriptResult) throws -> UInt64 {
+  private func handle(of result: ScriptResult) throws -> String {
     guard case .ok(let payload) = result,
       case .record(let fields) = try ScriptValue.decode(payload),
-      case .integer(let handle)? = fields["form"]
+      case .string(let handle)? = fields["form"]
     else { throw Unexpected(text: "the call did not return a handle: \(result)") }
 
     return handle
@@ -123,7 +123,7 @@ final class ScriptFormTests: XCTestCase {
   }
 
   private func openForm(_ peer: FramedSocket, id: UInt32 = 1, spec: String = ScriptFormTests.spec)
-    async throws -> UInt64
+    async throws -> String
   {
     try handle(of: try await call(peer, id, .openForm(spec: spec)))
   }
@@ -152,7 +152,7 @@ final class ScriptFormTests: XCTestCase {
     let peer = try await connect()
     let handle = try await openForm(peer)
 
-    XCTAssertGreaterThan(handle, 0)
+    XCTAssertEqual(handle, "h1")
     XCTAssertEqual(windows.askedForms.count, 1)
     XCTAssertEqual(windows.askedForms.first?.caller.window, 1)
     XCTAssertEqual(windows.askedForms.first?.caller.pane, NodeID(rawValue: 1))
@@ -173,7 +173,7 @@ final class ScriptFormTests: XCTestCase {
 
     let fields = try record(try await reply(peer, 2))
 
-    XCTAssertEqual(fields["form"], .integer(handle))
+    XCTAssertEqual(fields["form"], .string(handle))
     XCTAssertEqual(fields["submission"], .integer(1))
     XCTAssertEqual(fields["action"], .string("ok"))
     XCTAssertEqual(fields["answers"], .record(["name": .string("Ada")]))
@@ -197,7 +197,7 @@ final class ScriptFormTests: XCTestCase {
 
     let next = try await call(peer, 4, .openForm(spec: Self.spec))
 
-    XCTAssertEqual(try self.handle(of: next), handle + 1)
+    XCTAssertEqual(try self.handle(of: next), "h2")
   }
 
   /// Catches a cancel press that reads as a submission. It returns the action and no answers.
@@ -448,7 +448,7 @@ final class ScriptFormTests: XCTestCase {
   /// its newest results, and the oldest settled one is dropped when it asks again.
   func testTheOldestSettledResultIsDroppedAtTheCap() async throws {
     let peer = try await connect()
-    var handles: [UInt64] = []
+    var handles: [String] = []
 
     for index in 0...FormSlots.perConnection {
       let handle = try await openForm(peer, id: UInt32(index + 1))
@@ -620,7 +620,7 @@ final class ScriptFormTests: XCTestCase {
       let caller = ScriptCaller(
         connection: id, window: 1, pane: NodeID(rawValue: 1), root: root)
       let slot = FormSlot(
-        handle: 1, connection: id, caller: caller,
+        handle: "h1", connection: id, caller: caller,
         requester: FormRequester(key: "k", name: "n"), kind: .session, spec: spec)
 
       return host.formAuthorityHolds(slot, on: connection)
@@ -876,7 +876,7 @@ final class ScriptFormTests: XCTestCase {
     XCTAssertEqual(failure(stoppedWait)?.0, .ended)
     XCTAssertTrue(windows.hasOpenForm(requester: asked.requester.key), "a stop closes no form")
 
-    let laterCall = try await call(peer, 3, .waitForm(form: 999_999))
+    let laterCall = try await call(peer, 3, .waitForm(form: "h999999"))
 
     XCTAssertEqual(
       failure(laterCall)?.0, .notFound,
@@ -886,7 +886,7 @@ final class ScriptFormTests: XCTestCase {
 
 /// The slots of the form handles, without a host.
 final class FormSlotsTests: XCTestCase {
-  private func slot(_ handle: UInt64, connection: UInt64, settled: Bool) throws -> FormSlot {
+  private func slot(_ handle: String, connection: UInt64, settled: Bool) throws -> FormSlot {
     let spec = try FormSpecReader.decode(
       Data(#"{"items": [{"id": "a", "text": "A?", "type": "boolean"}]}"#.utf8))
 
@@ -907,23 +907,23 @@ final class FormSlotsTests: XCTestCase {
   func testRoomComesOnlyFromASettledSlotAndTheOldestGoesFirst() throws {
     var slots = FormSlots()
 
-    for handle in 1...UInt64(FormSlots.perConnection) {
-      slots.insert(try slot(handle, connection: 1, settled: false))
+    for serial in 1...FormSlots.perConnection {
+      slots.insert(try slot("h\(serial)", connection: 1, settled: false))
     }
 
     XCTAssertFalse(slots.hasRoom(for: 1))
     XCTAssertTrue(slots.hasRoom(for: 2), "another connection's slots are its own")
 
-    slots.update(3) { $0.outcome = .dismissed }
-    slots.update(5) { $0.outcome = .dismissed }
+    slots.update("h3") { $0.outcome = .dismissed }
+    slots.update("h5") { $0.outcome = .dismissed }
 
     XCTAssertTrue(slots.hasRoom(for: 1))
 
-    slots.insert(try slot(100, connection: 1, settled: false))
+    slots.insert(try slot("h100", connection: 1, settled: false))
 
-    XCTAssertNil(slots[3], "the oldest settled slot made the room")
-    XCTAssertNotNil(slots[5])
-    XCTAssertNotNil(slots[1], "a slot still open is never dropped")
+    XCTAssertNil(slots["h3"], "the oldest settled slot made the room")
+    XCTAssertNotNil(slots["h5"])
+    XCTAssertNotNil(slots["h1"], "a slot still open is never dropped")
     XCTAssertEqual(slots.slots(of: 1).count, FormSlots.perConnection)
   }
 
@@ -937,7 +937,8 @@ final class FormSlotsTests: XCTestCase {
     slots.insert(try slot(first, connection: 1, settled: true))
     slots.remove(first)
 
-    XCTAssertGreaterThan(try XCTUnwrap(slots.nextHandle()), first)
+    XCTAssertEqual(first, "h1")
+    XCTAssertEqual(slots.nextHandle(), "h2")
   }
 }
 

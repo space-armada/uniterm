@@ -211,3 +211,10 @@ The other mechanisms stand, with these corrections.
 Beside this bug: the launch-folder lookup uses the same `.noPane` resolver, at `MainWindowController+Exec.swift`,
 lines 283 and 463, so a package whose start folder is on the dead drive can wait there without end too. A limit put
 only on the new seam leaves that wait. This fix covers it, or it is filed apart when the fix is built.
+
+## Decided 2026-12-31, on what ends Run
+
+The user answered on 2026-12-31: both waits get a limit. The lookup gets a few seconds. The read ends when it makes no
+progress, so a slow read that still moves is not cut off. Either limit ends Run with a reason that names the drive,
+and Restart tries again. The stuck read keeps its place until it returns, and its late copy is removed. No design call
+is left open. The limits' values are chosen when the fix is built, and recorded with it.

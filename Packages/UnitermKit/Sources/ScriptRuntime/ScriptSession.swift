@@ -614,7 +614,7 @@ final class ScriptSession: @unchecked Sendable {
 
       try socket.send(ScriptHelperMessage.request(id: id, call: call).frame())
 
-      var waited: UInt64?
+      var waited: String?
       var interruptible = false
 
       switch call {
@@ -668,7 +668,7 @@ final class ScriptSession: @unchecked Sendable {
   /// Discards a form's handle as a command's last act. The command already holds the answer or the
   /// reason it has none, so a connection that fails here changes nothing it reports, and nothing
   /// ends the process.
-  func discardQuietly(_ form: UInt64) {
+  func discardQuietly(_ form: String) {
     let id = nextRequest
     nextRequest &+= 1
 

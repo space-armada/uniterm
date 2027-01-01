@@ -1,6 +1,7 @@
 # A question form's handle is a number, where a handle is a string
 
-**Status:** accepted 2026-12-31. The fix is chosen under "Decided 2026-12-31" and is not built.
+**Status:** fixed 2026-12-31
+**Fixed:** 2026-12-31
 **Purpose:** `open-form` answers with "The form's handle" (`docs/scripting.md` line 912), which the script keeps and
 passes to `wait-form` and `discard-form` (UTERM-022 "Lifecycle and results"). `docs/interface-guidelines.md` line 115
 says a handle is a string.
@@ -190,3 +191,29 @@ For whoever builds it.
 - `uniterm ask form` prints `"form":"h1"` where it printed `"form":1`. The command discards the handle right after it
   prints, and no `uniterm` subcommand takes one, so only a shell script that does arithmetic on the field breaks. The
   commit body names the change.
+
+## Decided 2026-12-31, on the call tags
+
+The user answered on 2026-12-31: `open-form` gets a new call tag too, and its old tag is retired with those of
+`wait-form` and `discard-form`. An older program is then refused by name before any form shows. This replaces the
+note in "Critique 2026-12-31" that `open-form` keeps tag 11. The three calls take tags 29, 30, and 31.
+
+## Fix note 2026-12-31
+
+`open-form` answers `:form` as a string such as `h1`, and `wait-form` and `discard-form` take that string. A number is
+refused with "the handle must be a string", and a string that names no form is `not-found`. `uniterm ask form` prints
+`"form":"h1"` where it printed `"form":1`. The three calls take call tags 29, 30, and 31. Tags 11, 12, and 13 are
+retired, so an older program is refused by name before any form shows. `FormSlots` keys its slots by the string, and
+`QuestionForm` owns the spelling, so no module gained a dependency.
+
+Changed, under `Packages/UnitermKit/`:
+
+- `Sources/QuestionForm/FormHandle.swift` (new), `FormAnswer.swift`, and `FormSpecReader.swift`
+- `Sources/ScriptHost/ScriptQuestions.swift`
+- `Sources/ScriptWire/ScriptProtocol.swift` and `ScriptRetired.swift`
+- `Sources/ScriptRuntime/ScriptAskCommand.swift`, `ScriptAskOutput.swift`, and `ScriptSession.swift`
+- `Sources/CJanet/uniterm_janet.c`
+- tests in `QuestionFormTests`, `QuestionsAppletTests`, `ScriptHostTests`, `ScriptRuntimeTests`, `ScriptWireTests`, and
+  `WindowKitTests`
+
+Outside the package, `App/QuestionsTestHook.swift` and `docs/scripting.md`.

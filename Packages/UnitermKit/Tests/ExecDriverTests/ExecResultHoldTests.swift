@@ -208,7 +208,7 @@ final class ExecResultHoldTests: XCTestCase {
       guard let self else { return reply(.failure(AppletCommandError(.refused, "gone"))) }
 
       switch request {
-      case .readResult(_, let offset):
+      case .readCapture(_, let offset):
         answeredCaptureReads += 1
 
         let chunk = Data(repeating: 7, count: ResultLimits.live.driverChunkBytes)
