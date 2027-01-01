@@ -274,6 +274,13 @@ The candidates:
 
 The bug file's critique of 2026-12-30 recommends the third, and says the call is the user's. No answer is recorded.
 
+Settled 2026-12-31: the third. uniterm holds no descriptor of a file on another volume. The quit tests of 2026-12-31
+show why the first two are not enough. A stuck file check held the quit on both servers, and a held open file alone
+held it on one. The user was asked and left the choice to the session, saying to fix it if there is a fix. The
+mechanism that gives the reading helper the same file that was checked is still to be designed. It is a design task
+of this proposal, not a question for the user: the design must keep the swap closed that the decision of 2026-12-25
+closed, and is judged on that.
+
 M2, M3, and M4 check a quit with a read stuck. None checks a quit with only an `fstat` or a `close` stuck, or with an
 open file held and nothing stuck. The answer says which milestone checks them.
 
@@ -379,7 +386,9 @@ open file held and nothing stuck. The answer says which milestone checks them.
 - 2026-12-31: "Whether uniterm keeps holding an open file of a frozen SMB share" is added as an open question.
   "Design Decisions (Open)" said "None." before. The user answered that three quit tests run first, in the test VM
   against an SMB server set up inside it, and that the decision of 2026-12-25 in UTERM-089 stands until their result
-  is in. The tests ran later that day, and the bug file holds their results. The question is still open.
+  is in. The tests ran later that day, and the bug file holds their results. The question was then settled: uniterm holds no
+  descriptor of a file on another volume. The user left the choice to the session. The mechanism is still to be
+  designed.
 
 ## References
 
